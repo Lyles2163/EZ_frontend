@@ -11,6 +11,7 @@ const NAV = [
   { name: 'practice-drill', label: '练习' },
   { name: 'practice-wrong', label: '错题本' },
   { name: 'practice-favorite', label: '收藏本' },
+  { name: 'practice-manage', label: '我的题库' },
   { name: 'practice-oj', label: '编程题' },
 ] as const
 
@@ -81,6 +82,7 @@ function dismissError(): void {
         >
           <span class="sb-icon">{{ subjectIcon(s.subjectKey, s.name) }}</span>
           <span class="sb-name">{{ s.name }}</span>
+          <span v-if="s.personal" class="sb-tag">个人</span>
           <span class="sb-count">{{ s.questionCount }}</span>
         </button>
         <button v-if="!loading && subjects.length" class="sb-item" type="button" @click="reload">
@@ -155,6 +157,10 @@ function dismissError(): void {
   border-radius: 6px; background: var(--glass-bg); font-size: 11px;
 }
 .sb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-tag {
+  flex: none; padding: 1px 5px; border-radius: 999px;
+  background: var(--glass-bg); font-size: 10px; color: var(--text-muted);
+}
 .sb-count { flex: none; font-size: 12px; color: var(--text-muted); }
 
 .main {

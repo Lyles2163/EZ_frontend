@@ -1,182 +1,172 @@
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+// src/composables/useImageStudio.ts
+/**
+ * 生图页的状态持有处。页面与三个子组件只读它，不自己攒列表与提交态。
+ *
+ * 与聊天不同，生图没有流式与轮询：后端一次请求同步跑完，成功就是 n 张图齐活，
+ * 失败就是整通拒绝（code=0 + 中文文案）。所以这里只有「提交中」一个瞬态。
+ *
+ * 记录只活在内存里——后端不落生成记录，图片本体在 MinIO，objectKey 虽然稳定，
+ * 但没有列表接口可以回查。刷新页面等于清空，这是刻意保留的行为：
+ * 与其伪造一个假的"历史记录"，不如让 UI 老老实实说"本次会话"。
+ */
+import { computed, onUnmounted, reactive, ref } from 'vue'
 import {
-  deleteRecords,
-  fetchRecords,
-  submitGeneration,
-  uploadReference,
+  MAX_IMAGES_PER_REQUEST,
+  MAX_PROMPT_CHARS,
+  fetchModels,
+  generateImage,
   type GenerationRecord,
-  type ImageQuality,
-  type ReferenceImage
+  type ImageModelOption,
+  type ImageSize,
 } from '../api/image'
-
-const POLL_MS = 800
+import { errorText } from '../api/practice/errors'
 
 export interface GenerateFormState {
   prompt: string
-  model: string
-  quality: ImageQuality
-  size: string
+  modelKey: string
+  /** 空串表示不传，交给上游默认尺寸 */
+  size: ImageSize | ''
   count: number
-  alignTo16: boolean
-  references: ReferenceImage[]
 }
 
-const emptyForm = (): GenerateFormState => ({
+const emptyForm = (modelKey = ''): GenerateFormState => ({
   prompt: '',
-  model: 'gpt-image-2',
-  quality: 'auto',
-  size: '1:1',
+  modelKey,
+  size: '1024x1024',
   count: 1,
-  alignTo16: true,
-  references: []
 })
 
 export function useImageStudio() {
+  const models = ref<ImageModelOption[]>([])
   const records = ref<GenerationRecord[]>([])
-  const loading = ref(true)
-  const submitting = ref(false)
-  const error = ref('')
+  const loadingModels = ref(false)
+  const generating = ref(false)
+  /** 顶部横幅：目录加载失败、参数不合法这类"还没打上游"的问题 */
+  const error = ref<string | null>(null)
+  /** 结果区失败帧：请求真的发出去了但上游/网关失败，这里配一个重试按钮 */
+  const generationError = ref<string | null>(null)
 
-  const activeId = ref<string>('')
+  const activeId = ref('')
   const checkedIds = ref<string[]>([])
-
   const form = reactive<GenerateFormState>(emptyForm())
 
   const activeRecord = computed(
-      () => records.value.find(item => item.id === activeId.value) ?? null
+    () => records.value.find(item => item.id === activeId.value) ?? null
   )
+  const hasModels = computed(() => models.value.length > 0)
   const allChecked = computed(
-      () => records.value.length > 0 && checkedIds.value.length === records.value.length
+    () => records.value.length > 0 && checkedIds.value.length === records.value.length
   )
-  const hasRunningTask = computed(() =>
-      records.value.some(item => item.status === 'queued' || item.status === 'running')
+  const selectedModel = computed(
+    () => models.value.find(item => item.key === form.modelKey) ?? null
   )
 
-  let timer: ReturnType<typeof setInterval> | null = null
-
-  const stopPolling = () => {
-    if (timer !== null) {
-      clearInterval(timer)
-      timer = null
-    }
-  }
-
-  const startPolling = () => {
-    if (timer !== null || !hasRunningTask.value) return
-    timer = setInterval(async () => {
-      try {
-        records.value = await fetchRecords()
-        if (!hasRunningTask.value) stopPolling()
-      } catch (err) {
-        error.value = err instanceof Error ? err.message : '刷新生成记录失败'
-        stopPolling()
-      }
-    }, POLL_MS)
-  }
-
-  const reload = async () => {
-    loading.value = true
-    error.value = ''
+  /** 模型目录是生图页的前置条件：空目录时表单只显示去设置页的引导 */
+  async function reloadModels(): Promise<void> {
+    loadingModels.value = true
     try {
-      records.value = await fetchRecords()
-      if (activeId.value && !records.value.some(item => item.id === activeId.value)) {
-        activeId.value = ''
+      models.value = await fetchModels()
+      // 选中的模型可能已被删除/停用，回落到第一个可用模型
+      if (!models.value.some(item => item.key === form.modelKey)) {
+        form.modelKey = models.value[0]?.key ?? ''
       }
-      if (!activeId.value) activeId.value = records.value[0]?.id ?? ''
-      checkedIds.value = checkedIds.value.filter(id => records.value.some(item => item.id === id))
-      startPolling()
     } catch (err) {
-      error.value = err instanceof Error ? err.message : '加载生成记录失败'
+      error.value = errorText(err)
     } finally {
-      loading.value = false
+      loadingModels.value = false
     }
   }
 
-  const selectRecord = (id: string) => {
+  function promptProblem(): string | null {
+    if (!form.modelKey) return '请先在设置页接入一个支持生图的服务商'
+    if (!form.prompt.trim()) return '请填写提示词'
+    if (form.prompt.trim().length > MAX_PROMPT_CHARS) return `提示词最多 ${MAX_PROMPT_CHARS} 个字符`
+    if (form.count < 1 || form.count > MAX_IMAGES_PER_REQUEST) {
+      return `一次最多生成 ${MAX_IMAGES_PER_REQUEST} 张`
+    }
+    return null
+  }
+
+  function bumpCount(delta: number): void {
+    form.count = Math.min(MAX_IMAGES_PER_REQUEST, Math.max(1, form.count + delta))
+  }
+
+  async function generate(): Promise<void> {
+    if (generating.value) return
+    const problem = promptProblem()
+    if (problem) {
+      error.value = problem
+      return
+    }
+    error.value = null
+    generationError.value = null
+    generating.value = true
+    try {
+      const record = await generateImage({
+        modelKey: form.modelKey,
+        prompt: form.prompt.trim(),
+        size: form.size === '' ? undefined : form.size,
+        n: form.count,
+      })
+      record.modelName = selectedModel.value?.name ?? form.modelKey
+      records.value = [record, ...records.value]
+      activeId.value = record.id
+    } catch (err) {
+      generationError.value = errorText(err)
+    } finally {
+      generating.value = false
+    }
+  }
+
+  function selectRecord(id: string): void {
     activeId.value = id
   }
 
-  const toggleChecked = (id: string) => {
+  function toggleChecked(id: string): void {
     const at = checkedIds.value.indexOf(id)
     if (at === -1) checkedIds.value.push(id)
     else checkedIds.value.splice(at, 1)
   }
 
-  const toggleCheckedAll = () => {
+  function toggleCheckedAll(): void {
     checkedIds.value = allChecked.value ? [] : records.value.map(item => item.id)
   }
 
-  const removeChecked = async () => {
+  /** 只删本次会话的记录：服务端 minio 里的对象不动，也没有接口能删 */
+  function removeChecked(): void {
     const ids = [...checkedIds.value]
     if (ids.length === 0) return
-    try {
-      await deleteRecords(ids)
-      checkedIds.value = []
-      await reload()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : '删除失败'
+    for (const record of records.value) {
+      if (!ids.includes(record.id)) continue
+      record.images.forEach(image => URL.revokeObjectURL(image.url))
     }
+    records.value = records.value.filter(item => !ids.includes(item.id))
+    checkedIds.value = []
+    if (ids.includes(activeId.value)) activeId.value = records.value[0]?.id ?? ''
   }
 
-  const resetForm = () => {
-    // 只重置文本与选项，参考图的 objectURL 交给 unmount 统一回收
-    Object.assign(form, emptyForm(), { references: form.references })
+  function resetForm(): void {
+    const keepModel = form.modelKey
+    Object.assign(form, emptyForm(keepModel))
     activeId.value = ''
   }
 
-  const attachFiles = async (files: File[]) => {
-    const images = files.filter(file => file.type.startsWith('image/'))
-    if (images.length === 0) return
-    try {
-      const uploaded = await Promise.all(images.map(file => uploadReference(file)))
-      form.references.push(...uploaded)
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : '参考图上传失败'
-    }
+  function dismiss(): void {
+    error.value = null
+    generationError.value = null
   }
-
-  const removeReference = (id: string) => {
-    const at = form.references.findIndex(item => item.id === id)
-    if (at === -1) return
-    const [removed] = form.references.splice(at, 1)
-    URL.revokeObjectURL(removed.url)
-  }
-
-  const generate = async () => {
-    if (!form.prompt.trim() || submitting.value) return
-    submitting.value = true
-    error.value = ''
-    try {
-      const created = await submitGeneration({
-        prompt: form.prompt.trim(),
-        model: form.model,
-        quality: form.quality,
-        size: form.size,
-        count: form.count,
-        alignTo16: form.alignTo16,
-        references: form.references.map(item => item.url)
-      })
-      await reload()
-      activeId.value = created.id
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : '提交生成任务失败'
-    } finally {
-      submitting.value = false
-    }
-  }
-
-  onMounted(reload)
 
   onUnmounted(() => {
-    stopPolling()
-    form.references.forEach(item => URL.revokeObjectURL(item.url))
+    records.value.forEach(record => record.images.forEach(image => URL.revokeObjectURL(image.url)))
   })
 
   return {
-    records, loading, submitting, error,
-    activeId, activeRecord, checkedIds, allChecked,
+    models, records, loadingModels, generating, error, generationError,
+    activeId, activeRecord, checkedIds, allChecked, hasModels, selectedModel,
     form,
-    reload, selectRecord, toggleChecked, toggleCheckedAll, removeChecked,
-    resetForm, attachFiles, removeReference, generate
+    reloadModels, generate, selectRecord, toggleChecked, toggleCheckedAll, removeChecked,
+    resetForm, bumpCount, dismiss,
   }
 }
+
+export type ImageStudio = ReturnType<typeof useImageStudio>

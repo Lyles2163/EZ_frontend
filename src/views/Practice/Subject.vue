@@ -32,9 +32,14 @@ function dismissError(): void {
   <section class="subject">
     <header class="head">
       <h1 class="title">科目总览</h1>
-      <button class="ghost" type="button" :disabled="loading" @click="reload">
-        {{ loading ? '加载中…' : '刷新' }}
-      </button>
+      <div class="head-acts">
+        <button class="primary" type="button" @click="router.push({ name: 'practice-manage' })">
+          上传 / 管理我的题库
+        </button>
+        <button class="ghost" type="button" :disabled="loading" @click="reload">
+          {{ loading ? '加载中…' : '刷新' }}
+        </button>
+      </div>
     </header>
 
     <!--
@@ -56,7 +61,10 @@ function dismissError(): void {
           type="button"
           @click="open(s)"
       >
-        <p class="card-title">{{ s.name }}</p>
+        <p class="card-title">
+          <span>{{ s.name }}</span>
+          <span v-if="s.personal" class="badge">个人题库</span>
+        </p>
         <p v-if="s.description" class="card-desc">{{ s.description }}</p>
         <dl class="stats">
           <div><dt>题目</dt><dd>{{ s.questionCount }}</dd></div>
@@ -72,11 +80,15 @@ function dismissError(): void {
 
 <style scoped>
 .subject { display: flex; flex-direction: column; gap: 16px; }
-.head { display: flex; align-items: center; justify-content: space-between; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.head-acts { display: flex; align-items: center; gap: 8px; }
 .title { margin: 0; font-size: 18px; }
-.ghost {
+.ghost, .primary {
   padding: 6px 12px; border: 1px solid var(--divider); border-radius: 8px;
   background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer;
+}
+.primary {
+  background: var(--primary-500); border-color: var(--primary-500); color: var(--primary-contrast);
 }
 .ghost:disabled { opacity: .6; cursor: default; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
@@ -85,7 +97,14 @@ function dismissError(): void {
   text-align: left; font: inherit; color: inherit; cursor: pointer;
 }
 .card:hover { border-color: var(--glass-border-strong); }
-.card-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.card-title {
+  margin: 0 0 4px; font-size: 15px; font-weight: 600;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.badge {
+  flex: none; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--divider); font-size: 11px; font-weight: 500; color: var(--text-muted);
+}
 .card-desc { margin: 0 0 10px; font-size: 12px; color: var(--text-muted); }
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 12px; margin: 0; }
 .stats div { display: flex; justify-content: space-between; }

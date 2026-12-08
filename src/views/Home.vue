@@ -2,7 +2,9 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import AeroShards from '../components/background/AeroShards.vue'
-import ShinyText from '../components/text/ShinyText.vue'
+import SpecularButton from '../components/button/SpecularButton.vue'
+import HomeFeatureShowcase from '../components/home/HomeFeatureShowcase.vue'
+import TechText from '../components/vuebits/TechText.vue'
 import { useTheme } from '../composables/useTheme'
 import { useAuthStore } from '../stores/auth'
 
@@ -21,11 +23,51 @@ const palette = computed(() =>
 
 const pageStyle = computed(() => ({ '--home-scrim': palette.value.scrim }))
 
-// 扫光文字的两个色值：底色决定整体明度，高光扫过时提亮。
-const titleShine = computed(() =>
+// 首屏主标题 TechText 与双 SpecularButton 的亮/暗主题联动配色
+const heroTechPalette = computed(() =>
   theme.value === 'dark'
-    ? { color: '#d4d4d8', shineColor: '#ffffff' }
-    : { color: '#3f3f46', shineColor: '#71717a' },
+    ? { color: '#fafafa', accentColor: '#c084fc' }
+    : { color: '#18181b', accentColor: '#7c3aed' },
+)
+
+const primaryBtnSpec = computed(() =>
+  theme.value === 'dark'
+    ? {
+        tint: '#8b5cf6',
+        tintOpacity: 0.34,
+        blur: 16,
+        textColor: '#ffffff',
+        lineColor: '#f5d0fe',
+        baseColor: '#7c3aed',
+      }
+    : {
+        tint: '#18181b',
+        tintOpacity: 0.9,
+        blur: 14,
+        textColor: '#ffffff',
+        lineColor: '#e9d5ff',
+        baseColor: '#52525b',
+      },
+)
+
+const ghostBtnSpec = computed(() =>
+  theme.value === 'dark'
+    ? {
+        tint: '#ffffff',
+        tintOpacity: 0.08,
+        blur: 16,
+        textColor: '#f4f4f5',
+        lineColor: '#e4e4e7',
+        baseColor: '#52525b',
+      }
+    : {
+        tint: '#ffffff',
+        tintOpacity: 0.72,
+        blur: 14,
+        textColor: '#18181b',
+        lineColor: '#7c3aed',
+        baseColor: '#a1a1aa',
+      },
 )
 </script>
 
@@ -44,29 +86,83 @@ const titleShine = computed(() =>
 
     <div class="home-content">
       <section class="hero">
-        <h1 class="hero-title">
-          <ShinyText
-              text="EZ-Up"
-              :color="titleShine.color"
-              :shine-color="titleShine.shineColor"
-              :speed="3"
-              :spread="100"
-          />
+        <h1 class="hero-title" aria-label="EZ-Up">
+          <div class="hero-title-stage">
+            <TechText
+                text="EZ-Up"
+                font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+                :font-weight="700"
+                :font-size="128"
+                :letter-spacing="-0.035"
+                :color="heroTechPalette.color"
+                :accent-color="heroTechPalette.accentColor"
+                reveal="area"
+                :reach="175"
+                :softness="0.72"
+                :stroke-width="1.6"
+                line-style="dashed"
+                :specks="18"
+                :guides="false"
+                :labels="true"
+                :draggable="true"
+                :click-kick="true"
+                :sweep="true"
+                intro="assemble"
+                :intro-duration="1.5"
+            />
+          </div>
         </h1>
         <p class="hero-sub">刷题 · AI · 圈子</p>
         <div class="hero-actions">
-          <button class="btn btn-primary" @click="router.push('/practice')">开始刷题</button>
-          <button
-              class="btn btn-ghost"
+          <SpecularButton
+              size="md"
+              :radius="999"
+              :tint="primaryBtnSpec.tint"
+              :tint-opacity="primaryBtnSpec.tintOpacity"
+              :blur="primaryBtnSpec.blur"
+              :text-color="primaryBtnSpec.textColor"
+              :line-color="primaryBtnSpec.lineColor"
+              :base-color="primaryBtnSpec.baseColor"
+              :intensity="1.2"
+              :shine-size="16"
+              :shine-fade="44"
+              :thickness="1.25"
+              :speed="0.45"
+              follow-mouse
+              :proximity="280"
+              :auto-animate="true"
+              @click="router.push('/practice')"
+          >
+            开始刷题
+          </SpecularButton>
+
+          <SpecularButton
+              size="md"
+              :radius="999"
+              :tint="ghostBtnSpec.tint"
+              :tint-opacity="ghostBtnSpec.tintOpacity"
+              :blur="ghostBtnSpec.blur"
+              :text-color="ghostBtnSpec.textColor"
+              :line-color="ghostBtnSpec.lineColor"
+              :base-color="ghostBtnSpec.baseColor"
+              :intensity="1.05"
+              :shine-size="14"
+              :shine-fade="42"
+              :thickness="1.1"
+              :speed="0.32"
+              follow-mouse
+              :proximity="260"
+              :auto-animate="true"
               @click="router.push(auth.isLoggedIn ? '/user' : '/login')"
           >
             {{ auth.isLoggedIn ? auth.userName : '登录' }}
-          </button>
+          </SpecularButton>
         </div>
       </section>
 
       <section class="slot">
-        <p class="slot-note">后续内容待填充</p>
+        <p v-if="false" class="slot-note">后续内容待填充</p>
+        <HomeFeatureShowcase :theme="theme" />
       </section>
     </div>
   </div>
@@ -111,11 +207,15 @@ const titleShine = computed(() =>
 
 .hero-title {
   margin: 0;
-  font-size: clamp(44px, 12vw, 92px);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.04em;
+  width: 100%;
+  display: flex;
+  justify-content: center;
   color: var(--text-primary);
+}
+
+.hero-title-stage {
+  width: min(680px, 92vw);
+  height: clamp(144px, 22vw, 206px);
 }
 
 .hero-sub {
@@ -129,8 +229,8 @@ const titleShine = computed(() =>
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
-  margin-top: 18px;
+  gap: 16px;
+  margin-top: 20px;
 }
 
 .btn {

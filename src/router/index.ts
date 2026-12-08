@@ -52,6 +52,11 @@ const router = createRouter({
           component: () => import('../views/Practice/Favorite.vue'),
         },
         {
+          path: 'manage',
+          name: 'practice-manage',
+          component: () => import('../views/Practice/Manage.vue'),
+        },
+        {
           path: 'oj',
           name: 'practice-oj',
           component: () => import('../views/Practice/OjList.vue'),

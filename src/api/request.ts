@@ -46,7 +46,7 @@ export class HttpError extends Error {
 
 export interface RequestOptions {
   body?: unknown
-  method?: 'GET' | 'POST' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   /** 默认 true：有令牌时注入 Authorization */
   auth?: boolean
   /** 'result' 解包 data 并校验 code；'none' 原样返回响应体（如 /user/selectAll 的裸数组） */
@@ -160,4 +160,42 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new BizError(pickMessage(parsed) ?? '操作失败', parsed.code)
   }
   return parsed.data as T
+}
+
+/**
+ * 取二进制资源（生图的图片等）：只做鉴权与状态码校验，不解析信封。
+ *
+ * 为什么必须要它：图片接口是网关后面的普通受保护路径，而 <img src> 发不出
+ * Authorization 头，直连只会拿到 401。调用方先把字节取回来，再
+ * URL.createObjectURL 给 <img> 用。
+ */
+export async function requestBlob(path: string, options: { timeoutMs?: number } = {}): Promise<Blob> {
+  const headers: Record<string, string> = {}
+  const token = tokenGetter()
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  let res: Response
+  try {
+    res = await fetch(apiUrl(path), {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'TimeoutError') {
+      throw new HttpError('取图超时，请稍后重试', 0)
+    }
+    throw new HttpError('无法连接服务器，请确认网关已启动', 0)
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    // 图片路径失败时后端可能回 JSON，也可能什么都不回，这里不解析体
+    const reason = new AuthError('登录状态已失效', res.status)
+    unauthorizedHandler?.(reason)
+    throw reason
+  }
+  if (!res.ok) {
+    throw new HttpError(`取图失败（${res.status}）`, res.status)
+  }
+  return res.blob()
 }

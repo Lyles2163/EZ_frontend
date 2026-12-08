@@ -1,13 +1,16 @@
 <script setup lang="ts">
+/**
+ * 本次会话的生成记录。后端不落库，所以这里只有内存态：
+ * 刷新页面即清空，删除也只是把图从列表里移走（MinIO 里的对象不会被删，也没接口能删）。
+ */
 import type { GenerationRecord } from '../../../api/image'
-import { countImages, formatDateTime, formatDuration } from './format'
+import { formatDateTime, formatDuration, recordSizeLabel } from './format'
 
 interface Props {
   records: GenerationRecord[]
   activeId: string
   checkedIds: string[]
   allChecked: boolean
-  loading: boolean
 }
 
 defineProps<Props>()
@@ -30,7 +33,7 @@ const ICONS: Record<string, string> = {
 <template>
   <aside class="col">
     <div class="head">
-      <h2 class="head-title">生成记录</h2>
+      <h2 class="head-title">本次会话</h2>
       <span class="head-count">{{ records.length }}</span>
     </div>
 
@@ -42,13 +45,14 @@ const ICONS: Record<string, string> = {
         <span class="tool-icon" v-html="ICONS.check" />全选
       </button>
       <button class="tool" :disabled="checkedIds.length === 0" @click="emit('remove')">
-        <span class="tool-icon" v-html="ICONS.trash" />删除
+        <span class="tool-icon" v-html="ICONS.trash" />移除
       </button>
     </div>
 
     <div class="list">
-      <p v-if="loading" class="hint">加载中…</p>
-      <p v-else-if="records.length === 0" class="hint">暂无生成记录</p>
+      <p v-if="records.length === 0" class="hint">
+        还没有生成过。后端不保存生成记录，这里只留本次会话的结果，刷新即清空。
+      </p>
 
       <article
           v-for="record in records"
@@ -67,18 +71,7 @@ const ICONS: Record<string, string> = {
               @change="emit('toggle', record.id)"
           />
           <p class="card-title">{{ record.prompt }}</p>
-          <span
-              v-if="countImages(record).succeeded"
-              class="tag tag-ok"
-          >成功 {{ countImages(record).succeeded }}</span>
-          <span
-              v-if="countImages(record).failed"
-              class="tag tag-bad"
-          >失败 {{ countImages(record).failed }}</span>
-          <span
-              v-if="countImages(record).pending"
-              class="tag tag-run"
-          >{{ record.status === 'queued' ? '排队中' : '生成中' }}</span>
+          <span class="tag tag-ok">{{ record.images.length }} 张</span>
         </div>
 
         <div class="card-body">
@@ -91,16 +84,12 @@ const ICONS: Record<string, string> = {
           <div v-else class="thumb thumb-empty" />
 
           <div class="meta">
-            <span class="chip">{{ record.images.length }} 张</span>
-            <span class="chip chip-time">
-              {{ record.status === 'succeeded' || record.status === 'failed'
-                  ? formatDuration(record.durationMs)
-                  : '进行中' }}
-            </span>
+            <span class="chip">{{ recordSizeLabel(record) }}</span>
+            <span class="chip chip-time">{{ formatDuration(record.latencyMs) }}</span>
           </div>
         </div>
 
-        <p class="card-time">{{ formatDateTime(record.createdAt) }}</p>
+        <p class="card-time">{{ record.modelName }} · {{ formatDateTime(record.createdAt) }}</p>
       </article>
     </div>
   </aside>
@@ -172,8 +161,9 @@ const ICONS: Record<string, string> = {
   padding: 2px 4px 8px;
 }
 .hint {
-  margin: 24px 0;
+  margin: 16px 0;
   font-size: 12px;
+  line-height: 1.6;
   color: var(--text-muted);
   text-align: center;
 }
@@ -222,11 +212,7 @@ const ICONS: Record<string, string> = {
   font-size: 11px;
 }
 .tag-ok { background: rgba(59, 130, 246, 0.14); color: #2563eb; }
-.tag-bad { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
-.tag-run { background: rgba(234, 179, 8, 0.18); color: #a16207; }
 .dark .tag-ok { color: #93c5fd; }
-.dark .tag-bad { color: #fca5a5; }
-.dark .tag-run { color: #fde047; }
 
 .card-body {
   display: flex;
@@ -245,11 +231,6 @@ const ICONS: Record<string, string> = {
 }
 .thumb-empty {
   border: 1px dashed var(--border);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-@keyframes pulse {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
 }
 
 .meta {
@@ -275,5 +256,8 @@ const ICONS: Record<string, string> = {
   margin: 8px 0 0;
   font-size: 11px;
   color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

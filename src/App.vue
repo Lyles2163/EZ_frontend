@@ -4,35 +4,35 @@ import { RouterView } from 'vue-router'
 import AppHeader from './views/Header.vue'
 import PetWidget from './components/PetWidget.vue'
 
-// ========== 主题切换逻辑 ==========
+// ========== 主题切换逻辑（默认暗色夜间主题） ==========
 type Theme = 'light' | 'dark'
-const THEME_KEY = 'app-theme'
+const THEME_KEY = 'ez-app-theme'
 
-/** 初始化时同步读取，避免 onMounted 之后再改主题导致的闪烁 */
+/** 初始化时同步读取，未手动切换过则默认采用夜间（dark）主题，避免首屏闪烁 */
 function getInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'light'
+  if (typeof window === 'undefined') return 'dark'
   const saved = localStorage.getItem(THEME_KEY)
   if (saved === 'light' || saved === 'dark') return saved
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return 'dark'
 }
 
 const theme = ref<Theme>(getInitialTheme())
 
 const toggleTheme = () => {
   theme.value = theme.value === 'light' ? 'dark' : 'light'
+  localStorage.setItem(THEME_KEY, theme.value)
 }
 
 watch(
     theme,
     (val) => {
       document.documentElement.setAttribute('data-theme', val)
-      localStorage.setItem(THEME_KEY, val)
     },
     { immediate: true },
 )
 
 onMounted(() => {
-  // 用户没手动选过时，跟随系统切换
+  // 用户未手动锁定主题时，仅在系统显式切换主题事件触发时同步
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
   mq.addEventListener('change', (e) => {
     if (!localStorage.getItem(THEME_KEY)) {

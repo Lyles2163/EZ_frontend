@@ -18,6 +18,8 @@ export const ANSWER_PENDING = 3
 
 export interface SubjectItem {
   id: number; name: string; subjectKey: string; icon: string; description: string;
+  ownerId?: number;
+  personal?: boolean;
   questionCount: number; myTotal: number; myCorrect: number;
   /** 0~1 的比值，两位小数；没答过题时 0 */
   myAccuracy: number;
@@ -172,8 +174,10 @@ export function parseSubjectList(data: unknown): SubjectItem[] {
     const o = asObject(raw, where)
     return {
       id: needNum(o, 'id', where), name: needStr(o, 'name', where),
-      subjectKey: needStr(o, 'subjectKey', where), icon: needStr(o, 'icon', where),
+      subjectKey: needStr(o, 'subjectKey', where), icon: optStr(o, 'icon', where) ?? '',
       description: optStr(o, 'description', where) ?? '',
+      ownerId: optNum(o, 'ownerId', where) ?? 1,
+      personal: optBool(o, 'personal', where) ?? false,
       questionCount: needNum(o, 'questionCount', where), myTotal: needNum(o, 'myTotal', where),
       myCorrect: needNum(o, 'myCorrect', where), myAccuracy: needNum(o, 'myAccuracy', where),
       lastAnswerAt: optNum(o, 'lastAnswerAt', where),

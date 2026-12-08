@@ -145,6 +145,20 @@ function createChat() {
     }
   }
 
+  /**
+   * 设置页改了供应商就得重拉：目录里个人模型的 key 是 u:{providerId}:{modelId}，
+   * 新增/删除一个模型后旧目录里那一项要么缺失要么已经失效。chat 未初始化时什么都不做，
+   * 别为了刷一个还没人看的目录把单例建出来（见 useProviders 的调用点）。
+   */
+  const reloadCatalog = async (): Promise<void> => {
+    catalogError.value = ''
+    try {
+      catalog.value = await fetchModelCatalog()
+    } catch (err) {
+      catalogError.value = messageOf(err)
+    }
+  }
+
   const loadConversations = async (): Promise<void> => {
     try {
       const page = await listConversations()
@@ -449,6 +463,7 @@ function createChat() {
     currentModel,
     currentModelSupportsThinking,
     loadCatalog,
+    reloadCatalog,
     loadConversations,
     moreConversations,
     openConversation,
@@ -472,6 +487,15 @@ let shared: Chat | null = null
 export function useChat(): Chat {
   if (!shared) shared = createChat()
   return shared
+}
+
+/**
+ * 供设置页调用：只有对话页已经建过单例时才刷新模型目录，
+ * 否则会在纯设置页凭空造出一份 chat 状态。
+ */
+export function refreshChatCatalog(): void {
+  if (!shared) return
+  void shared.reloadCatalog()
 }
 
 function toTurn(item: ChatMessage): ChatTurn {
