@@ -1,0 +1,786 @@
+<!-- src/views/Practice/Manage.vue -->
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import EmptyState from '../../components/practice/EmptyState.vue'
+import ErrorBar from '../../components/practice/ErrorBar.vue'
+import ImportPanel from '../../components/practice/manage/ImportPanel.vue'
+import PaperPackModal from '../../components/practice/manage/PaperPackModal.vue'
+import QuestionEditorModal from '../../components/practice/manage/QuestionEditorModal.vue'
+import {
+  DIFFICULTY_LABELS,
+  QUESTION_TYPE_LABELS,
+  formatAnswerSummary,
+  type MyPaper,
+  type MyQuestion,
+  type MySubject,
+  type PaperPackPayload,
+  type QuestionSavePayload,
+  type UploadImportPayload,
+} from '../../api/practice/manage'
+import { usePracticeManage } from '../../composables/usePracticeManage'
+import { usePracticeStore } from '../../stores/practice'
+import { formatDateTime } from '../../utils/datetime'
+
+type TabKey = 'import' | 'questions' | 'batches' | 'collections'
+
+const router = useRouter()
+const practiceStore = usePracticeStore()
+const m = usePracticeManage()
+
+const activeTab = ref<TabKey>('import')
+
+// ---- 题目编辑与打包弹窗 ----
+const editorOpen = ref(false)
+const editingQuestion = ref<MyQuestion | null>(null)
+const packOpen = ref(false)
+
+// ---- 个人科目表单 ----
+const subjectModalOpen = ref(false)
+const editingSubject = ref<MySubject | null>(null)
+const subjectForm = reactive({ name: '', description: '', status: 1 })
+
+// ---- 个人套卷编辑弹窗 ----
+const paperModalOpen = ref(false)
+const editingPaper = ref<MyPaper | null>(null)
+const paperForm = reactive({
+  title: '',
+  durationMinutes: 60,
+  description: '',
+  status: 1,
+})
+
+const selectedQuestions = computed(() => {
+  const idSet = new Set(m.selectedQuestionIds.value)
+  return m.questions.value.filter(q => idSet.has(q.questionId))
+})
+
+const allCurrentSelected = computed(() =>
+  m.questions.value.length > 0
+  && m.questions.value.every(q => m.selectedQuestionIds.value.includes(q.questionId)),
+)
+
+onMounted(() => {
+  void m.refreshAll()
+})
+
+function goDrillSubject(subjectId: number): void {
+  practiceStore.setSubject(subjectId)
+  void router.push({ name: 'practice-drill' })
+}
+
+async function onUpload(payload: UploadImportPayload): Promise<void> {
+  await m.handleUpload(payload)
+}
+
+function viewBatchQuestions(batchId: number, subjectId: number): void {
+  m.questionFilter.subjectId = subjectId
+  m.questionFilter.batchId = batchId
+  m.questionFilter.pageNum = 1
+  activeTab.value = 'questions'
+  void m.loadQuestions()
+}
+
+function viewPapersBySubject(subjectId: number): void {
+  m.paperFilter.subjectId = subjectId
+  m.paperFilter.pageNum = 1
+  activeTab.value = 'collections'
+  void m.loadPapers()
+}
+
+// ---- 题目筛选与选择 ----
+function applyQuestionFilter(): void {
+  m.questionFilter.pageNum = 1
+  void m.loadQuestions()
+}
+
+function clearBatchFilter(): void {
+  m.questionFilter.batchId = null
+  applyQuestionFilter()
+}
+
+function goQuestionPage(delta: number): void {
+  const next = m.questionFilter.pageNum + delta
+  if (next < 1 || next > Math.max(1, m.questionPage.pages)) return
+  m.questionFilter.pageNum = next
+  void m.loadQuestions()
+}
+
+function toggleSelectAll(): void {
+  if (allCurrentSelected.value) {
+    m.selectedQuestionIds.value = []
+  } else {
+    m.selectedQuestionIds.value = m.questions.value.map(q => q.questionId)
+  }
+}
+
+function toggleSelectOne(id: number): void {
+  if (m.selectedQuestionIds.value.includes(id)) {
+    m.selectedQuestionIds.value = m.selectedQuestionIds.value.filter(v => v !== id)
+  } else {
+    m.selectedQuestionIds.value = [...m.selectedQuestionIds.value, id]
+  }
+}
+
+function openCreateQuestion(): void {
+  if (m.subjects.value.length === 0) {
+    m.error.value = '请先创建一个个人科目，或直接上传文档自动建科'
+    return
+  }
+  editingQuestion.value = null
+  editorOpen.value = true
+}
+
+function openEditQuestion(q: MyQuestion): void {
+  editingQuestion.value = q
+  editorOpen.value = true
+}
+
+async function onSaveQuestion(id: number | null, payload: QuestionSavePayload): Promise<void> {
+  const ok = await m.saveQuestion(id, payload)
+  if (ok) editorOpen.value = false
+}
+
+async function onToggleQuestionStatus(q: MyQuestion): Promise<void> {
+  await m.saveQuestion(q.questionId, {
+    subjectId: q.subjectId,
+    type: q.type,
+    title: q.title,
+    options: q.options.map(o => ({ optionKey: o.optionKey, content: o.content })),
+    answerJson: q.answerJson,
+    analysis: q.analysis,
+    difficulty: q.difficulty,
+    tags: q.tags,
+    status: q.status === 1 ? 0 : 1,
+  })
+}
+
+async function onDeleteOneQuestion(q: MyQuestion): Promise<void> {
+  if (!window.confirm(`确认删除题目「${q.title.slice(0, 28)}」吗？`)) return
+  await m.removeQuestion(q.questionId)
+}
+
+async function onBatchDelete(): Promise<void> {
+  if (m.selectedQuestionIds.value.length === 0) return
+  if (!window.confirm(`确认批量删除已勾选的 ${m.selectedQuestionIds.value.length} 道题目吗？`)) return
+  await m.removeSelectedQuestions()
+}
+
+async function onConfirmPack(payload: PaperPackPayload): Promise<void> {
+  const ok = await m.createPaperFromSelection(payload)
+  if (ok) {
+    packOpen.value = false
+    activeTab.value = 'collections'
+  }
+}
+
+// ---- 导入批次 ----
+function goBatchPage(delta: number): void {
+  const next = m.batchFilter.pageNum + delta
+  if (next < 1 || next > Math.max(1, m.batchPage.pages)) return
+  m.batchFilter.pageNum = next
+  void m.loadBatches()
+}
+
+async function onDeleteBatch(batchId: number, deleteQuestions: boolean): Promise<void> {
+  const msg = deleteQuestions
+    ? '确认撤回本次导入？将同时删除本次导入生成的全部题目及关联套卷！'
+    : '确认仅删除此条上传记录？（已导入的题目会保留在题库中）'
+  if (!window.confirm(msg)) return
+  await m.removeBatch(batchId, deleteQuestions)
+}
+
+// ---- 个人科目 ----
+function openCreateSubject(): void {
+  editingSubject.value = null
+  subjectForm.name = ''
+  subjectForm.description = ''
+  subjectForm.status = 1
+  subjectModalOpen.value = true
+}
+
+function openEditSubject(s: MySubject): void {
+  editingSubject.value = s
+  subjectForm.name = s.name
+  subjectForm.description = s.description
+  subjectForm.status = s.status
+  subjectModalOpen.value = true
+}
+
+async function onSaveSubject(): Promise<void> {
+  const ok = await m.saveSubject(editingSubject.value?.id ?? null, {
+    name: subjectForm.name.trim(),
+    description: subjectForm.description.trim(),
+    status: subjectForm.status,
+  })
+  if (ok) subjectModalOpen.value = false
+}
+
+async function onDeleteSubject(s: MySubject): Promise<void> {
+  const hasData = s.questionCount > 0 || s.paperCount > 0
+  const msg = hasData
+    ? `科目「${s.name}」下有 ${s.questionCount} 道题、${s.paperCount} 份套卷。确认级联删除该科目及其全部题目与套卷吗？`
+    : `确认删除个人科目「${s.name}」吗？`
+  if (!window.confirm(msg)) return
+  await m.removeSubject(s.id, hasData)
+}
+
+// ---- 个人套卷 ----
+function goPaperPage(delta: number): void {
+  const next = m.paperFilter.pageNum + delta
+  if (next < 1 || next > Math.max(1, m.paperPage.pages)) return
+  m.paperFilter.pageNum = next
+  void m.loadPapers()
+}
+
+function openEditPaper(p: MyPaper): void {
+  editingPaper.value = p
+  paperForm.title = p.title
+  paperForm.durationMinutes = p.durationMinutes
+  paperForm.description = p.description
+  paperForm.status = p.status
+  paperModalOpen.value = true
+}
+
+async function onSavePaper(): Promise<void> {
+  if (!editingPaper.value) return
+  const ok = await m.editPaper(editingPaper.value.paperId, {
+    title: paperForm.title.trim(),
+    durationMinutes: paperForm.durationMinutes,
+    description: paperForm.description.trim(),
+    status: paperForm.status,
+  })
+  if (ok) paperModalOpen.value = false
+}
+
+async function onDeletePaper(p: MyPaper): Promise<void> {
+  if (!window.confirm(`确认删除套卷《${p.title}》吗？（套卷引用的题目仍保留在题库中）`)) return
+  await m.removePaper(p.paperId)
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+}
+</script>
+
+<template>
+  <section class="manage">
+    <header class="head">
+      <div>
+        <h1 class="title">我的题库管理</h1>
+        <p class="sub">上传 md / txt / word 文档生成个人题目与套卷，并统一管理你的私有题库数据</p>
+      </div>
+      <div class="tabs">
+        <button class="tab" :class="{ 'tab--on': activeTab === 'import' }" type="button" @click="activeTab = 'import'">
+          上传导入
+        </button>
+        <button class="tab" :class="{ 'tab--on': activeTab === 'questions' }" type="button" @click="activeTab = 'questions'">
+          题目管理 ({{ m.questionPage.total }})
+        </button>
+        <button class="tab" :class="{ 'tab--on': activeTab === 'batches' }" type="button" @click="activeTab = 'batches'">
+          导入记录 ({{ m.batchPage.total }})
+        </button>
+        <button class="tab" :class="{ 'tab--on': activeTab === 'collections' }" type="button" @click="activeTab = 'collections'">
+          科目与套卷 ({{ m.subjects.value.length }}/{{ m.paperPage.total }})
+        </button>
+      </div>
+    </header>
+
+    <ErrorBar v-if="m.error.value" :message="m.error.value" @dismiss="m.error.value = null" />
+    <div v-if="m.notice.value" class="notice-bar">
+      <span>{{ m.notice.value }}</span>
+      <button class="notice-close" type="button" @click="m.notice.value = null">✕</button>
+    </div>
+
+    <!-- Tab 1: 文档上传导入 -->
+    <ImportPanel
+      v-if="activeTab === 'import'"
+      :subjects="m.subjects.value"
+      :uploading="m.uploading.value"
+      :last-import="m.lastImport.value"
+      @upload="onUpload"
+      @go-drill="goDrillSubject"
+      @view-batch-questions="viewBatchQuestions"
+      @view-papers="viewPapersBySubject"
+    />
+
+    <!-- Tab 2: 个人题目管理 -->
+    <div v-else-if="activeTab === 'questions'" class="panel">
+      <div class="toolbar glass-lite">
+        <select v-model="m.questionFilter.subjectId" class="ctrl" @change="applyQuestionFilter">
+          <option :value="null">全部个人科目</option>
+          <option v-for="s in m.subjects.value" :key="s.id" :value="s.id">{{ s.name }}</option>
+        </select>
+
+        <select v-model="m.questionFilter.type" class="ctrl" @change="applyQuestionFilter">
+          <option :value="null">全部题型</option>
+          <option v-for="(label, k) in QUESTION_TYPE_LABELS" :key="k" :value="Number(k)">{{ label }}</option>
+        </select>
+
+        <select v-model="m.questionFilter.difficulty" class="ctrl" @change="applyQuestionFilter">
+          <option :value="null">全部难度</option>
+          <option v-for="(label, k) in DIFFICULTY_LABELS" :key="k" :value="Number(k)">{{ label }}</option>
+        </select>
+
+        <select v-model="m.questionFilter.status" class="ctrl" @change="applyQuestionFilter">
+          <option :value="null">全部状态</option>
+          <option :value="1">启用</option>
+          <option :value="0">停用</option>
+        </select>
+
+        <input
+          v-model="m.questionFilter.keyword"
+          class="ctrl search"
+          type="search"
+          placeholder="搜索题干或解析关键字…"
+          @keyup.enter="applyQuestionFilter"
+        />
+        <button class="ghost" type="button" @click="applyQuestionFilter">查询</button>
+        <button class="primary" type="button" @click="openCreateQuestion">+ 手动新增题目</button>
+      </div>
+
+      <div v-if="m.questionFilter.batchId !== null" class="batch-pill">
+        <span>当前仅展示导入批次 #{{ m.questionFilter.batchId }} 的题目</span>
+        <button class="link-btn" type="button" @click="clearBatchFilter">清除批次筛选</button>
+      </div>
+
+      <div v-if="m.questions.value.length > 0" class="select-bar">
+        <label class="check-row">
+          <input type="checkbox" :checked="allCurrentSelected" @change="toggleSelectAll" />
+          <span>全选本页（已选 {{ m.selectedQuestionIds.value.length }} 题）</span>
+        </label>
+        <div class="select-acts">
+          <button
+            class="primary"
+            type="button"
+            :disabled="m.selectedQuestionIds.value.length === 0"
+            @click="packOpen = true"
+          >一键打包选中题为套卷</button>
+          <button
+            class="danger"
+            type="button"
+            :disabled="m.selectedQuestionIds.value.length === 0"
+            @click="onBatchDelete"
+          >批量删除</button>
+        </div>
+      </div>
+
+      <EmptyState
+        v-if="!m.questionsLoading.value && m.questions.value.length === 0"
+        title="还没有个人题目"
+        hint="你可以切换到「上传导入」批量导入 md/txt/word 题库，或点击上方「手动新增题目」。"
+      />
+
+      <ul v-else class="q-cards">
+        <li v-for="q in m.questions.value" :key="q.questionId" class="q-card glass-lite">
+          <div class="q-top">
+            <label class="check-row">
+              <input
+                type="checkbox"
+                :checked="m.selectedQuestionIds.value.includes(q.questionId)"
+                @change="toggleSelectOne(q.questionId)"
+              />
+              <span class="tag">{{ q.subjectName }}</span>
+              <span class="tag">{{ q.typeName }}</span>
+              <span class="tag">{{ DIFFICULTY_LABELS[q.difficulty] ?? '中等' }}</span>
+              <span class="tag" :class="q.status === 1 ? 'tag--ok' : 'tag--off'">
+                {{ q.status === 1 ? '启用' : '停用' }}
+              </span>
+            </label>
+            <div class="row-acts">
+              <button class="ghost" type="button" @click="openEditQuestion(q)">编辑</button>
+              <button class="ghost" type="button" @click="onToggleQuestionStatus(q)">
+                {{ q.status === 1 ? '停用' : '启用' }}
+              </button>
+              <button class="danger" type="button" @click="onDeleteOneQuestion(q)">删除</button>
+            </div>
+          </div>
+
+          <p class="q-title">{{ q.title }}</p>
+
+          <ul v-if="q.options.length > 0" class="opt-preview">
+            <li v-for="opt in q.options" :key="opt.optionKey" :class="{ 'opt--ok': opt.correct }">
+              <strong>{{ opt.optionKey }}.</strong> {{ opt.content }}
+            </li>
+          </ul>
+
+          <div class="q-meta">
+            <span><strong>答案：</strong>{{ formatAnswerSummary(q.type, q.answerJson) }}</span>
+            <span v-if="q.analysis"><strong>解析：</strong>{{ q.analysis }}</span>
+            <span v-if="q.tags.length > 0"><strong>标签：</strong>{{ q.tags.join(' / ') }}</span>
+          </div>
+        </li>
+      </ul>
+
+      <footer v-if="m.questionPage.total > 0" class="pager">
+        <button class="ghost" type="button" :disabled="m.questionFilter.pageNum <= 1" @click="goQuestionPage(-1)">
+          上一页
+        </button>
+        <span class="page-no">
+          第 {{ m.questionFilter.pageNum }} / {{ Math.max(1, m.questionPage.pages) }} 页（共 {{ m.questionPage.total }} 题）
+        </span>
+        <button
+          class="ghost"
+          type="button"
+          :disabled="m.questionFilter.pageNum >= m.questionPage.pages"
+          @click="goQuestionPage(1)"
+        >下一页</button>
+      </footer>
+    </div>
+
+    <!-- Tab 3: 导入记录 -->
+    <div v-else-if="activeTab === 'batches'" class="panel">
+      <div class="toolbar glass-lite">
+        <select
+          v-model="m.batchFilter.subjectId"
+          class="ctrl"
+          @change="() => { m.batchFilter.pageNum = 1; void m.loadBatches() }"
+        >
+          <option :value="null">全部个人科目</option>
+          <option v-for="s in m.subjects.value" :key="s.id" :value="s.id">{{ s.name }}</option>
+        </select>
+        <button class="ghost" type="button" @click="m.loadBatches">刷新</button>
+      </div>
+
+      <EmptyState
+        v-if="!m.batchesLoading.value && m.batches.value.length === 0"
+        title="还没有文档上传记录"
+        hint="上传 md / txt / word 题库后，每次导入的详情与警告都会保留在这里，支持按批查看或整批撤回。"
+      />
+
+      <ul v-else class="batch-list">
+        <li v-for="b in m.batches.value" :key="b.id" class="batch-row glass-lite">
+          <div class="batch-main">
+            <p class="batch-line1">
+              <span class="tag">{{ b.fileType.toUpperCase() }}</span>
+              <strong>{{ b.fileName }}</strong>
+              <span class="muted">({{ formatSize(b.fileSize) }})</span>
+              <span class="tag">{{ b.subjectName }}</span>
+              <span v-if="b.paperTitle" class="tag tag--ok">套卷：{{ b.paperTitle }}</span>
+            </p>
+            <p class="batch-line2">
+              识别 {{ b.totalParsed }} 块 · 成功入库 <strong>{{ b.importedCount }}</strong> 题
+              <span v-if="b.skippedCount > 0"> · 跳过 {{ b.skippedCount }} 块</span>
+              · {{ formatDateTime(b.createdAt) }}
+            </p>
+            <ul v-if="b.warnings.length > 0" class="batch-warns">
+              <li v-for="(w, i) in b.warnings" :key="i">{{ w }}</li>
+            </ul>
+          </div>
+          <div class="row-acts">
+            <button class="ghost" type="button" @click="viewBatchQuestions(b.id, b.subjectId)">
+              查看本批题目
+            </button>
+            <button class="danger" type="button" @click="onDeleteBatch(b.id, true)">
+              撤回并删题
+            </button>
+            <button class="ghost" type="button" @click="onDeleteBatch(b.id, false)">
+              仅删记录
+            </button>
+          </div>
+        </li>
+      </ul>
+
+      <footer v-if="m.batchPage.total > 0" class="pager">
+        <button class="ghost" type="button" :disabled="m.batchFilter.pageNum <= 1" @click="goBatchPage(-1)">
+          上一页
+        </button>
+        <span class="page-no">{{ m.batchFilter.pageNum }} / {{ Math.max(1, m.batchPage.pages) }}</span>
+        <button
+          class="ghost"
+          type="button"
+          :disabled="m.batchFilter.pageNum >= m.batchPage.pages"
+          @click="goBatchPage(1)"
+        >下一页</button>
+      </footer>
+    </div>
+
+    <!-- Tab 4: 我的科目与套卷 -->
+    <div v-else class="panel">
+      <section class="sub-section">
+        <div class="sec-head">
+          <h2 class="sec-title">我的个人科目</h2>
+          <button class="primary" type="button" @click="openCreateSubject">+ 新建个人科目</button>
+        </div>
+
+        <EmptyState
+          v-if="!m.subjectsLoading.value && m.subjects.value.length === 0"
+          title="还没有个人科目"
+          hint="可以点击右上角手动创建，也可以在「上传导入」时自动根据文档名建科。"
+        />
+
+        <div v-else class="card-grid">
+          <article v-for="s in m.subjects.value" :key="s.id" class="entity-card glass-lite">
+            <div class="q-top">
+              <strong>{{ s.name }}</strong>
+              <span class="tag" :class="s.status === 1 ? 'tag--ok' : 'tag--off'">
+                {{ s.status === 1 ? '启用' : '停用' }}
+              </span>
+            </div>
+            <p class="muted desc">{{ s.description || '暂无描述' }}</p>
+            <p class="muted stats">题目 {{ s.questionCount }} 道 · 套卷 {{ s.paperCount }} 份</p>
+            <div class="row-acts">
+              <button v-if="s.status === 1 && s.questionCount > 0" class="primary" type="button" @click="goDrillSubject(s.id)">
+                去刷题
+              </button>
+              <button class="ghost" type="button" @click="openEditSubject(s)">编辑</button>
+              <button class="danger" type="button" @click="onDeleteSubject(s)">删除</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="sub-section">
+        <div class="sec-head">
+          <h2 class="sec-title">我的个人套卷</h2>
+          <select
+            v-model="m.paperFilter.subjectId"
+            class="ctrl"
+            @change="() => { m.paperFilter.pageNum = 1; void m.loadPapers() }"
+          >
+            <option :value="null">全部个人科目</option>
+            <option v-for="s in m.subjects.value" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </select>
+        </div>
+
+        <EmptyState
+          v-if="!m.papersLoading.value && m.papers.value.length === 0"
+          title="还没有个人套卷"
+          hint="在上传文档时勾选「同步打包生成套卷」，或在「题目管理」中勾选题目后点击「一键打包选中题为套卷」。"
+        />
+
+        <div v-else class="card-grid">
+          <article v-for="p in m.papers.value" :key="p.paperId" class="entity-card glass-lite">
+            <div class="q-top">
+              <strong>{{ p.title }}</strong>
+              <span class="tag" :class="p.status === 1 ? 'tag--ok' : 'tag--off'">
+                {{ p.status === 1 ? '启用' : '停用' }}
+              </span>
+            </div>
+            <div class="badge-row">
+              <span class="tag">{{ p.subjectName }}</span>
+              <span v-for="b in p.badges" :key="b" class="tag">{{ b }}</span>
+            </div>
+            <p class="muted stats">共 {{ p.questionCount }} 题 · 总分 {{ p.totalScore }} 分</p>
+            <p v-if="p.description" class="muted desc">{{ p.description }}</p>
+            <div class="row-acts">
+              <button class="ghost" type="button" @click="openEditPaper(p)">编辑</button>
+              <button class="danger" type="button" @click="onDeletePaper(p)">删除</button>
+            </div>
+          </article>
+        </div>
+
+        <footer v-if="m.paperPage.total > 0" class="pager">
+          <button class="ghost" type="button" :disabled="m.paperFilter.pageNum <= 1" @click="goPaperPage(-1)">
+            上一页
+          </button>
+          <span class="page-no">{{ m.paperFilter.pageNum }} / {{ Math.max(1, m.paperPage.pages) }}</span>
+          <button
+            class="ghost"
+            type="button"
+            :disabled="m.paperFilter.pageNum >= m.paperPage.pages"
+            @click="goPaperPage(1)"
+          >下一页</button>
+        </footer>
+      </section>
+    </div>
+
+    <!-- 题目新增/编辑弹窗 -->
+    <QuestionEditorModal
+      :open="editorOpen"
+      :subjects="m.subjects.value"
+      :initial="editingQuestion"
+      :default-subject-id="m.questionFilter.subjectId"
+      @close="editorOpen = false"
+      @save="onSaveQuestion"
+    />
+
+    <!-- 勾选打包套卷弹窗 -->
+    <PaperPackModal
+      :open="packOpen"
+      :selected-questions="selectedQuestions"
+      @close="packOpen = false"
+      @confirm="onConfirmPack"
+    />
+
+    <!-- 个人科目新建/编辑弹窗 -->
+    <div v-if="subjectModalOpen" class="backdrop" @click.self="subjectModalOpen = false">
+      <div class="modal glass-lite" role="dialog" aria-modal="true">
+        <header class="modal-head">
+          <h3>{{ editingSubject ? '编辑个人科目' : '新建个人科目' }}</h3>
+          <button class="close-btn" type="button" @click="subjectModalOpen = false">✕</button>
+        </header>
+        <div class="modal-body">
+          <label class="field">
+            <span>科目名称</span>
+            <input v-model="subjectForm.name" class="ctrl" type="text" maxlength="64" placeholder="如：Java 面试突击" />
+          </label>
+          <label class="field">
+            <span>科目描述（可选）</span>
+            <textarea v-model="subjectForm.description" class="ctrl" rows="2" maxlength="255" />
+          </label>
+          <label v-if="editingSubject" class="field">
+            <span>状态</span>
+            <select v-model.number="subjectForm.status" class="ctrl">
+              <option :value="1">启用（显示在科目总览和侧栏）</option>
+              <option :value="0">停用（隐藏）</option>
+            </select>
+          </label>
+        </div>
+        <footer class="modal-foot">
+          <button class="ghost" type="button" @click="subjectModalOpen = false">取消</button>
+          <button class="primary" type="button" :disabled="!subjectForm.name.trim()" @click="onSaveSubject">
+            保存
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 个人套卷编辑弹窗 -->
+    <div v-if="paperModalOpen" class="backdrop" @click.self="paperModalOpen = false">
+      <div class="modal glass-lite" role="dialog" aria-modal="true">
+        <header class="modal-head">
+          <h3>编辑个人套卷</h3>
+          <button class="close-btn" type="button" @click="paperModalOpen = false">✕</button>
+        </header>
+        <div class="modal-body">
+          <label class="field">
+            <span>套卷标题</span>
+            <input v-model="paperForm.title" class="ctrl" type="text" maxlength="200" />
+          </label>
+          <label class="field">
+            <span>考试时长（分钟）</span>
+            <input v-model.number="paperForm.durationMinutes" class="ctrl" type="number" min="1" max="600" />
+          </label>
+          <label class="field">
+            <span>状态</span>
+            <select v-model.number="paperForm.status" class="ctrl">
+              <option :value="1">启用</option>
+              <option :value="0">停用</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>套卷说明</span>
+            <textarea v-model="paperForm.description" class="ctrl" rows="2" maxlength="500" />
+          </label>
+        </div>
+        <footer class="modal-foot">
+          <button class="ghost" type="button" @click="paperModalOpen = false">取消</button>
+          <button class="primary" type="button" :disabled="!paperForm.title.trim()" @click="onSavePaper">
+            保存
+          </button>
+        </footer>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.manage { display: flex; flex-direction: column; gap: 14px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.title { margin: 0; font-size: 18px; }
+.sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab {
+  padding: 7px 13px; border: 1px solid var(--divider); border-radius: 999px;
+  background: var(--p-idle); color: var(--text-secondary); font: inherit; cursor: pointer;
+}
+.tab--on { border-color: var(--primary-500); color: var(--text-primary); font-weight: 600; }
+.notice-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; border-radius: 10px; border: 1px solid var(--p-correct);
+  color: var(--p-correct); background: var(--glass-bg); font-size: 13px;
+}
+.notice-close { border: 0; background: transparent; color: inherit; cursor: pointer; }
+.panel { display: flex; flex-direction: column; gap: 12px; }
+.toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 12px; border: 1px solid var(--divider); border-radius: 12px;
+}
+.ctrl {
+  padding: 7px 10px; border: 1px solid var(--divider); border-radius: 8px;
+  background: var(--p-idle); color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.search { flex: 1; min-width: 180px; }
+.batch-pill {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 9px;
+  background: var(--glass-bg); font-size: 12px; color: var(--text-secondary);
+}
+.link-btn { border: 0; background: transparent; color: var(--primary-500); font: inherit; cursor: pointer; }
+.select-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 4px 2px;
+}
+.check-row { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; cursor: pointer; }
+.select-acts, .row-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.q-cards, .batch-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.q-card, .batch-row {
+  padding: 14px; border: 1px solid var(--divider); border-radius: 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.batch-row { flex-direction: row; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.batch-main { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 4px; }
+.batch-line1 { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.batch-line2 { margin: 0; font-size: 12px; color: var(--text-muted); }
+.batch-warns { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--p-pending); }
+.q-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tag {
+  padding: 2px 7px; border-radius: 6px; background: var(--glass-bg);
+  font-size: 11px; color: var(--text-secondary);
+}
+.tag--ok { color: var(--p-correct); }
+.tag--off { color: var(--p-wrong); }
+.q-title { margin: 0; font-size: 14px; font-weight: 500; white-space: pre-wrap; }
+.opt-preview {
+  margin: 0; padding: 0; list-style: none; display: grid; gap: 4px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); font-size: 13px; color: var(--text-secondary);
+}
+.opt--ok { color: var(--p-correct); font-weight: 500; }
+.q-meta {
+  display: flex; flex-direction: column; gap: 4px; padding-top: 6px;
+  border-top: 1px solid var(--divider); font-size: 12px; color: var(--text-muted);
+}
+.sub-section { display: flex; flex-direction: column; gap: 10px; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sec-title { margin: 0; font-size: 15px; }
+.card-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.entity-card {
+  padding: 14px; border: 1px solid var(--divider); border-radius: 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.badge-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.muted { color: var(--text-muted); font-size: 12px; margin: 0; }
+.desc { min-height: 18px; }
+.stats { font-weight: 500; }
+.ghost, .primary, .danger {
+  padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer;
+  border: 1px solid var(--divider); background: var(--p-idle); color: var(--text-secondary);
+}
+.primary { background: var(--primary-500); border-color: var(--primary-500); color: var(--primary-contrast); }
+.danger { border-color: var(--p-wrong); color: var(--p-wrong); background: transparent; }
+.primary:disabled, .ghost:disabled, .danger:disabled { opacity: .55; cursor: default; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.page-no { font-size: 12px; color: var(--text-muted); }
+.backdrop {
+  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.48);
+  display: grid; place-items: center; padding: 16px;
+}
+.modal {
+  width: min(460px, 100%); border-radius: 14px; border: 1px solid var(--divider);
+  background: var(--bg-base); display: flex; flex-direction: column;
+}
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px; border-bottom: 1px solid var(--divider);
+}
+.modal-head h3 { margin: 0; font-size: 15px; }
+.close-btn { border: 0; background: transparent; color: var(--text-muted); font-size: 16px; cursor: pointer; }
+.modal-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.modal-foot {
+  padding: 12px 16px; border-top: 1px solid var(--divider);
+  display: flex; justify-content: flex-end; gap: 8px;
+}
+.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-secondary); }
+</style>
