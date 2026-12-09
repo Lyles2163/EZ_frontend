@@ -327,7 +327,7 @@ const setup = () => {
     });
     Matter.Composite.add(world.world, [...walls, ...pieces.map(piece => piece.body)]);
     const byBody = new Map(pieces.map(piece => [piece.body, piece]));
-    Matter.Events.on(world, 'collisionStart', event => {
+    Matter.Events.on(world, 'collisionStart', (event: { pairs: Array<{ bodyA: Matter.Body; bodyB: Matter.Body }> }) => {
       const down = Math.sign(world.gravity.y) || 1;
       for (const pair of event.pairs) {
         const a = byBody.get(pair.bodyA);

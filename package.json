@@ -26,6 +26,7 @@
     "@hugeicons/core-free-icons": "^4.3.5",
     "@hugeicons/vue": "^1.0.8",
     "@lezer/highlight": "^1.2.5",
+    "@types/three": "^0.187.0",
     "codemirror": "^6.0.2",
     "dompurify": "^3.4.17",
     "marked": "^18.1.1",
@@ -33,6 +34,7 @@
     "motion-v": "^2.6.0",
     "ogl": "^1.0.11",
     "pinia": "^4.0.3",
+    "three": "^0.187.0",
     "vgpu": "^0.5.0",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"

@@ -878,6 +878,7 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 1;
   display: block;
+  max-width: none;
   pointer-events: none;
 }
 </style>

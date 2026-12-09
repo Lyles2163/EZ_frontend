@@ -7,8 +7,18 @@ declare module 'matter-js' {
     type Engine = any
     type Bodies = any
     type Composite = any
+    type Constraint = any
   }
-  const Matter: typeof Matter & { Bodies: any; Body: any; Composite: any; Engine: any }
+  const Matter: typeof Matter & {
+    Bodies: any
+    Body: any
+    Composite: any
+    Constraint: any
+    Engine: any
+    Events: any
+    Query: any
+    Sleeping: any
+  }
   export default Matter
 }
 

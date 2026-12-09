@@ -12,22 +12,41 @@ function easeOutCubic(t: number): number {
 }
 
 /**
- * 根据章节顶部距视口顶部的距离计算 [0, 1] 连续滚动显影进度：
- * - rectTop >= vh * 0.94：尚未进入显影区 -> 0
- * - vh * 0.34 < rectTop < vh * 0.94：随滚轮连续渐进浮现与放大
- * - rectTop <= vh * 0.34：进入核心阅读带 -> 1
+ * 单向进入进度曲线：根据元素顶部距视口顶部的距离计算 [0, 1]
  */
 export function computeSectionReveal(rectTop: number, viewportHeight: number): number {
   const vh = Math.max(1, viewportHeight)
   const startY = vh * 0.94
-  const endY = vh * 0.34
+  const endY = vh * 0.36
   const raw = clamp01((startY - rectTop) / Math.max(1, startY - endY))
   return Number(easeOutCubic(raw).toFixed(4))
 }
 
 /**
- * 基于章节总进度计算第 index 个子元素的错峰渐进显影进度 [0, 1]，
- * 让标题、主视觉、分项列表随滚轮逐层推进，呈现苹果官网式的叙事节奏。
+ * 双向视口包络显影与复原曲线：
+ * - 向下滚入时（rectTop 从 vh*0.94 上移到 vh*0.36）：0 -> 1 渐进懒显影；
+ * - 反向往回滚出视口底部时：1 -> 0 平滑复原归位；
+ * - 继续向上滚离视口顶部边缘时（rectBottom 从 vh*0.34 上移到 vh*0.04）：1 -> 0 平滑收敛淡出。
+ */
+export function computeViewportEnvelopeReveal(
+  rectTop: number,
+  rectBottom: number,
+  viewportHeight: number,
+): number {
+  const vh = Math.max(1, viewportHeight)
+  const enter = computeSectionReveal(rectTop, vh)
+  if (enter <= 0) return 0
+
+  const topFadeStart = vh * 0.34
+  const topFadeEnd = vh * 0.04
+  const exitRaw = clamp01((rectBottom - topFadeEnd) / Math.max(1, topFadeStart - topFadeEnd))
+  const exit = easeOutCubic(exitRaw)
+
+  return Number(Math.min(enter, exit).toFixed(4))
+}
+
+/**
+ * 基于章节总包络进度计算第 index 个子元素的错峰渐进显影/复原进度 [0, 1]
  */
 export function computeStaggeredReveal(
   sectionProgress: number,
@@ -40,7 +59,7 @@ export function computeStaggeredReveal(
 
   const safeTotal = Math.max(1, total)
   const safeIndex = Math.min(Math.max(0, index), safeTotal - 1)
-  const maxDelay = 0.44
+  const maxDelay = 0.42
   const delay = safeTotal === 1 ? 0 : (safeIndex / (safeTotal - 1)) * maxDelay
   const span = 1 - maxDelay
   const local = clamp01((p - delay) / span)
@@ -79,7 +98,7 @@ function detachGlobalListenersIfEmpty() {
 }
 
 /**
- * 将苹果官网式连续滚动进度直接写入章节根节点的 CSS 变量（零 Vue 重渲染，纯 GPU 合成层驱动）：
+ * 将苹果官网式双向滚动渐进显影与复原进度实时写入 CSS 变量（纯 GPU 合成层驱动，零 Vue 重渲染）：
  * --sr-head / --sr-sub / --sr-stage / --sr-0 .. --sr-{itemCount-1}
  */
 export function useAppleScrollReveal(
@@ -109,11 +128,10 @@ export function useAppleScrollReveal(
       const rect = node.getBoundingClientRect()
       const vh = window.innerHeight || 800
 
-      // 标题最先响应滚轮，主视觉紧随其后，分项条目错峰跟进
-      const headP = computeSectionReveal(rect.top, vh)
-      const subP = computeSectionReveal(rect.top + vh * 0.07, vh)
-      const stageP = computeSectionReveal(rect.top + vh * 0.14, vh)
-      const itemsBaseP = computeSectionReveal(rect.top + vh * 0.2, vh)
+      const headP = computeViewportEnvelopeReveal(rect.top, rect.bottom, vh)
+      const subP = computeViewportEnvelopeReveal(rect.top + vh * 0.06, rect.bottom, vh)
+      const stageP = computeViewportEnvelopeReveal(rect.top + vh * 0.13, rect.bottom, vh)
+      const itemsBaseP = computeViewportEnvelopeReveal(rect.top + vh * 0.19, rect.bottom, vh)
 
       node.style.setProperty('--sr-head', String(headP))
       node.style.setProperty('--sr-sub', String(subP))
