@@ -75,6 +75,13 @@ let last = 0;
 
 const activeIndex = ref<number | null>(props.defaultActive);
 
+watch(
+  () => props.defaultActive,
+  (next) => {
+    activeIndex.value = next ?? null;
+  }
+);
+
 const setItemRef = (el: Element | ComponentPublicInstance | null, index: number) => {
   itemRefs.value[index] = el as HTMLLIElement | null;
 };

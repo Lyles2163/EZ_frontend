@@ -24,8 +24,8 @@ const router = useRouter()
 const act = SHOWCASE_ACTS[3]!
 const sectionRef = ref<HTMLElement | null>(null)
 const { mounted, revealed } = useLazyMount(sectionRef, {
-  preMountMargin: '220px 0px',
-  resetMargin: '640px 0px',
+  preMountMargin: '420px 0px',
+  resetMargin: '1100px 0px',
   resetOnExit: true,
 })
 useAppleScrollReveal(sectionRef, WORKFLOW_STEPS.length)
@@ -91,17 +91,18 @@ onBeforeUnmount(() => {
     <div class="section-ambient-bg" aria-hidden="true">
       <Antigravity
         v-if="mounted"
-        :count="180"
+        :count="100"
         :magnet-radius="8.5"
         :ring-radius="10.8"
         :wave-speed="0.38"
         :wave-amplitude="0.8"
-        :particle-size="1.2"
+        :particle-size="1.25"
         particle-shape="sphere"
         color-mode="radial"
         :colors="[electricGlow, '#c084fc', '#38bdf8']"
         :light-mode="palette.antigravity.lightMode"
         :opacity="theme === 'dark' ? 0.36 : 0.28"
+        :max-device-pixel-ratio="1.25"
         :interactive="true"
         :click-burst="true"
         :auto-animate="true"
@@ -258,6 +259,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   border-top: 1px solid var(--apple-hairline);
   overflow: hidden;
+  contain: layout paint;
 }
 
 .section-ambient-bg {

@@ -43,12 +43,14 @@ const TITLE: Record<CardState, string> = {
 .dot--pending { background: var(--p-pending); }
 .grid { display: flex; flex-wrap: wrap; gap: 6px; }
 .cell {
-  width: 32px; height: 32px; border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer;
-  border: 1px solid var(--divider); background: var(--p-idle); color: var(--text-secondary);
+  width: 34px; height: 34px; border-radius: 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--p-border); background: var(--p-surface-2); color: var(--text-secondary);
+  transition: transform 140ms ease, border-color 140ms ease;
 }
+.cell:hover { transform: translateY(-1px); border-color: var(--p-border-strong); }
 /* 态色之上的前景只取全局的 primary-contrast（主色上的文字色），不新增十六进制值 */
 .cell--correct { background: var(--p-correct); border-color: var(--p-correct); color: var(--primary-contrast); }
 .cell--wrong { background: var(--p-wrong); border-color: var(--p-wrong); color: var(--primary-contrast); }
 .cell--pending { background: var(--p-pending); border-color: var(--p-pending); color: var(--text-primary); }
-.cell--now { outline: 2px solid var(--primary-500); outline-offset: 1px; }
+.cell--now { outline: 2px solid var(--p-accent); outline-offset: 2px; }
 </style>

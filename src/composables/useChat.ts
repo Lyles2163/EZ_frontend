@@ -10,7 +10,7 @@
 import { computed, getCurrentScope, onScopeDispose, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { nextPumpDelay } from './thinkingPace'
-import { emitChatDone, emitChatError, emitChatThinking, emitWorkStatus } from '../services/petBus'
+import { emitChatDone, emitChatError, emitChatThinking, emitWorkStatusClear } from '../services/petBus'
 import {
   createConversation,
   fetchModelCatalog,
@@ -276,6 +276,7 @@ function createChat() {
     // 停止是用户主动要的「现在就停」，所以队列不再逐行放，一次倒完就收
     flushThinking()
     sending.value = false
+    emitWorkStatusClear()
     controller?.abort()
     const id = turn?.id
     if (id != null) void stopMessage(id).catch(() => undefined)
@@ -285,7 +286,6 @@ function createChat() {
     sending.value = true
     errorText.value = ''
     emitChatThinking()
-    emitWorkStatus('thinking')
 
     const userKey = `u-${payload.clientMsgId}`
     const assistantKey = `a-${payload.clientMsgId ?? 'regenerate'}`
@@ -312,6 +312,8 @@ function createChat() {
     const stale = messages.value.findIndex(m => m.key === assistantKey)
     if (stale >= 0) messages.value.splice(stale, 1)
 
+    const chosenModel = catalog.value?.models.find(m => m.key === payload.modelKey) ?? currentModel.value
+
     turn = {
       key: assistantKey,
       role: 'assistant',
@@ -320,7 +322,7 @@ function createChat() {
       stopReason: null,
       usage: null,
       steps: [],
-      thinkingOpen: false,
+      thinkingOpen: chosenModel?.supportsThinking === true,
       elapsed: null,
       settled: false,
       failed: false,
@@ -341,13 +343,18 @@ function createChat() {
     try {
       await streamChat(payload, handlersFor(activeTurn), auth.token, controller.signal)
     } catch (err) {
-      if (!isAbort(err)) errorText.value = messageOf(err)
+      if (!isAbort(err)) {
+        const msg = messageOf(err)
+        errorText.value = msg
+        emitChatError(msg)
+      }
     } finally {
       activeTurn.settled = true
       sending.value = false
       controller = null
-      emitWorkStatus('success')
-      emitChatDone()
+      if (!activeTurn.failed && activeTurn.status !== 'truncated' && !errorText.value) {
+        emitChatDone()
+      }
       void loadConversations()
       // 这里不再直接收思考线：正文已经开始流了，队列还得把最后几行放完（用户要的是「等队列放完再收」）
       const q = thinking
@@ -367,7 +374,7 @@ function createChat() {
   const handlersFor = (target: ChatTurn) => ({
     onMeta: (meta: MetaPayload) => {
       target.id = meta.messageId
-      if (!meta.supportsThinking) target.thinkingOpen = false
+      target.thinkingOpen = meta.supportsThinking === true
     },
     onThoughtStep: (step: string) => {
       const q = thinking
@@ -389,7 +396,15 @@ function createChat() {
       pumpThinking()
     },
     onDelta: (piece: string) => {
-      if (piece && !target.settled) target.content += piece
+      if (piece && !target.settled) {
+        // 模型虽声明支持思考但本轮未产生任何思考帧：正文开始流式输出时立即收起空思考线
+        const q = thinking
+        const hasPending = Boolean(q && q.target === target && q.pending.length > 0)
+        if (target.thinkingOpen && target.steps.length === 0 && !hasPending) {
+          target.thinkingOpen = false
+        }
+        target.content += piece
+      }
     },
     onUsage: (usage: UsagePayload) => {
       target.usage = usage
@@ -406,7 +421,6 @@ function createChat() {
       target.settled = true
       flushThinking()
       errorText.value = err.msg
-      emitWorkStatus('error')
       emitChatError(err.msg)
     },
     onSources: (sources: { citations: RagCitation[] }) => {
@@ -415,6 +429,7 @@ function createChat() {
     onReject: (msg: string) => {
       // 建流前就被拒绝：这条 assistant 占位根本没开始生成，撤掉它，问题行留着好改。
       errorText.value = msg
+      emitChatError(msg)
       flushThinking()
       const index = messages.value.indexOf(target)
       if (index >= 0) messages.value.splice(index, 1)

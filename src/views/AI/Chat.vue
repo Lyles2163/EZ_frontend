@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import MessageItem from '../../components/AI/MessageItem.vue'
 import PromptBar from '../../components/AI/PromptBar.vue'
 import type { PromptBarSendDetail } from '../../components/AI/PromptBar.vue'
+import ShinyText from '../../components/text/ShinyText.vue'
+import BorderGlow from '../../components/vuebits/BorderGlow.vue'
+import CrystalizedBall from '../../components/vuebits/CrystalizedBall.vue'
+import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import { useChat } from '../../composables/useChat'
 import { useTheme } from '../../composables/useTheme'
 
@@ -17,8 +21,32 @@ const scroller = ref<HTMLElement | null>(null)
 
 const promptColors = computed(() =>
   theme.value === 'light'
-    ? { background: '#ffffff', color: '#0d0d0d', menuBackground: '#ffffff', sparkColor: '#8ab4ff' }
-    : { background: '#2a2a2a', color: '#ececec', menuBackground: '#2a2a2a', sparkColor: '#6ea8ff' }
+    ? {
+        background: '#ffffff',
+        color: '#0f172a',
+        menuBackground: '#ffffff',
+        sparkColor: '#4f46e5',
+      }
+    : {
+        background: '#0e1222',
+        color: '#f1f5f9',
+        menuBackground: '#131930',
+        sparkColor: '#818cf8',
+      }
+)
+
+const promptGlow = computed(() =>
+  theme.value === 'dark'
+    ? { bg: '#0e1222', glowColor: '235 86 72', colors: ['#818cf8', '#38bdf8', '#c084fc'] }
+    : { bg: '#ffffff', glowColor: '238 78 58', colors: ['#4f46e5', '#0284c7', '#7c3aed'] }
+)
+
+const orbColor = computed(() => (theme.value === 'dark' ? '#818cf8' : '#4f46e5'))
+
+const greetingShine = computed(() =>
+  theme.value === 'dark'
+    ? { color: '#e2e8f0', shineColor: '#818cf8' }
+    : { color: '#0f172a', shineColor: '#4f46e5' }
 )
 
 /**
@@ -33,6 +61,12 @@ const barEfforts = computed(() => catalog.value?.efforts ?? [])
 const defaultModel = computed(() => catalog.value?.defaultModel ?? '')
 const defaultEffort = computed(() => catalog.value?.defaultEffort ?? '')
 const hasMessages = computed(() => messages.value.length > 0)
+const lastAssistantIndex = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    if (messages.value[i].role === 'assistant') return i
+  }
+  return -1
+})
 
 const scrollToEnd = (): void => {
   requestAnimationFrame(() => {
@@ -46,11 +80,79 @@ const send = async (text: string, detail: PromptBarSendDetail): Promise<void> =>
   scrollToEnd()
 }
 
+const sendStarter = async (prompt: string): Promise<void> => {
+  if (sending.value) return
+  await send(prompt, { attachments: [] })
+}
+
 const attach = (): string[] => []
 const dictate = (): string => ''
 
-// 流式期间也要跟到底部：新增的行与逐帧涨长的正文是两个不同的触发源
+type StarterSpec = {
+  id: string
+  tag: string
+  title: string
+  hint: string
+  prompt: string
+  tone: string
+}
+
+const STARTERS: StarterSpec[] = [
+  {
+    id: 'concept',
+    tag: '深度精讲',
+    title: '拆解底层原理与核心概念',
+    hint: '结合对比表格与直观类比，讲透高频难点',
+    prompt: '请用清晰的结构和直观例子，帮我拆解操作系统中虚拟内存分页与分段的核心区别。',
+    tone: 'tone-indigo',
+  },
+  {
+    id: 'code',
+    tag: '代码审阅',
+    title: '算法优化与边界排错',
+    hint: '分析时间复杂度，定位隐藏 bug 并给出改写方案',
+    prompt: '请帮我梳理常见动态规划题的审题步骤、状态转移方程设计套路和边界初始化技巧。',
+    tone: 'tone-cyan',
+  },
+  {
+    id: 'rag',
+    tag: '知识库溯源',
+    title: '结合我的个人资料问答',
+    hint: '开启 RAG 后自动检索已入库笔记并标注出处',
+    prompt: '请基于我知识库中已入库的资料，总结核心知识点并列出复习提纲。',
+    tone: 'tone-emerald',
+  },
+  {
+    id: 'drill',
+    tag: '刷题教练',
+    title: '分步点拨解题思路',
+    hint: '先给启发线索再展开详解，强化独立推导能力',
+    prompt: '请给我出一道中等难度的二叉树遍历变形题，先只给思路提示，我回答后再给完整解析。',
+    tone: 'tone-violet',
+  },
+]
+
+const starterItems = computed<MagicBentoItem[]>(() =>
+  STARTERS.map(item => ({
+    id: item.id,
+    content: h('div', { class: ['starter-tile', item.tone] }, [
+      h('div', { class: 'starter-top' }, [
+        h('span', { class: 'starter-tag' }, item.tag),
+        h('span', { class: 'starter-arrow', 'aria-hidden': 'true' }, '↗'),
+      ]),
+      h('div', { class: 'starter-title' }, item.title),
+      h('div', { class: 'starter-hint' }, item.hint),
+    ]),
+    onClick: () => void sendStarter(item.prompt),
+  }))
+)
+
+// 流式期间也要跟到底部：新增的行、思考步数与逐帧涨长的正文都是触发源
 watch(() => messages.value.length, scrollToEnd)
+watch(
+  () => messages.value[messages.value.length - 1]?.steps.length ?? 0,
+  scrollToEnd
+)
 watch(
   () => messages.value[messages.value.length - 1]?.content.length ?? 0,
   scrollToEnd
@@ -65,31 +167,119 @@ onMounted(() => {
 <template>
   <section class="chat-page">
     <div class="chat-main">
+      <!-- ===================== 空态欢迎舞台 ===================== -->
       <div v-if="!hasMessages" class="chat-hero">
-        <h1 class="greeting">问点什么</h1>
+        <div class="hero-inner">
+          <div class="hero-visual">
+            <div class="orb-halo" aria-hidden="true" />
+            <div class="orb-stage">
+              <CrystalizedBall
+                preset="aurora"
+                :color="orbColor"
+                :theme="theme"
+                :size="0.82"
+                :particle-count="2200"
+                :hover-strength="0.72"
+                :interactive="true"
+                :intro="true"
+              />
+            </div>
+          </div>
+
+          <div class="hero-copy">
+            <div class="hero-pill">
+              <span class="live-dot" aria-hidden="true" />
+              <span>EZ-AI NEURAL STUDIO</span>
+              <span v-if="barModels.length" class="hero-pill-sep">·</span>
+              <span v-if="barModels.length">{{ barModels.length }} MODELS READY</span>
+            </div>
+
+            <h1 class="greeting">
+              <ShinyText
+                text="问点什么"
+                :color="greetingShine.color"
+                :shine-color="greetingShine.shineColor"
+                :speed="3.4"
+                :spread="112"
+              />
+            </h1>
+
+            <p class="hero-sub">多模型切换 · 实时思考链 · 个人知识库引用溯源</p>
+          </div>
+
+          <div class="starter-wrap">
+            <MagicBento
+              :items="starterItems"
+              :columns="2"
+              :row-height="104"
+              :gap="12"
+              :radius="16"
+              :theme="theme"
+              :glow-color="theme === 'dark' ? '#818cf8' : '#4f46e5'"
+              :enable-border-glow="true"
+              :enable-spotlight="true"
+              :enable-stars="true"
+              :particle-count="5"
+              :enable-tilt="true"
+              :enable-magnetism="false"
+              :click-effect="true"
+              :intro="true"
+              class-name="chat-starter-bento"
+            />
+          </div>
+        </div>
       </div>
 
+      <!-- ===================== 对话消息流 ===================== -->
       <div v-else ref="scroller" class="chat-scroll">
-        <!-- 限宽居中：消息列与输入框同宽，两边留白，正文不再铺满整屏 -->
+        <!-- 左侧留出晶球列宽，保证回复卡片与底部 PromptBar 视觉对齐 -->
         <div class="chat-inner">
           <MessageItem
-              v-for="turn in messages"
-              :key="turn.key"
-              :turn="turn"
-              @retry="chat.retry"
-              @regenerate="chat.regenerate"
+            v-for="(turn, idx) in messages"
+            :key="turn.key"
+            :turn="turn"
+            :is-latest-assistant="idx === lastAssistantIndex"
+            @retry="chat.retry"
+            @regenerate="chat.regenerate"
           />
         </div>
       </div>
 
-      <p v-if="errorText || catalogError" class="chat-error">{{ errorText || catalogError }}</p>
+      <p v-if="errorText || catalogError" class="chat-error" role="alert">
+        {{ errorText || catalogError }}
+      </p>
 
+      <!-- ===================== 底部复合输入坞 ===================== -->
       <div class="prompt-wrap">
-        <label class="rag-toggle">
-          <input type="checkbox" v-model="useRag" />
-          <span>知识库增强（RAG）</span>
-        </label>
-        <PromptBar
+        <div class="composer-bar">
+          <label class="rag-toggle" :data-on="useRag ? '' : undefined">
+            <input v-model="useRag" class="rag-input" type="checkbox" />
+            <span class="rag-switch" aria-hidden="true">
+              <span class="rag-thumb" />
+            </span>
+            <span class="rag-label">知识库增强（RAG）</span>
+            <span class="rag-state">{{ useRag ? '已开启' : '未开启' }}</span>
+          </label>
+
+          <span class="composer-status" :data-busy="sending ? '' : undefined">
+            <span class="status-dot" aria-hidden="true" />
+            <template v-if="sending">正在推理生成…</template>
+            <template v-else-if="barModels.length">可用模型 {{ barModels.length }} 个</template>
+            <template v-else>正在同步模型目录…</template>
+          </span>
+        </div>
+
+        <BorderGlow
+          :background-color="promptGlow.bg"
+          :glow-color="promptGlow.glowColor"
+          :colors="promptGlow.colors"
+          :border-radius="26"
+          :glow-radius="32"
+          :glow-intensity="theme === 'dark' ? 0.85 : 0.56"
+          :fill-opacity="theme === 'dark' ? 0.28 : 0.16"
+          class-name="prompt-glow"
+        >
+          <PromptBar
             placeholder="问点什么"
             :busy="sending"
             :sources="[]"
@@ -106,7 +296,7 @@ onMounted(() => {
             :spark-color="promptColors.sparkColor"
             :spark-boost="1"
             :width="760"
-            :radius="26"
+            :radius="25"
             :max-rows="5"
             :morph-duration="240"
             :squash="0.12"
@@ -114,7 +304,8 @@ onMounted(() => {
             :press-scale="0.96"
             @send="send"
             @stop="chat.stop"
-        />
+          />
+        </BorderGlow>
       </div>
     </div>
   </section>
@@ -126,73 +317,374 @@ onMounted(() => {
   min-height: 0;
   display: flex;
 }
+
 .chat-main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 24px 20px;
+  padding: 6px 24px 20px;
 }
+
+/* ===================== 欢迎舞台 ===================== */
 .chat-hero {
   flex: 1;
-  display: grid;
-  place-content: center;
-  gap: 24px;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 0 18px;
+  scrollbar-width: thin;
 }
+
+.hero-inner {
+  width: min(100%, 760px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.hero-visual {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.orb-halo {
+  position: absolute;
+  inset: -18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ai-accent) 26%, transparent) 0%, transparent 70%);
+  filter: blur(14px);
+  pointer-events: none;
+}
+
+.orb-stage {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ai-accent) 28%, var(--border));
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ai-accent) 14%, transparent), transparent 72%);
+  box-shadow: 0 14px 36px -16px color-mix(in srgb, var(--ai-accent) 45%, transparent);
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--sb-bg);
+  backdrop-filter: blur(12px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.hero-pill-sep {
+  opacity: 0.45;
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ai-accent);
+  box-shadow: 0 0 10px var(--ai-accent);
+}
+
 .greeting {
   margin: 0;
-  font-size: clamp(24px, 2.6vw, 32px);
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
 }
+
+.hero-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+
+.starter-wrap {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.starter-wrap :deep(.chat-starter-bento .magic-bento__content) {
+  padding: 14px 16px;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.starter-wrap :deep(.starter-tile) {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.starter-wrap :deep(.starter-top) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.starter-wrap :deep(.starter-tag) {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ai-accent-soft);
+  color: var(--ai-accent);
+}
+
+.starter-wrap :deep(.tone-cyan .starter-tag) {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.starter-wrap :deep(.tone-emerald .starter-tag) {
+  background: rgba(52, 211, 153, 0.14);
+  color: #10b981;
+}
+
+.starter-wrap :deep(.tone-violet .starter-tag) {
+  background: rgba(192, 132, 252, 0.14);
+  color: #a855f7;
+}
+
+.starter-wrap :deep(.starter-arrow) {
+  font-size: 13px;
+  color: var(--text-muted);
+  opacity: 0.65;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.starter-wrap :deep(.starter-tile:hover .starter-arrow) {
+  transform: translate(2px, -2px);
+  opacity: 1;
+}
+
+.starter-wrap :deep(.starter-title) {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mb-ink, var(--text));
+  line-height: 1.3;
+}
+
+.starter-wrap :deep(.starter-hint) {
+  font-size: 11.5px;
+  color: var(--mb-muted, var(--text-muted));
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===================== 消息流 ===================== */
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 4px 0 16px;
+  padding: 12px 0 20px;
+  scrollbar-width: thin;
 }
-/* 与 PromptBar 的 :width 同一个数，两列边线才对得齐 */
+
+/* 左侧为 50px 晶球 + 14px 间距，让 AI 回复卡片与下方 760px PromptBar 宽窄呼应 */
 .chat-inner {
-  width: min(100%, 760px);
+  width: min(100%, 824px);
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 14px;
 }
+
 .chat-error {
   flex: none;
   width: min(100%, 760px);
   margin: 0 auto 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, #e5484d 30%, transparent);
+  border-radius: 12px;
   font-size: 13px;
-  color: var(--text);
-  background: color-mix(in srgb, #e5484d 10%, transparent);
+  color: var(--p-error-fg);
+  background: var(--p-error-bg);
+  backdrop-filter: blur(10px);
 }
+
+/* ===================== 底部输入坞 ===================== */
 .prompt-wrap {
+  position: relative;
+  z-index: 4;
   flex: none;
   width: 100%;
   max-width: 760px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.rag-toggle {
+
+.composer-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 auto 8px;
-  width: fit-content;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+  flex-wrap: wrap;
+}
+
+.rag-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 11px 4px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--sb-bg);
+  backdrop-filter: blur(12px);
   font-size: 12px;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
 }
-.rag-toggle input {
-  accent-color: var(--sb-active, #6ea8ff);
+
+.rag-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
 }
+
+.rag-toggle[data-on] {
+  border-color: color-mix(in srgb, var(--ai-accent) 42%, transparent);
+  background: var(--ai-accent-soft);
+  color: var(--text);
+}
+
+.rag-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rag-switch {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 0.2s ease;
+}
+
+.rag-toggle[data-on] .rag-switch {
+  background: var(--ai-accent);
+}
+
+.rag-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.rag-toggle[data-on] .rag-thumb {
+  transform: translateX(11px);
+}
+
+.rag-label {
+  font-weight: 500;
+}
+
+.rag-state {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.rag-toggle[data-on] .rag-state {
+  color: var(--ai-accent);
+}
+
+.composer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+}
+
+.composer-status[data-busy] .status-dot {
+  background: var(--ai-accent);
+  box-shadow: 0 0 8px var(--ai-accent);
+}
+
+.prompt-glow {
+  width: 100%;
+}
+
+/* 关键：PromptBar 的模型/深度下拉菜单向上弹出，必须放开 inner 的 overflow 防止裁剪 */
+.prompt-glow :deep(.border-glow-inner) {
+  overflow: visible;
+}
+
 @media (max-width: 767px) {
-  .chat-main { padding: 0 14px 14px; }
+  .chat-main {
+    padding: 4px 12px 14px;
+  }
+
+  .hero-visual,
+  .orb-stage {
+    width: 96px;
+    height: 96px;
+  }
+
+  .hero-inner {
+    gap: 14px;
+  }
 }
 </style>

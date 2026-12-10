@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import JellyRadio, { type JellyRadioItem } from '../components/JellyRadio.vue'
 import SpecularButton from '../components/button/SpecularButton.vue'
+import { useUserAvatar } from '../composables/useUserAvatar'
 import { useAuthStore } from '../stores/auth'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const navigationItems: NavItem[] = [
   { value: '/practice', label: '刷题' },
   { value: '/ai', label: 'AI' },
   { value: '/community', label: '圈子' },
+  { value: '/message-wall', label: '留言墙' },
 ]
 
 const activePath = computed(() =>
@@ -36,6 +38,17 @@ const navigateTo = (path: string) => {
 }
 
 const auth = useAuthStore()
+const { avatarObjectUrl, avatarBroken, markUserAvatarBroken } = useUserAvatar()
+const hasAvatarPhoto = computed(() => Boolean(avatarObjectUrl.value) && !avatarBroken.value)
+
+const toggleFullscreen = () => {
+  if (typeof document === 'undefined') return
+  if (!document.fullscreenElement) {
+    void document.documentElement.requestFullscreen?.().catch(() => {})
+  } else {
+    void document.exitFullscreen?.().catch(() => {})
+  }
+}
 
 const goLogin = () => {
   if (route.path !== '/login') router.push('/login')
@@ -97,7 +110,7 @@ const specularProps = computed(() => {
       </div>
 
       <div class="actions">
-        <button class="icon-btn glass-lite" aria-label="全屏">⛶</button>
+        <button class="icon-btn glass-lite" aria-label="全屏" title="全屏切换" @click="toggleFullscreen">⛶</button>
 
         <button
             class="icon-btn glass-lite"
@@ -135,10 +148,24 @@ const specularProps = computed(() => {
         </button>
 
         <template v-if="auth.isLoggedIn">
-          <div class="user-chip glass-lite" :title="auth.userName">
-            <span class="user-avatar" aria-hidden="true">{{ auth.userName.slice(0, 1).toUpperCase() }}</span>
+          <button
+              type="button"
+              class="user-chip glass-lite"
+              :title="auth.userName"
+              @click="navigateTo('/user')"
+          >
+            <span class="user-avatar" :class="{ 'has-photo': hasAvatarPhoto }" aria-hidden="true">
+              <img
+                  v-if="hasAvatarPhoto"
+                  :src="avatarObjectUrl!"
+                  :alt="auth.userName"
+                  class="user-avatar-img"
+                  @error="markUserAvatarBroken"
+              />
+              <template v-else>{{ auth.userName.slice(0, 1).toUpperCase() }}</template>
+            </span>
             <span class="user-name">{{ auth.userName }}</span>
-          </div>
+          </button>
           <button class="icon-btn glass-lite" aria-label="退出登录" @click="signOut">
             <svg
                 class="icon"
@@ -271,12 +298,19 @@ const specularProps = computed(() => {
   padding: 0 12px 0 4px;
   border-radius: 999px;
   color: var(--text-primary);
+  cursor: pointer;
+}
+.user-chip:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--glass-border-strong);
 }
 
 .user-avatar {
   width: 26px;
   height: 26px;
+  flex-shrink: 0;
   border-radius: 50%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -284,6 +318,17 @@ const specularProps = computed(() => {
   font-weight: 700;
   background: var(--primary-500);
   color: var(--primary-contrast);
+}
+
+.user-avatar.has-photo {
+  background: transparent;
+}
+
+.user-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .user-name {

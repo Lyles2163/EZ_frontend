@@ -110,25 +110,25 @@ function submit(): void {
       <label class="field">
         <span class="label">服务商名称</span>
         <input
-            v-model="draft.providerName"
-            class="input"
-            type="text"
-            maxlength="80"
-            placeholder="例如 DeepSeek / 自建网关"
-            :disabled="saving"
+          v-model="draft.providerName"
+          class="input"
+          type="text"
+          maxlength="80"
+          placeholder="例如 DeepSeek / 自建网关"
+          :disabled="saving"
         />
       </label>
 
       <label class="field">
         <span class="label">Base URL</span>
         <input
-            v-model="draft.baseUrl"
-            class="input mono"
-            type="url"
-            maxlength="500"
-            placeholder="https://api.deepseek.com"
-            autocomplete="off"
-            :disabled="saving"
+          v-model="draft.baseUrl"
+          class="input mono"
+          type="url"
+          maxlength="500"
+          placeholder="https://api.deepseek.com"
+          autocomplete="off"
+          :disabled="saving"
         />
       </label>
     </div>
@@ -141,13 +141,13 @@ function submit(): void {
       </span>
       <div class="caps">
         <button
-            v-for="type in SERVICE_TYPES"
-            :key="type"
-            type="button"
-            class="cap"
-            :data-on="draft.serviceTypes.includes(type) ? '' : undefined"
-            :disabled="saving"
-            @click="toggleService(type)"
+          v-for="type in SERVICE_TYPES"
+          :key="type"
+          type="button"
+          class="cap"
+          :data-on="draft.serviceTypes.includes(type) ? '' : undefined"
+          :disabled="saving"
+          @click="toggleService(type)"
         >
           <span class="cap-name">{{ SERVICE_TYPE_LABELS[type] }}</span>
           <span class="cap-hint">{{ CAPABILITY_HINTS[type] }}</span>
@@ -164,13 +164,13 @@ function submit(): void {
         <span v-if="props.mode === 'edit'" class="label-hint">留空则沿用已保存的密钥</span>
       </span>
       <input
-          v-model="draft.apiKey"
-          class="input mono"
-          type="password"
-          maxlength="4096"
-          :placeholder="props.initial?.maskedKey ? `当前：${props.initial.maskedKey}` : 'sk-...'"
-          autocomplete="new-password"
-          :disabled="saving"
+        v-model="draft.apiKey"
+        class="input mono"
+        type="password"
+        maxlength="4096"
+        :placeholder="props.initial?.maskedKey ? `当前：${props.initial.maskedKey}` : 'sk-...'"
+        autocomplete="new-password"
+        :disabled="saving"
       />
     </label>
 
@@ -181,37 +181,37 @@ function submit(): void {
           <span class="label-hint">类型受上面的能力限制</span>
         </span>
         <button
-            type="button"
-            class="ghost"
-            :disabled="saving || allowedTypes.length === 0"
-            @click="addModelRow"
+          type="button"
+          class="ghost"
+          :disabled="saving || allowedTypes.length === 0"
+          @click="addModelRow"
         >
-          再添一个
+          + 再添一个
         </button>
       </div>
 
       <div v-for="(model, index) in draft.models" :key="index" class="model-row">
         <input
-            v-model="model.modelKey"
-            class="input mono"
-            type="text"
-            maxlength="128"
-            placeholder="模型标识，例如 deepseek-chat / dall-e-3"
-            :disabled="saving"
+          v-model="model.modelKey"
+          class="input mono"
+          type="text"
+          maxlength="128"
+          placeholder="模型标识，例如 deepseek-chat / dall-e-3"
+          :disabled="saving"
         />
         <input
-            v-model="model.displayName"
-            class="input"
-            type="text"
-            maxlength="120"
-            placeholder="显示名，例如 DeepSeek Chat"
-            :disabled="saving"
+          v-model="model.displayName"
+          class="input"
+          type="text"
+          maxlength="120"
+          placeholder="显示名，例如 DeepSeek Chat"
+          :disabled="saving"
         />
         <select
-            v-model="model.modelType"
-            class="input select-inline"
-            :disabled="saving || allowedTypes.length <= 1"
-            @change="onModelTypeChange(model)"
+          v-model="model.modelType"
+          class="input select-inline"
+          :disabled="saving || allowedTypes.length <= 1"
+          @change="onModelTypeChange(model)"
         >
           <option v-for="type in allowedTypes" :key="type" :value="type">
             {{ MODEL_TYPE_LABELS[type] }}
@@ -222,11 +222,11 @@ function submit(): void {
           <span>支持思考</span>
         </label>
         <button
-            type="button"
-            class="icon-x"
-            aria-label="移除这个模型"
-            :disabled="saving || draft.models.length <= 1"
-            @click="removeModelRow(index)"
+          type="button"
+          class="icon-x"
+          aria-label="移除这个模型"
+          :disabled="saving || draft.models.length <= 1"
+          @click="removeModelRow(index)"
         >
           ×
         </button>
@@ -246,28 +246,33 @@ function submit(): void {
 .form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--sb-bg);
+  gap: 15px;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--ai-accent) 36%, var(--border));
+  border-radius: 15px;
+  background: var(--ai-surface-2, var(--main-bg));
 }
+
 .form-title {
   margin: 0 0 4px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
+
 .form-note {
   margin: 0;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-muted);
 }
+
 .form-note code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--sb-active);
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--main-bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
 }
 
@@ -283,17 +288,21 @@ function submit(): void {
   gap: 6px;
   min-width: 0;
 }
+
 .label {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
 }
+
 .label-hint {
   font-weight: 400;
 }
+
 .input {
   width: 100%;
   padding: 9px 12px;
@@ -304,15 +313,22 @@ function submit(): void {
   font: inherit;
   font-size: 13px;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.input:focus { border-color: var(--text); }
+
+.input:focus {
+  border-color: var(--ai-accent);
+  box-shadow: 0 0 0 3px var(--ai-accent-soft);
+}
+
 .input:disabled { opacity: 0.6; }
 .input::placeholder { color: var(--text-muted); }
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
+
 .select-inline {
   padding: 9px 8px;
   font-size: 12px;
@@ -323,44 +339,57 @@ function submit(): void {
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .cap {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   flex: 1 1 180px;
-  padding: 9px 12px;
+  padding: 10px 13px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--main-bg);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.cap:hover:not(:disabled) { background: var(--sb-hover); }
-.cap:disabled { opacity: 0.6; cursor: not-allowed; }
-.cap[data-on] {
-  border-color: var(--text);
+
+.cap:hover:not(:disabled) {
   background: var(--sb-hover);
+  border-color: var(--border-strong, var(--border));
 }
+
+.cap:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.cap[data-on] {
+  border-color: color-mix(in srgb, var(--ai-accent) 55%, transparent);
+  background: var(--ai-accent-soft);
+}
+
 .cap-name {
   font-size: 13px;
   font-weight: 600;
 }
+
 .cap[data-on] .cap-name::before {
   content: '✓ ';
+  color: var(--ai-accent);
 }
+
 .cap-hint {
   font-size: 11px;
   line-height: 1.45;
   color: var(--text-muted);
 }
+
 .warn {
   margin: 0;
   font-size: 12px;
   color: #b45309;
 }
+
 .dark .warn { color: #fbbf24; }
 
 .models {
@@ -368,17 +397,20 @@ function submit(): void {
   flex-direction: column;
   gap: 8px;
 }
+
 .models-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
+
 .model-row {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.6fr) auto auto;
   align-items: center;
   gap: 8px;
 }
+
 .check {
   display: inline-flex;
   align-items: center;
@@ -388,18 +420,22 @@ function submit(): void {
   white-space: nowrap;
   cursor: pointer;
 }
-.check input { accent-color: var(--text); }
+
+.check input { accent-color: var(--ai-accent, var(--text)); }
+
 .icon-x {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 9px;
+  background: var(--main-bg);
   color: var(--text);
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
+
 .icon-x:hover:not(:disabled) { background: var(--sb-hover); }
 .icon-x:disabled { opacity: 0.35; cursor: not-allowed; }
 
@@ -407,39 +443,52 @@ function submit(): void {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  padding-top: 4px;
 }
+
 .ghost {
-  padding: 6px 12px;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: transparent;
+  background: var(--main-bg);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.ghost:hover:not(:disabled) { background: var(--sb-hover); }
+
+.ghost:hover:not(:disabled) {
+  background: var(--sb-hover);
+  border-color: var(--border-strong, var(--border));
+}
+
 .ghost:disabled { opacity: 0.45; cursor: not-allowed; }
+
 .primary {
-  padding: 6px 16px;
+  padding: 7px 18px;
   border: 0;
   border-radius: 999px;
-  background: var(--text);
-  color: var(--main-bg);
+  background: var(--ai-accent, var(--text));
+  color: #ffffff;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s ease;
 }
-.primary:hover:not(:disabled) { opacity: 0.86; }
+
+.primary:hover:not(:disabled) { opacity: 0.88; }
 .primary:disabled { opacity: 0.45; cursor: not-allowed; }
 
 @media (max-width: 720px) {
   .model-row {
     grid-template-columns: 1fr;
   }
-  .icon-x { justify-self: end; }
+
+  .icon-x {
+    justify-self: end;
+  }
 }
 </style>

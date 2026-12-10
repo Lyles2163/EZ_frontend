@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ShinyText from '../text/ShinyText.vue'
 import Antigravity from '../vuebits/Antigravity.vue'
 import Lanyard from '../vuebits/Lanyard.vue'
@@ -19,8 +19,8 @@ const props = defineProps<{
 const act = SHOWCASE_ACTS[4]!
 const sectionRef = ref<HTMLElement | null>(null)
 const { mounted } = useLazyMount(sectionRef, {
-  preMountMargin: '220px 0px',
-  resetMargin: '680px 0px',
+  preMountMargin: '420px 0px',
+  resetMargin: '1100px 0px',
   resetOnExit: true,
 })
 useAppleScrollReveal(sectionRef, 1)
@@ -35,6 +35,9 @@ const shinyHead = computed(() =>
 const frontBadgeUrl = ref<string>('')
 const backBadgeUrl = ref<string>('')
 let cachedPortrait: HTMLImageElement | null = null
+let portraitRequested = false
+let paintedTheme: Theme | null = null
+let paintedWithPortrait = false
 
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
@@ -53,19 +56,33 @@ function roundRectPath(
   ctx.closePath()
 }
 
+function encodeCanvas(canvas: HTMLCanvasElement): string {
+  const webp = canvas.toDataURL('image/webp', 0.9)
+  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png')
+}
+
 function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
   if (typeof document === 'undefined') return
+  const hasPortrait = Boolean(portrait && portrait.naturalWidth > 0)
+  if (paintedTheme === theme && paintedWithPortrait === hasPortrait && frontBadgeUrl.value) return
+  paintedTheme = theme
+  paintedWithPortrait = hasPortrait
+
   const isDark = theme === 'dark'
+  // 逻辑坐标系仍为 1024×1440，物理像素降采到 720×1012（3D 挂牌上肉眼无损，像素量减半、编码快 ~4 倍）
   const W = 1024
   const H = 1440
+  const PW = 720
+  const PH = 1012
   const font = "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
 
   // ========== 正面：完整人像工牌（contain 底对齐留顶距，完整展示头发、面部、衬衫与领带） ==========
   const front = document.createElement('canvas')
-  front.width = W
-  front.height = H
+  front.width = PW
+  front.height = PH
   const fctx = front.getContext('2d')
   if (fctx) {
+    fctx.scale(PW / W, PH / H)
     const bg = fctx.createLinearGradient(0, 0, 0, H)
     bg.addColorStop(0, isDark ? '#1a1826' : '#ffffff')
     bg.addColorStop(1, isDark ? '#0e0d15' : '#f1f2f7')
@@ -146,15 +163,16 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     fctx.font = `700 26px monospace`
     fctx.fillText('ID // 2163', W - 84, 1354)
 
-    frontBadgeUrl.value = front.toDataURL('image/png')
+    frontBadgeUrl.value = encodeCanvas(front)
   }
 
   // ========== 背面：开发者通行证 ==========
   const back = document.createElement('canvas')
-  back.width = W
-  back.height = H
+  back.width = PW
+  back.height = PH
   const bctx = back.getContext('2d')
   if (bctx) {
+    bctx.scale(PW / W, PH / H)
     const bg = bctx.createLinearGradient(0, 0, W, H)
     bg.addColorStop(0, isDark ? '#161522' : '#ffffff')
     bg.addColorStop(1, isDark ? '#0b0b12' : '#eef0f6')
@@ -198,12 +216,14 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     bctx.fillText('按住拖拽挂牌体验 3D 物理摆动复原', W / 2, 1180)
     bctx.fillText('轻点牌面即可 180° 翻转回人像正面', W / 2, 1232)
 
-    backBadgeUrl.value = back.toDataURL('image/png')
+    backBadgeUrl.value = encodeCanvas(back)
   }
 }
 
-onMounted(() => {
-  paintAuthorBadges(null, props.theme)
+function ensureBadgesReady() {
+  paintAuthorBadges(cachedPortrait, props.theme)
+  if (portraitRequested || typeof Image === 'undefined') return
+  portraitRequested = true
   const img = new Image()
   img.crossOrigin = 'anonymous'
   img.onload = () => {
@@ -211,12 +231,23 @@ onMounted(() => {
     paintAuthorBadges(img, props.theme)
   }
   img.src = AUTHOR_PROFILE.avatarUrl
-})
+}
+
+// 延迟到章节真正接近视口时再绘制高分工牌贴图，避免首页首屏加载阶段阻塞主线程
+watch(
+  mounted,
+  (isMounted) => {
+    if (isMounted) ensureBadgesReady()
+  },
+  { immediate: true },
+)
 
 watch(
   () => props.theme,
   (nextTheme) => {
-    paintAuthorBadges(cachedPortrait, nextTheme)
+    if (mounted.value || frontBadgeUrl.value) {
+      paintAuthorBadges(cachedPortrait, nextTheme)
+    }
   },
 )
 </script>
@@ -227,17 +258,18 @@ watch(
     <div class="section-ambient-bg" aria-hidden="true">
       <Antigravity
         v-if="mounted"
-        :count="220"
+        :count="115"
         :magnet-radius="9.5"
         :ring-radius="11.2"
         :wave-speed="0.42"
         :wave-amplitude="0.88"
-        :particle-size="1.35"
+        :particle-size="1.4"
         particle-shape="capsule"
         color-mode="conic"
         :colors="palette.antigravity.colors"
         :light-mode="palette.antigravity.lightMode"
         :opacity="theme === 'dark' ? 0.46 : 0.36"
+        :max-device-pixel-ratio="1.25"
         :interactive="true"
         :click-burst="true"
         :auto-animate="true"
@@ -302,6 +334,7 @@ watch(
   box-sizing: border-box;
   border-top: 1px solid var(--apple-hairline);
   overflow: hidden;
+  contain: layout paint;
 }
 
 .section-ambient-bg {

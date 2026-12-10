@@ -316,6 +316,11 @@
       .pet-error.visible {
         display: block;
       }
+      /* 浏览器嵌入模式：后端 OpenAI 兼容链拒绝图片部件，独立模式无语音识别，iframe 不支持桌面截屏，
+         统一隐藏对话弹窗底部不可用的工具栏，避免点击必报错。 */
+      body.is-browser-mode .dsh-pet-chat-actions {
+        display: none !important;
+      }
       @media (prefers-reduced-motion: reduce) {
         video.pet-video {
           transition: none;

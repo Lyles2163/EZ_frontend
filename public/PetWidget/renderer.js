@@ -63,10 +63,10 @@ async function boot() {
   try {
     const cfg = await loadConfig();
     config = cfg;
-    // 语音：本窗口固定是桌面端；音色、总开关与音量直接取成品配置，不走懒加载——
+    // 语音：按当前渲染面（浏览器模式 web / 桌面端 desktop）登记身份；音色、总开关与音量直接取成品配置，不走懒加载——
     // 懒加载要等第一次播放才去拉 /config，撞上 bridge 起步竞态就永远读不到开关（读失败只试一次）。
     S.setVoiceBase(BASE);
-    S.setSurface('desktop');
+    S.setSurface(PET_SURFACE);
     S.setVoiceConfig(cfg.voiceName, cfg.voiceEnabled, cfg.voiceVolume);
     bootFailures = 0;
     hideError();

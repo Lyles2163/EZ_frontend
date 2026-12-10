@@ -78,3 +78,8 @@ export function emitSay(text: string, opts?: BroadcastOptions): void {
 export function emitWorkStatus(state: WorkState, task?: string): void {
   petBus.emit('work-status', state, task)
 }
+
+/** 清空工作状态回空闲。 */
+export function emitWorkStatusClear(): void {
+  petBus.emit('work-status:clear')
+}

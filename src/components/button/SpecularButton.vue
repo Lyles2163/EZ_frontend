@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, type CSSProperties } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, type CSSProperties } from 'vue';
 import { Renderer, Program, Mesh, Triangle, Color } from 'ogl';
 
 export type ButtonSize = 'sm' | 'md' | 'lg';
@@ -138,7 +138,7 @@ onMounted(() => {
   const fx = fxRef.value;
   if (!btn || !fx) return;
 
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: true, dpr });
   const gl = renderer.gl;
   gl.clearColor(0, 0, 0, 0);
@@ -148,17 +148,22 @@ onMounted(() => {
   const geometry = new Triangle(gl);
   if (geometry.attributes.uv) delete geometry.attributes.uv;
 
+  const lineRgb: [number, number, number] = [1, 1, 1];
+  const baseRgb: [number, number, number] = [0.32, 0.32, 0.32];
+  const centerVec: [number, number] = [0, 0];
+  const halfSizeVec: [number, number] = [1, 1];
+
   const program = new Program(gl, {
     vertex: VERT,
     fragment: FRAG,
     uniforms: {
-      uCenter: { value: [0, 0] },
-      uHalfSize: { value: [1, 1] },
+      uCenter: { value: centerVec },
+      uHalfSize: { value: halfSizeVec },
       uRadius: { value: 0 },
       uAngle: { value: 2.4 },
       uPx: { value: dpr },
-      uLineColor: { value: [1, 1, 1] },
-      uBaseColor: { value: [0.32, 0.32, 0.32] },
+      uLineColor: { value: lineRgb },
+      uBaseColor: { value: baseRgb },
       uIntensity: { value: 1 },
       uShineSize: { value: 0.17 },
       uShineFade: { value: 0.7 },
@@ -171,58 +176,64 @@ onMounted(() => {
   fx.appendChild(gl.canvas);
 
   const sizeRef = { w: 1, h: 1 };
-  const resize = () => {
-    // Fractional size + explicit center keep the SDF pinned to the exact
-    // CSS border, instead of drifting up to a pixel from offsetWidth rounding.
-    const rect = btn.getBoundingClientRect();
-    const w = rect.width;
-    const h = rect.height;
-    sizeRef.w = w;
-    sizeRef.h = h;
-    renderer.setSize(w + PAD * 2, h + PAD * 2);
-    program.uniforms.uCenter.value = [(PAD + w / 2) * dpr, (PAD + h / 2) * dpr];
-    program.uniforms.uHalfSize.value = [(w / 2) * dpr, (h / 2) * dpr];
-  };
-  const ro = new ResizeObserver(resize);
-  ro.observe(btn);
-  resize();
-
-  // Light angle steers toward the pointer (anywhere on the page) and falls
-  // back to a slow sweep when the pointer hasn't moved yet.
-  let pointerAngle: number | null = null;
-  let proximityT = 0;
-  const onPointerMove = (e: PointerEvent) => {
-    const rect = btn.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = Math.max(rect.left - e.clientX, 0, e.clientX - rect.right);
-    const dy = Math.max(rect.top - e.clientY, 0, e.clientY - rect.bottom);
-    const dist = Math.hypot(dx, dy);
-    // Over the button itself the light settles on the diagonal (framing the
-    // corners) and gently sways with the cursor position within the button.
-    if (dist === 0) {
-      const nx = (e.clientX - cx) / (rect.width / 2);
-      const ny = (cy - e.clientY) / (rect.height / 2);
-      pointerAngle = Math.atan2(2 / rect.height, -2 / rect.width) + nx * 0.3 + ny * 0.15;
-    } else {
-      pointerAngle = Math.atan2(cy - e.clientY, e.clientX - cx);
-    }
-    const t = Math.max(0, 1 - dist / Math.max(props.proximity, 1));
-    proximityT = t * t * (3 - 2 * t);
-  };
-  window.addEventListener('pointermove', onPointerMove);
+  let cachedRect: DOMRect | null = null;
+  let rectDirty = true;
+  let visible = true;
+  let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
+  let raf = 0;
 
   let angle = 2.4;
   let idleAngle = 2.4;
   let bright = 0;
   let last = performance.now();
-  let raf = 0;
 
   const lineC = new Color();
   const baseC = new Color();
+  let lastLineColor = '';
+  let lastBaseColor = '';
+
+  const markRectDirty = () => {
+    rectDirty = true;
+  };
+
+  let pointerAngle: number | null = null;
+  let proximityT = 0;
+
+  const stopLoop = () => {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  };
+
+  const syncColorsAndRender = () => {
+    if (props.lineColor !== lastLineColor) {
+      lastLineColor = props.lineColor;
+      lineC.set(props.lineColor);
+      lineRgb[0] = lineC.r;
+      lineRgb[1] = lineC.g;
+      lineRgb[2] = lineC.b;
+    }
+    if (props.baseColor !== lastBaseColor) {
+      lastBaseColor = props.baseColor;
+      baseC.set(props.baseColor);
+      baseRgb[0] = baseC.r;
+      baseRgb[1] = baseC.g;
+      baseRgb[2] = baseC.b;
+    }
+    program.uniforms.uAngle.value = angle;
+    program.uniforms.uRadius.value = Math.min(props.radius, Math.min(sizeRef.w, sizeRef.h) / 2) * dpr;
+    program.uniforms.uIntensity.value = props.intensity * bright;
+    program.uniforms.uShineSize.value = (props.shineSize * Math.PI) / 180;
+    program.uniforms.uShineFade.value = (props.shineFade * Math.PI) / 180;
+    program.uniforms.uThickness.value = props.thickness * dpr;
+    renderer.render({ scene: mesh });
+  };
 
   const update = (now: number) => {
-    raf = requestAnimationFrame(update);
+    raf = 0;
+    if (!visible || !pageVisible) return;
+
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
 
@@ -236,24 +247,125 @@ onMounted(() => {
     const brightTarget = props.autoAnimate ? 1 : proximityT;
     bright += (brightTarget - bright) * (1 - Math.exp(-dt * 8));
 
-    lineC.set(props.lineColor);
-    baseC.set(props.baseColor);
-    program.uniforms.uAngle.value = angle;
-    program.uniforms.uRadius.value = Math.min(props.radius, Math.min(sizeRef.w, sizeRef.h) / 2) * dpr;
-    program.uniforms.uLineColor.value = [lineC.r, lineC.g, lineC.b];
-    program.uniforms.uBaseColor.value = [baseC.r, baseC.g, baseC.b];
-    program.uniforms.uIntensity.value = props.intensity * bright;
-    program.uniforms.uShineSize.value = (props.shineSize * Math.PI) / 180;
-    program.uniforms.uShineFade.value = (props.shineFade * Math.PI) / 180;
-    program.uniforms.uThickness.value = props.thickness * dpr;
-    renderer.render({ scene: mesh });
+    syncColorsAndRender();
+
+    const active =
+      props.autoAnimate ||
+      proximityT > 0.001 ||
+      bright > 0.002 ||
+      Math.abs(brightTarget - bright) > 0.002 ||
+      (steer && Math.abs(diff) > 0.003);
+    if (active && visible && pageVisible) {
+      raf = requestAnimationFrame(update);
+    }
   };
-  raf = requestAnimationFrame(update);
+
+  const wake = () => {
+    if (!visible || !pageVisible || raf) return;
+    last = performance.now();
+    raf = requestAnimationFrame(update);
+  };
+
+  const resize = () => {
+    // Fractional size + explicit center keep the SDF pinned to the exact
+    // CSS border, instead of drifting up to a pixel from offsetWidth rounding.
+    const rect = btn.getBoundingClientRect();
+    cachedRect = rect;
+    rectDirty = false;
+    const w = rect.width;
+    const h = rect.height;
+    sizeRef.w = w;
+    sizeRef.h = h;
+    renderer.setSize(w + PAD * 2, h + PAD * 2);
+    centerVec[0] = (PAD + w / 2) * dpr;
+    centerVec[1] = (PAD + h / 2) * dpr;
+    halfSizeVec[0] = (w / 2) * dpr;
+    halfSizeVec[1] = (h / 2) * dpr;
+    syncColorsAndRender();
+  };
+  const ro = new ResizeObserver(resize);
+  ro.observe(btn);
+  resize();
+
+  // Light angle steers toward the pointer (anywhere on the page) and falls
+  // back to a slow sweep when the pointer hasn't moved yet.
+  const onPointerMove = (e: PointerEvent) => {
+    if (!visible || !pageVisible || !props.followMouse) return;
+    if (rectDirty || !cachedRect) {
+      cachedRect = btn.getBoundingClientRect();
+      rectDirty = false;
+    }
+    const rect = cachedRect;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = Math.max(rect.left - e.clientX, 0, e.clientX - rect.right);
+    const dy = Math.max(rect.top - e.clientY, 0, e.clientY - rect.bottom);
+    const dist = Math.hypot(dx, dy);
+    if (dist > props.proximity && proximityT === 0) return;
+    // Over the button itself the light settles on the diagonal (framing the
+    // corners) and gently sways with the cursor position within the button.
+    if (dist === 0 && rect.width > 0 && rect.height > 0) {
+      const nx = (e.clientX - cx) / (rect.width / 2);
+      const ny = (cy - e.clientY) / (rect.height / 2);
+      pointerAngle = Math.atan2(2 / rect.height, -2 / rect.width) + nx * 0.3 + ny * 0.15;
+    } else {
+      pointerAngle = Math.atan2(cy - e.clientY, e.clientX - cx);
+    }
+    const t = Math.max(0, 1 - dist / Math.max(props.proximity, 1));
+    proximityT = t * t * (3 - 2 * t);
+    wake();
+  };
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('scroll', markRectDirty, { passive: true, capture: true });
+  window.addEventListener('resize', markRectDirty, { passive: true });
+
+  const onVisibilityChange = () => {
+    pageVisible = !document.hidden;
+    if (pageVisible && visible) wake();
+    else stopLoop();
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  let io: IntersectionObserver | null = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    io = new IntersectionObserver(
+      ([entry]) => {
+        const nextVisible = Boolean(entry?.isIntersecting);
+        if (nextVisible === visible) return;
+        visible = nextVisible;
+        if (visible) {
+          rectDirty = true;
+          wake();
+        } else {
+          stopLoop();
+        }
+      },
+      { rootMargin: '80px 0px' },
+    );
+    io.observe(btn);
+  }
+
+  const stopWatch = watch(
+    () => [props.lineColor, props.baseColor, props.intensity, props.autoAnimate, props.radius, props.thickness],
+    () => {
+      if (visible && pageVisible) {
+        syncColorsAndRender();
+        wake();
+      }
+    },
+  );
+
+  wake();
 
   onUnmounted(() => {
-    cancelAnimationFrame(raf);
+    stopLoop();
+    stopWatch();
+    io?.disconnect();
     ro.disconnect();
     window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('scroll', markRectDirty, true);
+    window.removeEventListener('resize', markRectDirty);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     if (gl.canvas.parentNode === fx) fx.removeChild(gl.canvas);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   });

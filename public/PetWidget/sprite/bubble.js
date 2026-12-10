@@ -26,25 +26,36 @@ Object.assign(PetSprite.prototype, {
     if (this.tip.textContent !== this.pet.name) this.tip.textContent = this.pet.name;
     const cursor = this.tipCursor;
     if (cursor) {
-      const winX = this.pos.x - this.margin.l;
-      const winY = this.pos.y - this.margin.t;
-      const winW = this.size + this.margin.l + this.margin.r;
-      const winH = this.winH + this.margin.t + this.margin.b;
-      // 允许显示范围 = 窗口 ∩ 光标所在屏的工作区：只按窗口夹会画到屏幕外，只按工作区夹会落到
-      // 窗口外（html/body 是 overflow:hidden，一样看不见）。
-      const area = S.resolveRect(WORK_AREAS, cursor.x, cursor.y) ?? { x: winX, y: winY, width: winW, height: winH };
-      const x0 = Math.max(winX, area.x);
-      const y0 = Math.max(winY, area.y);
-      const x1 = Math.min(winX + winW, area.x + area.width);
-      const y1 = Math.min(winY + winH, area.y + area.height);
-      const p = S.tooltipPlacement(
-        { x: cursor.x - winX, y: cursor.y - winY },
-        { w: this.tip.offsetWidth, h: this.tip.offsetHeight },
-        { x: x0 - winX, y: y0 - winY, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) },
-        this.size * S.TOOLTIP_GAP_RATIO,
-      );
-      this.tip.style.left = p.x + 'px';
-      this.tip.style.top = p.y + 'px';
+      if (IS_BROWSER_MODE) {
+        const p = S.tooltipPlacement(
+          { x: cursor.x, y: cursor.y },
+          { w: this.tip.offsetWidth, h: this.tip.offsetHeight },
+          { x: 0, y: 0, w: VIEW.w, h: VIEW.h },
+          this.size * S.TOOLTIP_GAP_RATIO,
+        );
+        this.tip.style.left = p.x + 'px';
+        this.tip.style.top = p.y + 'px';
+      } else {
+        const winX = this.pos.x - this.margin.l;
+        const winY = this.pos.y - this.margin.t;
+        const winW = this.size + this.margin.l + this.margin.r;
+        const winH = this.winH + this.margin.t + this.margin.b;
+        // 允许显示范围 = 窗口 ∩ 光标所在屏的工作区：只按窗口夹会画到屏幕外，只按工作区夹会落到
+        // 窗口外（html/body 是 overflow:hidden，一样看不见）。
+        const area = S.resolveRect(WORK_AREAS, cursor.x, cursor.y) ?? { x: winX, y: winY, width: winW, height: winH };
+        const x0 = Math.max(winX, area.x);
+        const y0 = Math.max(winY, area.y);
+        const x1 = Math.min(winX + winW, area.x + area.width);
+        const y1 = Math.min(winY + winH, area.y + area.height);
+        const p = S.tooltipPlacement(
+          { x: cursor.x - winX, y: cursor.y - winY },
+          { w: this.tip.offsetWidth, h: this.tip.offsetHeight },
+          { x: x0 - winX, y: y0 - winY, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) },
+          this.size * S.TOOLTIP_GAP_RATIO,
+        );
+        this.tip.style.left = p.x + 'px';
+        this.tip.style.top = p.y + 'px';
+      }
     }
     this.tip.classList.toggle('is-on', this.tipOn);
     window.__dshPetDebug.tooltipOn = this.tipOn;

@@ -64,6 +64,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   <section class="col">
     <div v-if="props.record && props.pendingCount === 0" class="head">
       <div class="head-text">
+        <span class="head-eyebrow">GALLERY OUTPUT</span>
         <p class="head-prompt">{{ props.record.prompt }}</p>
         <p class="head-meta">
           {{ props.record.modelName }} · {{ recordSizeLabel(props.record) }} ·
@@ -71,7 +72,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           {{ formatDateTime(props.record.createdAt) }}
         </p>
       </div>
-      <button class="ghost" :disabled="props.record.images.length === 0" @click="saveAll">
+      <button type="button" class="ghost" :disabled="props.record.images.length === 0" @click="saveAll">
         全部下载
       </button>
     </div>
@@ -80,12 +81,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     <div v-if="props.pendingCount > 0" class="grid">
       <figure v-for="i in pendingFrames" :key="i" class="cell">
         <RefineFrame
-            status="generating"
-            :aspect-ratio="ratio"
-            :width="2000"
-            :radius="14"
-            :stage-duration="260"
-            :labels="FRAME_LABELS"
+          status="generating"
+          :aspect-ratio="ratio"
+          :width="2000"
+          :radius="16"
+          :stage-duration="260"
+          :labels="FRAME_LABELS"
         >
           <span class="skeleton" />
         </RefineFrame>
@@ -95,46 +96,55 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     <!-- ===================== 失败 ===================== -->
     <div v-else-if="props.failedReason" class="fail">
       <RefineFrame
-          status="error"
-          :aspect-ratio="ratio"
-          :width="520"
-          :radius="16"
-          :show-status="false"
-          :labels="FRAME_LABELS"
-          @retry="props.onRetry"
+        status="error"
+        :aspect-ratio="ratio"
+        :width="520"
+        :radius="16"
+        :show-status="false"
+        :labels="FRAME_LABELS"
+        @retry="props.onRetry"
       >
         <span class="skeleton skeleton-fail" />
       </RefineFrame>
       <p class="fail-text">{{ props.failedReason }}</p>
-      <button class="ghost" @click="props.onRetry">重试</button>
+      <button type="button" class="ghost" @click="props.onRetry">重试</button>
     </div>
 
     <!-- ===================== 空 ===================== -->
     <div v-else-if="!props.record || props.record.images.length === 0" class="empty">
+      <div class="empty-halo" aria-hidden="true" />
       <span class="empty-icon">
-        <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor"
-             stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="2.5"/>
-          <circle cx="9" cy="9" r="1.8"/>
-          <path d="m21 15-3.6-3.6a2 2 0 0 0-2.8 0L6 21"/>
-          <path d="M17 3.5v3M15.5 5h3"/>
+        <svg
+          viewBox="0 0 24 24"
+          width="36"
+          height="36"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="2.5" />
+          <circle cx="9" cy="9" r="1.8" />
+          <path d="m21 15-3.6-3.6a2 2 0 0 0-2.8 0L6 21" />
+          <path d="M17 3.5v3M15.5 5h3" />
         </svg>
       </span>
-      <p class="empty-text">还没有生成图片</p>
-      <p class="empty-hint">左边填好提示词就能出图；图片存在你自己配置的 MinIO 里。</p>
+      <p class="empty-text">画布已就绪，等待灵感显影</p>
+      <p class="empty-hint">在左侧填写提示词并选择模型与尺寸即可生成；成图保存在你配置的 MinIO 对象存储中。</p>
     </div>
 
     <!-- ===================== 成图 ===================== -->
     <div v-else class="grid">
       <figure v-for="image in props.record.images" :key="image.id" class="cell">
         <RefineFrame
-            status="complete"
-            :aspect-ratio="ratio"
-            :width="2000"
-            :radius="14"
-            :stage-duration="320"
-            :hide-after="1000"
-            :labels="FRAME_LABELS"
+          status="complete"
+          :aspect-ratio="ratio"
+          :width="2000"
+          :radius="16"
+          :stage-duration="320"
+          :hide-after="1000"
+          :labels="FRAME_LABELS"
         >
           <button class="shot" type="button" @click="preview = image.url">
             <img :src="image.url" :alt="image.objectKey" />
@@ -149,12 +159,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     </div>
 
     <div
-        v-if="preview"
-        class="mask"
-        role="dialog"
-        aria-label="图片预览"
-        @click="preview = null"
+      v-if="preview"
+      class="mask"
+      role="dialog"
+      aria-label="图片预览"
+      @click="preview = null"
     >
+      <button type="button" class="mask-close" aria-label="关闭预览" @click="preview = null">×</button>
       <img class="full" :src="preview" alt="" @click.stop />
     </div>
   </section>
@@ -165,22 +176,38 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   position: relative;
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px 24px;
-  background: var(--main-bg);
+  padding: 16px 20px 22px;
+  background: transparent;
+  scrollbar-width: thin;
 }
 
 .head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 16px;
 }
-.head-text { min-width: 0; }
+
+.head-text {
+  min-width: 0;
+}
+
+.head-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ai-accent);
+}
+
 .head-prompt {
   margin: 0 0 4px;
   font-size: 14px;
@@ -188,13 +215,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   color: var(--text);
   word-break: break-word;
 }
+
 .head-meta {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-muted);
 }
 
 .empty {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -202,49 +231,96 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   justify-content: center;
   gap: 12px;
   min-height: 320px;
+  padding: 28px;
   border: 1px dashed var(--border);
   border-radius: 16px;
+  background: radial-gradient(
+    ellipse 70% 55% at 50% 42%,
+    color-mix(in srgb, var(--ai-accent) 9%, transparent),
+    transparent 70%
+  );
   color: var(--text-muted);
+  text-align: center;
+  overflow: hidden;
 }
-.empty-icon { display: block; }
-.empty-text { margin: 0; font-size: 13px; }
-.empty-hint { margin: 0; font-size: 12px; }
+
+.empty-halo {
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ai-accent-2, #38bdf8) 14%, transparent), transparent 70%);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+.empty-icon {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--ai-accent) 30%, var(--border));
+  background: var(--ai-surface-2, var(--sb-bg));
+  color: var(--ai-accent);
+}
+
+.empty-text {
+  position: relative;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.empty-hint {
+  position: relative;
+  margin: 0;
+  max-width: 380px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
 
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
-.cell { margin: 0; }
+
+.cell {
+  margin: 0;
+}
 
 /* 占位与失败态的底色：RefineFrame 自带扫光，这里只提供一块渐变的"毛坯" */
 .skeleton {
   display: block;
   width: 100%;
   height: 100%;
-  background: linear-gradient(135deg, #2f2f33 0%, #1c1c1f 55%, #34343a 100%);
+  background: linear-gradient(135deg, #1e2340 0%, #101325 55%, #1d2642 100%);
 }
+
 .skeleton-fail {
-  background: linear-gradient(135deg, #3a1f22 0%, #1c1c1f 60%, #33222a 100%);
+  background: linear-gradient(135deg, #3a1f28 0%, #161320 60%, #301c28 100%);
 }
 
 .fail {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 24px 0;
+  gap: 12px;
+  padding: 28px 0;
 }
+
 .fail-text {
   margin: 0;
   max-width: 560px;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.6;
-  color: #dc2626;
+  color: var(--p-error-fg, #dc2626);
   text-align: center;
   word-break: break-word;
 }
-.dark .fail-text { color: #fca5a5; }
 
 /* 点击热区铺满 RefineFrame 的插槽，图片由组件裁切成 object-cover */
 .shot {
@@ -256,6 +332,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   background: transparent;
   cursor: zoom-in;
 }
+
 .shot img {
   display: block;
   width: 100%;
@@ -268,43 +345,60 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 2px 0;
+  padding: 8px 2px 0;
 }
+
 .cap-meta {
   font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .cap-btn {
   flex: none;
-  padding: 3px 10px;
+  padding: 3px 11px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: transparent;
+  background: var(--ai-surface-2, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.cap-btn:hover { background: var(--sb-hover); }
+
+.cap-btn:hover {
+  background: var(--sb-hover);
+  border-color: var(--border-strong, var(--border));
+}
 
 .ghost {
   flex: none;
-  padding: 5px 12px;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: transparent;
+  background: var(--ai-surface-2, transparent);
   color: var(--text);
   font: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.ghost:hover:not(:disabled) { background: var(--sb-hover); }
-.ghost:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.ghost:hover:not(:disabled) {
+  background: var(--sb-hover);
+  border-color: var(--border-strong, var(--border));
+}
+
+.ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .mask {
   position: fixed;
@@ -313,13 +407,36 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   display: grid;
   place-items: center;
   padding: 40px;
-  background: rgba(0, 0, 0, 0.72);
+  background: rgba(6, 8, 17, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   cursor: zoom-out;
 }
+
+.mask-close {
+  position: fixed;
+  top: 24px;
+  right: 28px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(15, 23, 42, 0.65);
+  color: #f8fafc;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mask-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .full {
   max-width: min(1100px, 100%);
   max-height: 100%;
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
   cursor: default;
 }
 </style>

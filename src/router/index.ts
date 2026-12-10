@@ -42,6 +42,11 @@ const router = createRouter({
           component: () => import('../views/Practice/Drill.vue'),
         },
         {
+          path: 'graph',
+          name: 'practice-graph',
+          component: () => import('../views/Practice/KnowledgeGraph.vue'),
+        },
+        {
           path: 'wrong',
           name: 'practice-wrong',
           component: () => import('../views/Practice/Wrong.vue'),
@@ -86,7 +91,13 @@ const router = createRouter({
       path: '/community',
       name: 'community',
       component: () => import('../views/Community/Index.vue'),
-      meta: { title: '圈子模块' }
+      meta: { title: '圈子模块', requiresAuth: true }
+    },
+    {
+      path: '/message-wall',
+      name: 'message-wall',
+      component: () => import('../views/MessageWall/Index.vue'),
+      meta: { title: '留言墙', requiresAuth: true }
     }
   ]
 })

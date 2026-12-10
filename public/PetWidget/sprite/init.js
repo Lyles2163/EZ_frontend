@@ -116,7 +116,8 @@ Object.assign(PetSprite.prototype, {
     // 那时恰恰是最想按住说话的时候（判定不看焦点，开录时由 chat/dom 把输入框 blur 掉）。
     this.hearHold = S.createHearHold({
       isArmed: () =>
-        Boolean(this.hoverBody) || Boolean(this.chatMount && this.chatMount.el.contains(document.activeElement)),
+        !IS_BROWSER_MODE &&
+        (Boolean(this.hoverBody) || Boolean(this.chatMount && this.chatMount.el.contains(document.activeElement))),
       onPress: () => this.startHearChat(),
       onRelease: () => this.stopHearChat(),
     });
@@ -233,6 +234,8 @@ Object.assign(PetSprite.prototype, {
         // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
         this.hearHold.release();
         if (this.dragState.active) this.onPointerUp();
+        this.hoverBody = false;
+        this.setTip(false);
         if (!this.chatOpen && !this.todoOpen) this.setInteractive(false);
       },
       { signal: ac.signal },
@@ -243,6 +246,8 @@ Object.assign(PetSprite.prototype, {
         // 光标离开窗口：菜单若开着立刻收起（窗口内 DOM，离开即不可达），再恢复穿透。
         // 拖拽中与对话弹窗开着都不恢复：前者会绕过 busy 并丢失 pointerup，后者要留光标回来点输入框。
         this.closeMenu();
+        this.hoverBody = false;
+        this.setTip(false);
         if (!this.chatOpen && !this.todoOpen && !this.dragState.active) this.setInteractive(false);
       },
       { signal: ac.signal },

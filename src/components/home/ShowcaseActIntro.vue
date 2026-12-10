@@ -3,13 +3,11 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ShinyText from '../text/ShinyText.vue'
 import Antigravity from '../vuebits/Antigravity.vue'
-import FallingText from '../vuebits/FallingText.vue'
 import MagicBento, { type MagicBentoItem } from '../vuebits/MagicBento.vue'
 import ParticleText from '../vuebits/ParticleText.vue'
 import TechText from '../vuebits/TechText.vue'
 import type { Theme } from '../../composables/useTheme'
 import {
-  FALLING_SCENARIO_PILLS,
   MAGIC_BENTO_CARDS,
   SHOWCASE_ACTS,
   getShowcaseThemePalette,
@@ -25,11 +23,11 @@ const router = useRouter()
 const act = SHOWCASE_ACTS[0]!
 const sectionRef = ref<HTMLElement | null>(null)
 const { mounted } = useLazyMount(sectionRef, {
-  preMountMargin: '220px 0px',
-  resetMargin: '640px 0px',
+  preMountMargin: '420px 0px',
+  resetMargin: '1100px 0px',
   resetOnExit: true,
 })
-useAppleScrollReveal(sectionRef, 2)
+useAppleScrollReveal(sectionRef, 1)
 
 const palette = computed(() => getShowcaseThemePalette(props.theme))
 
@@ -61,17 +59,18 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
     <div class="section-ambient-bg" aria-hidden="true">
       <Antigravity
         v-if="mounted"
-        :count="180"
+        :count="100"
         :magnet-radius="8.5"
         :ring-radius="11"
         :wave-speed="0.36"
         :wave-amplitude="0.75"
-        :particle-size="1.2"
+        :particle-size="1.25"
         particle-shape="box"
         color-mode="conic"
         :colors="palette.antigravity.colors"
         :light-mode="palette.antigravity.lightMode"
         :opacity="theme === 'dark' ? 0.34 : 0.26"
+        :max-device-pixel-ratio="1.25"
         :interactive="true"
         :click-burst="true"
         :auto-animate="true"
@@ -95,8 +94,8 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
         <ParticleText
           v-if="mounted"
           :text="act.title"
-          :particle-size="1.75"
-          :density="2"
+          :particle-size="1.85"
+          :density="3"
           :color="palette.techText.color"
           :highlight-color="palette.techText.accentColor"
           highlight-mode="motion"
@@ -112,7 +111,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
           :idle-drift="0.45"
           font-size="clamp(1.45rem, 3.2vw, 2.5rem)"
           :font-weight="800"
-          :glow="true"
+          :glow="false"
         />
       </div>
 
@@ -173,39 +172,13 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
         :enable-spotlight="true"
         :spotlight-radius="320"
         :enable-stars="true"
-        :particle-count="22"
+        :particle-count="12"
         :enable-tilt="true"
         :enable-magnetism="true"
         :click-effect="true"
         :intro="true"
       />
       <div v-else class="bento-placeholder" aria-hidden="true" />
-    </div>
-
-    <!-- FallingText 物理碰撞与自动归位胶囊带 -->
-    <div class="falling-arena" :style="{ '--item-p': 'var(--sr-1, 1)' }">
-      <div class="falling-arena__head">
-        <span class="falling-kicker">INTERACTIVE TAGS · 鼠标滑入碰落标签（可拖拽抛掷），移开鼠标自动弹簧复原</span>
-      </div>
-      <div class="falling-box">
-        <FallingText
-          v-if="mounted"
-          :text="FALLING_SCENARIO_PILLS.text"
-          :highlight-words="FALLING_SCENARIO_PILLS.highlights"
-          variant="tiles"
-          split="words"
-          trigger="hover"
-          order="center"
-          :gravity="0.95"
-          :bounciness="0.38"
-          :scatter="0.55"
-          :cursor-push="0.7"
-          :restore-delay="1.1"
-          font-size="0.92rem"
-          :accent-color="theme === 'dark' ? '#a855f7' : '#7c3aed'"
-          :theme="theme"
-        />
-      </div>
     </div>
     </div>
   </section>
@@ -214,11 +187,12 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
 <style scoped>
 .apple-act {
   width: 100%;
-  padding: 112px 28px 148px;
+  padding: 112px 28px 136px;
   scroll-margin-top: 96px;
   box-sizing: border-box;
   position: relative;
   overflow: hidden;
+  contain: layout paint;
 }
 
 .section-ambient-bg {
@@ -237,8 +211,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
 
 .apple-header,
 .manifesto-stage,
-.bento-stage,
-.falling-arena {
+.bento-stage {
   pointer-events: auto;
 }
 
@@ -324,44 +297,9 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
   background: var(--apple-surface);
 }
 
-.falling-arena {
-  margin-top: 36px;
-  padding-top: 28px;
-  border-top: 1px solid var(--apple-hairline);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  opacity: var(--item-p, 1);
-  transform: translate3d(0, calc((1 - var(--item-p, 1)) * 38px), 0);
-  will-change: transform, opacity;
-}
-
-.falling-arena__head {
-  text-align: center;
-}
-
-.falling-kicker {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--apple-muted);
-}
-
-.falling-box {
-  width: 100%;
-  max-width: 880px;
-  height: 152px;
-  border-radius: 20px;
-  position: relative;
-}
-
 @media (max-width: 767px) {
   .apple-act {
     padding: 84px 18px 104px;
-  }
-  .falling-box {
-    height: 184px;
   }
 }
 </style>

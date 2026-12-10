@@ -23,8 +23,8 @@ const router = useRouter()
 const act = SHOWCASE_ACTS[1]!
 const sectionRef = ref<HTMLElement | null>(null)
 const { mounted } = useLazyMount(sectionRef, {
-  preMountMargin: '220px 0px',
-  resetMargin: '640px 0px',
+  preMountMargin: '420px 0px',
+  resetMargin: '1100px 0px',
   resetOnExit: true,
 })
 useAppleScrollReveal(sectionRef, HOLO_FEATURE_CARDS.length)
@@ -61,17 +61,18 @@ const renderedCards = computed(() =>
     <div class="section-ambient-bg" aria-hidden="true">
       <Antigravity
         v-if="mounted"
-        :count="200"
+        :count="105"
         :magnet-radius="9"
         :ring-radius="11.5"
         :wave-speed="0.4"
         :wave-amplitude="0.85"
-        :particle-size="1.25"
+        :particle-size="1.3"
         particle-shape="tetrahedron"
         color-mode="conic"
         :colors="palette.antigravity.colors"
         :light-mode="palette.antigravity.lightMode"
         :opacity="theme === 'dark' ? 0.42 : 0.34"
+        :max-device-pixel-ratio="1.25"
         :interactive="true"
         :click-burst="true"
         :auto-animate="true"
@@ -168,6 +169,7 @@ const renderedCards = computed(() =>
   box-sizing: border-box;
   border-top: 1px solid var(--apple-hairline);
   overflow: hidden;
+  contain: layout paint;
 }
 
 .section-ambient-bg {

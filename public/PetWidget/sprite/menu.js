@@ -23,19 +23,32 @@ Object.assign(PetSprite.prototype, {
     // 桌面专属工具根项 + 共享菜单树（动作 → 分类 → 具体动画）。碎碎念/对话无条件显示：手动触发
     // 不受 whisperEnabled 限制（该字段只影响自动轮询）。首项文案与去向随宿主形态变，见 OPEN_LABEL。
     // 顺序：打开软件 / 余额 / 待办 / 碎碎念 / 对话 / 配图 / 睡觉 → 动作树 → 显示位置 / 重载配置 / 回到初始位置。
-    const tools = [
-      {
-        label: OPEN_LABEL[OPEN_TARGET],
-        action: 'open-site',
-        hint: OPEN_SHORTCUT_HINT,
-      },
-      // 「查看余额」无条件显示：关了 balanceEnabled 的宠物也能点，手动请求不受开关限制，点了一定给答复。
-      { label: '查看余额', action: 'show-balance' },
-      // 「待办事项」是待办面板的唯一入口（单击宠物不再弹面板），排在余额之后。
-      { label: '待办事项', action: 'todo', hint: S.TODO_HOTKEY_HINT },
-      { label: '碎碎念', action: 'whisper' },
-      { label: '对话', action: 'chat', hint: S.CHAT_HOTKEY_HINT },
-    ];
+    const tools = IS_BROWSER_MODE
+      ? [
+          {
+            label: '打开 AI 设置',
+            action: 'open-site',
+            hint: OPEN_SHORTCUT_HINT,
+          },
+          // 独立模式无余额接口，浏览器嵌入下改接 EZ-Up 后端「今日学习统计」
+          { label: '今日学习统计', action: 'study-stats' },
+          { label: '待办事项', action: 'todo', hint: S.TODO_HOTKEY_HINT },
+          { label: '碎碎念', action: 'whisper' },
+          { label: '对话', action: 'chat', hint: S.CHAT_HOTKEY_HINT },
+        ]
+      : [
+          {
+            label: OPEN_LABEL[OPEN_TARGET],
+            action: 'open-site',
+            hint: OPEN_SHORTCUT_HINT,
+          },
+          // 「查看余额」无条件显示：关了 balanceEnabled 的宠物也能点，手动请求不受开关限制，点了一定给答复。
+          { label: '查看余额', action: 'show-balance' },
+          // 「待办事项」是待办面板的唯一入口（单击宠物不再弹面板），排在余额之后。
+          { label: '待办事项', action: 'todo', hint: S.TODO_HOTKEY_HINT },
+          { label: '碎碎念', action: 'whisper' },
+          { label: '对话', action: 'chat', hint: S.CHAT_HOTKEY_HINT },
+        ];
     // 「配图」：与浏览器端同一份分支（纳入对话的配图 / 其他），点一张就用它说一句；没有可用图时
     // 返回 null，整项不出现。数据来自拍平层吹入的条目级字段（this.pet.memes / chatImageEnabled /
     // chatImageLimit），与网页端同一个 flattenConfigPets；缩略图走 BASE 的 /pic/memes 绝对地址
@@ -49,16 +62,21 @@ Object.assign(PetSprite.prototype, {
       if (this.sleeping) tools.push({ label: '起来', action: 'wake', hint: S.SLEEP_HOTKEY_HINT });
       else tools.push({ label: '睡觉', action: 'sleep', hint: S.SLEEP_HOTKEY_HINT });
     }
-    // 动作树之后是维护类：显示位置 → 重载配置 → 回到初始位置。
-    const tail = [
-      // 显示位置（仅网页/仅桌面/两者/都不）：改这只宠物的 display 配置，由宿主重载生效。
-      // 与浏览器端注入同一份子菜单，两端文案与取值不会漂移。不就地开关窗：窗口是进程启动时按
-      // DSH_PET_PETS 一次性建的，就地增删既改不了磁盘配置也改不了窗口数量。
-      S.displayMenuBranch(),
-      // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
-      { label: '重载配置', action: 'reload' },
-      { label: '回到初始位置', action: 'home' },
-    ];
+    // 动作树之后是维护类：浏览器模式隐藏仅 Electron 生效的「显示位置」，把「重载配置」改为安全刷新挂件。
+    const tail = IS_BROWSER_MODE
+      ? [
+          { label: '刷新桌宠', action: 'reload' },
+          { label: '回到初始位置', action: 'home' },
+        ]
+      : [
+          // 显示位置（仅网页/仅桌面/两者/都不）：改这只宠物的 display 配置，由宿主重载生效。
+          // 与浏览器端注入同一份子菜单，两端文案与取值不会漂移。不就地开关窗：窗口是进程启动时按
+          // DSH_PET_PETS 一次性建的，就地增删既改不了磁盘配置也改不了窗口数量。
+          S.displayMenuBranch(),
+          // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
+          { label: '重载配置', action: 'reload' },
+          { label: '回到初始位置', action: 'home' },
+        ];
     // 第三方菜单项统一收在「更多」下：0 项不出现；某个 owner 只有 1 项时跳过 owner 那层直接平铺。
     // 放在最后——「更多」不插在工具项与动作之间。
     const more = S.buildMoreBranch(this.menuItems);
@@ -110,10 +128,16 @@ Object.assign(PetSprite.prototype, {
       return;
     }
     if (leaf.action === 'open-site') {
-      if (window.petBridge) window.petBridge.openDshSite(ORIGIN); // 系统默认浏览器打开（等效 Ctrl+点击链接）
+      if (IS_BROWSER_MODE) postInputState({ action: 'open-ai-settings' });
+      else if (window.petBridge) window.petBridge.openDshSite(ORIGIN); // 系统默认浏览器打开（等效 Ctrl+点击链接）
+      return;
+    }
+    if (leaf.action === 'study-stats') {
+      if (IS_BROWSER_MODE) postInputState({ action: 'study-stats' });
       return;
     }
     if (leaf.action === 'show-balance') {
+      if (IS_BROWSER_MODE) return;
       this.showBalanceFromMenu(); // 立即拉余额并展示（无需等 1s 触发轮询，展示路径与周期触发一致）
       return;
     }
@@ -199,7 +223,7 @@ Object.assign(PetSprite.prototype, {
     S.setVoiceBase(BASE);
     // 图名是配置里的中文键，必须编码（可能含空格与全角字符）
     const pic = image ? '&image=' + encodeURIComponent(image) : '';
-    S.postAction(WHISPER_URL + '?pet=' + encodeURIComponent(this.pet.id) + '&surface=desktop' + pic)
+    S.postAction(WHISPER_URL + '?pet=' + encodeURIComponent(this.pet.id) + '&surface=' + PET_SURFACE + pic)
       .then((ok) => {
         if (!ok)
           console.warn('[dsh-pet] 菜单碎碎念：生成动作未成功 pet=' + this.pet.id + (image ? ' image=' + image : ''));
@@ -215,6 +239,7 @@ Object.assign(PetSprite.prototype, {
   // 弹窗是窗口内 DOM，期间整窗保持可交互，关闭后恢复命中区穿透。
   /** 悬停时粘贴一张图：弹窗没开就带着图打开，开着就塞进去；纯文字交给系统自己处理。 */
   onPasteImage(e) {
+    if (IS_BROWSER_MODE) return;
     if (!this.hoverBody) return;
     // 焦点在输入框里是正常粘贴，抢了会把文字粘丢——那种情况弹窗自己会接
     const active = document.activeElement;
@@ -275,21 +300,20 @@ Object.assign(PetSprite.prototype, {
       this.chatMount = null;
       return; // 已开着：先关旧的
     }
-    // 语音接口同样走 bridge 地址；念不念由 say.voiceTo 决定（本端身份启动时已 setSurface('desktop')）
+    // 语音接口同样走同源/bridge 地址；念不念由 say.voiceTo 决定（本端身份启动时已 setSurface(PET_SURFACE)）
     S.setVoiceBase(BASE);
     const m = S.mountChatDialog({
       petId: this.pet.id,
       baseUrl: BASE + '/chat',
-      surface: 'desktop',
+      surface: PET_SURFACE,
       x: Math.max(4, this.hit.getBoundingClientRect().right + 6),
       y: Math.max(4, this.hit.getBoundingClientRect().top + 6),
-      // 拖拽落到宠物身上时直接带着图开弹窗
-      ...(image ? { initialImage: image } : {}),
-      // 截图快捷键：截到的帧是 base64，没有 File
-      ...(encoded ? { initialEncoded: encoded } : {}),
-      // 截屏：主进程取宠物所在屏的一帧（JPEG base64），形状与浏览器侧一致
-      capture: () => this.captureEncoded(),
-      // 弹窗同菜单：只允许在「窗口 ∩ 工作区」内显示，贴边时不被屏幕裁掉
+      // 浏览器模式下后端 OpenAI 兼容链明确拒绝图片且独立模式无语音识别，禁用图片/截屏/语音输入
+      ...(!IS_BROWSER_MODE && image ? { initialImage: image } : {}),
+      ...(!IS_BROWSER_MODE && encoded ? { initialEncoded: encoded } : {}),
+      ...(!IS_BROWSER_MODE ? { capture: () => this.captureEncoded() } : {}),
+      ...(IS_BROWSER_MODE ? { hearUrl: '' } : {}),
+      // 弹窗同菜单：浏览器模式按整个视口夹取，桌面端按「窗口 ∩ 工作区」夹取
       clamp: this.visibleClampRect(),
       onSent: () => {
         // 发送成功：回复已写进 S → 版本号变 → 挂着的长轮询立刻返回并弹气泡
@@ -303,6 +327,19 @@ Object.assign(PetSprite.prototype, {
         if (!this.menuOpen) this.setInteractive(false); // 无菜单时恢复命中区穿透
       },
     });
+    if (IS_BROWSER_MODE && m && m.el) {
+      // 拦截浏览器模式下对聊天框粘贴图片，避免贴进不可发送的附件
+      m.el.addEventListener(
+        'paste',
+        (ev) => {
+          if (S.firstImageFromClipboard(ev.clipboardData)) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+    }
     this.chatMount = m;
     this.chatOpen = true; // 穿透守卫：弹窗期间整窗保持可交互
     window.__dshPetDebug.chatOpen = true;
@@ -371,6 +408,10 @@ Object.assign(PetSprite.prototype, {
   // 本请求由即将被重启的进程发出，响应可能永远不回（宿主杀进程时回调地址已失效），故不 await、
   // 不重试，失败只记日志——重载本身就是把本进程换掉。
   reloadDesktop() {
+    if (IS_BROWSER_MODE) {
+      location.reload();
+      return;
+    }
     fetch(BASE + '/reload', { method: 'POST' }).catch((e) => {
       console.warn('[dsh-pet] 重载配置请求失败（宿主不可达？）', e);
     });
@@ -380,7 +421,7 @@ Object.assign(PetSprite.prototype, {
   // 渲染端不做推导（当前状态以配置为准）。不就地开关窗：窗口是进程启动时按 DSH_PET_PETS 一次性建的。
   // 与 reloadDesktop 同一处境：选「仅网页/都不」时本进程会在重载中被换掉，故不 await、不重试。
   setPetDisplay(display) {
-    if (!display) return;
+    if (IS_BROWSER_MODE || !display) return;
     fetch(BASE + '/pet-display', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

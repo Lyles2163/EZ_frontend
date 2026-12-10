@@ -4,7 +4,7 @@ import SpecularButton from '../button/SpecularButton.vue'
 import BorderGlow from '../vuebits/BorderGlow.vue'
 import type { Theme } from '../../composables/useTheme'
 import { AUTHOR_PROFILE, SHOWCASE_ACTS } from './homeShowcaseData'
-import { useActiveSection } from './useViewportActivation'
+import { useActiveSection, useLazyMount } from './useViewportActivation'
 import ShowcaseActAiCoach from './ShowcaseActAiCoach.vue'
 import ShowcaseActCards from './ShowcaseActCards.vue'
 import ShowcaseActFinale from './ShowcaseActFinale.vue'
@@ -17,6 +17,12 @@ const props = defineProps<{
 
 const actIds = SHOWCASE_ACTS.map((act) => act.id)
 const { activeId } = useActiveSection(actIds)
+const footerRef = ref<HTMLElement | null>(null)
+const { mounted: footerMounted } = useLazyMount(footerRef, {
+  preMountMargin: '360px 0px',
+  resetMargin: '1000px 0px',
+  resetOnExit: true,
+})
 
 const scrollToSection = (id: string) => {
   if (typeof document === 'undefined') return
@@ -62,7 +68,7 @@ const ghBtnSpec = computed(() =>
     ? {
         tint: '#8b5cf6',
         tintOpacity: 0.34,
-        blur: 16,
+        blur: 10,
         textColor: '#ffffff',
         lineColor: '#f5d0fe',
         baseColor: '#7c3aed',
@@ -70,7 +76,7 @@ const ghBtnSpec = computed(() =>
     : {
         tint: '#18181b',
         tintOpacity: 0.9,
-        blur: 14,
+        blur: 10,
         textColor: '#ffffff',
         lineColor: '#e9d5ff',
         baseColor: '#52525b',
@@ -82,7 +88,7 @@ const phoneBtnSpec = computed(() =>
     ? {
         tint: '#ffffff',
         tintOpacity: 0.1,
-        blur: 16,
+        blur: 10,
         textColor: '#f4f4f5',
         lineColor: '#38bdf8',
         baseColor: '#52525b',
@@ -90,7 +96,7 @@ const phoneBtnSpec = computed(() =>
     : {
         tint: '#ffffff',
         tintOpacity: 0.78,
-        blur: 14,
+        blur: 10,
         textColor: '#18181b',
         lineColor: '#7c3aed',
         baseColor: '#a1a1aa',
@@ -152,7 +158,7 @@ const phoneBtnSpec = computed(() =>
       <ShowcaseActFinale :theme="theme" />
 
       <!-- 页面最底部页脚：开发者信息、GitHub 跳转与点击展开手机号 -->
-      <footer class="site-footer">
+      <footer ref="footerRef" class="site-footer">
         <div class="site-footer__container">
           <BorderGlow
             class-name="footer-glow-bar"
@@ -175,45 +181,55 @@ const phoneBtnSpec = computed(() =>
               </div>
 
               <div class="site-footer__actions">
-                <SpecularButton
-                  size="sm"
-                  :radius="999"
-                  :tint="ghBtnSpec.tint"
-                  :tint-opacity="ghBtnSpec.tintOpacity"
-                  :blur="ghBtnSpec.blur"
-                  :text-color="ghBtnSpec.textColor"
-                  :line-color="ghBtnSpec.lineColor"
-                  :base-color="ghBtnSpec.baseColor"
-                  :intensity="1.2"
-                  :shine-size="15"
-                  :shine-fade="42"
-                  :thickness="1.2"
-                  follow-mouse
-                  :auto-animate="true"
-                  @click="openGithub"
-                >
-                  GitHub · {{ AUTHOR_PROFILE.githubLabel }}
-                </SpecularButton>
+                <template v-if="footerMounted">
+                  <SpecularButton
+                    size="sm"
+                    :radius="999"
+                    :tint="ghBtnSpec.tint"
+                    :tint-opacity="ghBtnSpec.tintOpacity"
+                    :blur="ghBtnSpec.blur"
+                    :text-color="ghBtnSpec.textColor"
+                    :line-color="ghBtnSpec.lineColor"
+                    :base-color="ghBtnSpec.baseColor"
+                    :intensity="1.2"
+                    :shine-size="15"
+                    :shine-fade="42"
+                    :thickness="1.2"
+                    follow-mouse
+                    :auto-animate="true"
+                    @click="openGithub"
+                  >
+                    GitHub · {{ AUTHOR_PROFILE.githubLabel }}
+                  </SpecularButton>
 
-                <SpecularButton
-                  size="sm"
-                  :radius="999"
-                  :tint="phoneBtnSpec.tint"
-                  :tint-opacity="phoneBtnSpec.tintOpacity"
-                  :blur="phoneBtnSpec.blur"
-                  :text-color="phoneBtnSpec.textColor"
-                  :line-color="phoneBtnSpec.lineColor"
-                  :base-color="phoneBtnSpec.baseColor"
-                  :intensity="1.1"
-                  :shine-size="14"
-                  :shine-fade="42"
-                  :thickness="1.15"
-                  follow-mouse
-                  :auto-animate="true"
-                  @click="togglePhoneReveal"
-                >
-                  {{ contactBtnLabel }}
-                </SpecularButton>
+                  <SpecularButton
+                    size="sm"
+                    :radius="999"
+                    :tint="phoneBtnSpec.tint"
+                    :tint-opacity="phoneBtnSpec.tintOpacity"
+                    :blur="phoneBtnSpec.blur"
+                    :text-color="phoneBtnSpec.textColor"
+                    :line-color="phoneBtnSpec.lineColor"
+                    :base-color="phoneBtnSpec.baseColor"
+                    :intensity="1.1"
+                    :shine-size="14"
+                    :shine-fade="42"
+                    :thickness="1.15"
+                    follow-mouse
+                    :auto-animate="true"
+                    @click="togglePhoneReveal"
+                  >
+                    {{ contactBtnLabel }}
+                  </SpecularButton>
+                </template>
+                <template v-else>
+                  <button type="button" class="footer-btn-fallback" @click="openGithub">
+                    GitHub · {{ AUTHOR_PROFILE.githubLabel }}
+                  </button>
+                  <button type="button" class="footer-btn-fallback" @click="togglePhoneReveal">
+                    {{ contactBtnLabel }}
+                  </button>
+                </template>
               </div>
 
               <Transition name="phone-drawer">
@@ -481,6 +497,20 @@ const phoneBtnSpec = computed(() =>
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
+  min-height: 40px;
+}
+
+.footer-btn-fallback {
+  appearance: none;
+  border: 1px solid var(--apple-hairline-strong);
+  background: var(--apple-surface-elevated);
+  color: var(--apple-ink);
+  border-radius: 999px;
+  padding: 10px 22px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 .footer-phone-row {

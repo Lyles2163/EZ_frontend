@@ -2,11 +2,15 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import JellyRadio, { type JellyRadioItem } from '../../components/JellyRadio.vue'
 import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
 import ImportPanel from '../../components/practice/manage/ImportPanel.vue'
 import PaperPackModal from '../../components/practice/manage/PaperPackModal.vue'
 import QuestionEditorModal from '../../components/practice/manage/QuestionEditorModal.vue'
+import ShinyText from '../../components/text/ShinyText.vue'
+import BorderGlow from '../../components/vuebits/BorderGlow.vue'
+import { useTheme } from '../../composables/useTheme'
 import {
   DIFFICULTY_LABELS,
   QUESTION_TYPE_LABELS,
@@ -25,10 +29,36 @@ import { formatDateTime } from '../../utils/datetime'
 type TabKey = 'import' | 'questions' | 'batches' | 'collections'
 
 const router = useRouter()
+const theme = useTheme()
 const practiceStore = usePracticeStore()
 const m = usePracticeManage()
 
 const activeTab = ref<TabKey>('import')
+
+const tabItems = computed<JellyRadioItem[]>(() => [
+  { value: 'import', label: '上传导入' },
+  { value: 'questions', label: `题目管理 (${m.questionPage.total})` },
+  { value: 'batches', label: `导入记录 (${m.batchPage.total})` },
+  { value: 'collections', label: `科目与套卷 (${m.subjects.value.length}/${m.paperPage.total})` },
+])
+
+const headGlow = computed(() =>
+  theme.value === 'dark'
+    ? { bg: '#0d101c', glowColor: '266 84 68', colors: ['#a78bfa', '#38bdf8', '#34d399'] }
+    : { bg: '#ffffff', glowColor: '266 72 52', colors: ['#7c3aed', '#0284c7', '#10b981'] },
+)
+
+const radioPalette = computed(() =>
+  theme.value === 'dark'
+    ? { chip: 'rgba(255, 255, 255, 0.05)', active: '#a78bfa', text: '#a1a1aa', activeText: '#09090b' }
+    : { chip: 'rgba(24, 24, 27, 0.06)', active: '#7c3aed', text: '#52525b', activeText: '#ffffff' },
+)
+
+function onTabChange(val: string): void {
+  if (val === 'import' || val === 'questions' || val === 'batches' || val === 'collections') {
+    activeTab.value = val
+  }
+}
 
 // ---- 题目编辑与打包弹窗 ----
 const editorOpen = ref(false)
@@ -267,26 +297,48 @@ function formatSize(bytes: number): string {
 
 <template>
   <section class="manage">
-    <header class="head">
-      <div>
-        <h1 class="title">我的题库管理</h1>
-        <p class="sub">上传 md / txt / word 文档生成个人题目与套卷，并统一管理你的私有题库数据</p>
-      </div>
-      <div class="tabs">
-        <button class="tab" :class="{ 'tab--on': activeTab === 'import' }" type="button" @click="activeTab = 'import'">
-          上传导入
-        </button>
-        <button class="tab" :class="{ 'tab--on': activeTab === 'questions' }" type="button" @click="activeTab = 'questions'">
-          题目管理 ({{ m.questionPage.total }})
-        </button>
-        <button class="tab" :class="{ 'tab--on': activeTab === 'batches' }" type="button" @click="activeTab = 'batches'">
-          导入记录 ({{ m.batchPage.total }})
-        </button>
-        <button class="tab" :class="{ 'tab--on': activeTab === 'collections' }" type="button" @click="activeTab = 'collections'">
-          科目与套卷 ({{ m.subjects.value.length }}/{{ m.paperPage.total }})
-        </button>
-      </div>
-    </header>
+    <BorderGlow
+      :background-color="headGlow.bg"
+      :glow-color="headGlow.glowColor"
+      :colors="headGlow.colors"
+      :border-radius="22"
+      :glow-radius="34"
+      :glow-intensity="theme === 'dark' ? 0.85 : 0.58"
+      :fill-opacity="theme === 'dark' ? 0.28 : 0.18"
+      class-name="head-shell"
+    >
+      <header class="head">
+        <div>
+          <div class="eyebrow">PERSONAL QUESTION BANK</div>
+          <h1 class="title">
+            <ShinyText
+              text="我的题库管理"
+              :color="theme === 'dark' ? '#e4e4e7' : '#18181b'"
+              :shine-color="theme === 'dark' ? '#c084fc' : '#7c3aed'"
+              :speed="3.4"
+              :spread="110"
+            />
+          </h1>
+          <p class="sub">上传 md / txt / word 文档生成个人题目与套卷，并统一管理你的私有题库数据</p>
+        </div>
+        <JellyRadio
+          :items="tabItems"
+          :value="activeTab"
+          aria-label="题库管理分组"
+          size="sm"
+          :gap="6"
+          :radius="999"
+          :chip-color="radioPalette.chip"
+          :active-color="radioPalette.active"
+          :text-color="radioPalette.text"
+          :active-text-color="radioPalette.activeText"
+          :swell="0.06"
+          :barge="3"
+          :jelly="0.8"
+          @change="onTabChange"
+        />
+      </header>
+    </BorderGlow>
 
     <ErrorBar v-if="m.error.value" :message="m.error.value" @dismiss="m.error.value = null" />
     <div v-if="m.notice.value" class="notice-bar">
@@ -678,16 +730,34 @@ function formatSize(bytes: number): string {
 </template>
 
 <style scoped>
-.manage { display: flex; flex-direction: column; gap: 14px; }
-.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.title { margin: 0; font-size: 18px; }
-.sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.tab {
-  padding: 7px 13px; border: 1px solid var(--divider); border-radius: 999px;
-  background: var(--p-idle); color: var(--text-secondary); font: inherit; cursor: pointer;
+.manage {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 24px;
 }
-.tab--on { border-color: var(--primary-500); color: var(--text-primary); font-weight: 600; }
+.head-shell { width: 100%; display: block; }
+.head {
+  padding: 22px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #a78bfa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  margin-bottom: 5px;
+}
+.title { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+.sub { margin: 5px 0 0; font-size: 12.5px; color: var(--text-muted); }
 .notice-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 14px; border-radius: 10px; border: 1px solid var(--p-correct);

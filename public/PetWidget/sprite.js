@@ -290,6 +290,11 @@ class PetSprite {
 
   // 可见夹取矩形：以宠物所在那块屏为界，返回窗口局部坐标；可见区太小则返回 null
   visibleClampRect() {
+    // 浏览器模式（整屏 iframe）：坐标系就是整个 iframe 视口 (0, 0, VIEW.w, VIEW.h)，
+    // 不能套用桌面端「独立子窗口偏移 winX/winY」，否则菜单和对话窗会被夹偏离宠物位置。
+    if (IS_BROWSER_MODE) {
+      return VIEW.w >= 40 && VIEW.h >= 40 ? { x: 0, y: 0, w: VIEW.w, h: VIEW.h } : null;
+    }
     // 比较双方都用屏幕坐标，返回的夹取矩形是窗口局部坐标。夹取用宠物所在的那块屏而不是外接矩形：
     // 后者含空洞，按它夹菜单会伸进不属于任何显示器的区域。
     const area = S.resolveRect(WORK_AREAS, this.pos.x + this.halfW, this.pos.y + this.halfH);

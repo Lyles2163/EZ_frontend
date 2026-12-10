@@ -154,7 +154,12 @@ function postInputState(payload) {
 }
 /** 浏览器模式（被 EZ_frontend 的 iframe 托管）：API 经 vite 代理 /pet -> http://127.0.0.1:3080，
  *  用同源相对路径避开跨域；桌面端仍走 ORIGIN + '/dsh-pet-7340'。 */
-const IS_BROWSER_MODE = /\/petwidget\//i.test(location.pathname);
+const IS_BROWSER_MODE = IS_BROWSER;
+if (IS_BROWSER_MODE && document.body) {
+  document.body.classList.add('is-browser-mode');
+}
+/** 当前渲染面：浏览器 iframe 托管为 web，Electron 桌面窗口为 desktop。 */
+const PET_SURFACE = IS_BROWSER_MODE ? 'web' : 'desktop';
 /** 宿主 /dsh-pet-7340 前缀：浏览器走 vite 代理 /pet/dsh-pet-7340；
  *  bridge 走自定义 scheme（主进程转发），否则 HTTP 直连宿主 */
 const BASE = IS_BROWSER_MODE

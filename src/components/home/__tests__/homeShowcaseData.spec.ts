@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   AI_COACH_FEATURES,
   AUTHOR_PROFILE,
-  FALLING_SCENARIO_PILLS,
   FINALE_ACTIONS,
   HOLO_FEATURE_CARDS,
   INTRO_HIGHLIGHTS,
@@ -51,7 +50,6 @@ function collectAllUserCopy(): string[] {
   for (const bento of MAGIC_BENTO_CARDS) {
     bucket.push(bento.label, bento.title, bento.description)
   }
-  bucket.push(...FALLING_SCENARIO_PILLS.words)
   for (const card of HOLO_FEATURE_CARDS) {
     bucket.push(
       card.tag,
@@ -192,8 +190,6 @@ describe('buildHoloCardSvg & buildWorkflowStepSvg — 动态矢量 Data-URI 生�
     for (const card of MAGIC_BENTO_CARDS) {
       expect(card.route.startsWith('/')).toBe(true)
     }
-    expect(FALLING_SCENARIO_PILLS.words.length).toBeGreaterThanOrEqual(6)
-    expect(FALLING_SCENARIO_PILLS.highlights.length).toBeGreaterThanOrEqual(2)
 
     const patternUri = buildProfileHoloPatternSvg()
     expect(patternUri.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true)

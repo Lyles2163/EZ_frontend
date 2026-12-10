@@ -1,7 +1,6 @@
 <!-- src/components/practice/QuestionBody.vue -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import JellyRadio from '../JellyRadio.vue'
 import {
   TYPE_BLANK, TYPE_ESSAY, TYPE_JUDGE, TYPE_MULTI, TYPE_SINGLE, blankSlots,
   type AnswerValue,
@@ -10,9 +9,6 @@ import type { Question } from '../../api/practice/types'
 
 const props = defineProps<{ question: Question; modelValue: AnswerValue }>()
 const emit = defineEmits<{ 'update:modelValue': [value: AnswerValue] }>()
-
-const radioItems = computed(() =>
-  props.question.options.map(o => ({ value: o.optionKey, label: `${o.optionKey}. ${o.content}` })))
 
 const selectedKey = computed(() => (typeof props.modelValue === 'string' ? props.modelValue : ''))
 
@@ -71,14 +67,27 @@ const JUDGE_OPTIONS = [{ value: true, label: '对' }, { value: false, label: '�
 
     <p class="qtitle">{{ question.title }}</p>
 
-    <!-- 1 单选：JellyRadio 只 emit change（没有 update:value，不能 v-model） -->
-    <JellyRadio
-        v-if="question.type === TYPE_SINGLE"
-        :items="radioItems"
-        :value="selectedKey"
-        aria-label="选择一个选项"
-        @change="setSingle"
-    />
+    <!-- 1 单选：纵向全宽选项卡，支持长题干选项自然换行，零横向溢出 -->
+    <div
+      v-if="question.type === TYPE_SINGLE"
+      role="radiogroup"
+      aria-label="选择一个选项"
+      class="single-opts"
+    >
+      <button
+        v-for="o in question.options"
+        :key="o.optionKey"
+        type="button"
+        role="radio"
+        :aria-checked="selectedKey === o.optionKey"
+        class="single-opt"
+        :class="{ 'single-opt--on': selectedKey === o.optionKey }"
+        @click="setSingle(o.optionKey)"
+      >
+        <span class="opt-key">{{ o.optionKey }}</span>
+        <span class="opt-text">{{ o.content }}</span>
+      </button>
+    </div>
 
     <!-- 2 多选 -->
     <ul v-else-if="question.type === TYPE_MULTI" class="opts">
@@ -144,31 +153,63 @@ const JUDGE_OPTIONS = [{ value: true, label: '对' }, { value: false, label: '�
 </template>
 
 <style scoped>
-.qbody { display: flex; flex-direction: column; gap: 12px; }
+.qbody { display: flex; flex-direction: column; gap: 16px; }
 .qhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 12px; color: var(--text-muted); }
 .qtype {
-  padding: 2px 8px; border-radius: 999px;
-  background: var(--glass-bg); color: var(--text-secondary);
+  padding: 3px 10px; border-radius: 999px;
+  background: var(--p-accent-soft); color: var(--p-accent); font-weight: 700;
 }
-.qtitle { margin: 0; font-size: 15px; line-height: 1.7; white-space: pre-wrap; }
-.opts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-.opt { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.opt input { width: 16px; height: 16px; accent-color: var(--primary-500); }
+.qtag {
+  padding: 2px 8px; border-radius: 999px;
+  background: var(--p-surface-2); border: 1px solid var(--p-border); color: var(--text-muted);
+}
+.qtitle { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.75; color: var(--text-primary); white-space: pre-wrap; }
+.single-opts { display: flex; flex-direction: column; gap: 10px; }
+.single-opt {
+  width: 100%; display: flex; align-items: flex-start; gap: 12px;
+  padding: 12px 14px; border-radius: 12px; text-align: left;
+  border: 1px solid var(--p-border); background: var(--p-surface-2);
+  color: var(--text-primary); font: inherit; line-height: 1.55; cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 140ms ease;
+}
+.single-opt:hover { border-color: var(--p-border-strong); background: var(--p-surface-hover); }
+.single-opt--on {
+  border-color: var(--p-accent); background: var(--p-accent-soft);
+}
+.opt-key {
+  flex: none; width: 24px; height: 24px; border-radius: 999px;
+  display: grid; place-items: center; font-size: 12px; font-weight: 700;
+  border: 1px solid var(--p-border-strong); color: var(--text-secondary);
+}
+.single-opt--on .opt-key {
+  background: var(--p-accent); border-color: var(--p-accent); color: #052e16;
+}
+.opt-text { flex: 1; min-width: 0; word-break: break-word; }
+.opts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.opt {
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 11px 14px; border-radius: 12px;
+  border: 1px solid var(--p-border); background: var(--p-surface-2);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.opt:hover { border-color: var(--p-border-strong); background: var(--p-surface-hover); }
+.opt input { width: 16px; height: 16px; accent-color: var(--p-accent); }
 .judge { display: flex; gap: 10px; }
 .chip {
-  min-width: 72px; padding: 8px 14px; border: 1px solid var(--divider); border-radius: 999px;
-  background: var(--p-idle); color: var(--text-primary); font: inherit; cursor: pointer;
+  min-width: 84px; padding: 9px 18px; border: 1px solid var(--p-border); border-radius: 999px;
+  background: var(--p-surface-2); color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
-.chip--on { border-color: var(--primary-500); font-weight: 600; }
+.chip--on { border-color: var(--p-accent); background: var(--p-accent-soft); color: var(--p-accent); }
 .blanks { display: flex; flex-direction: column; gap: 10px; }
-.blank { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.blank { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
 .blank input {
-  flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--divider);
-  border-radius: 8px; background: var(--bg-elevated); color: var(--text-primary); font: inherit;
+  flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--p-border);
+  border-radius: 10px; background: var(--p-surface-2); color: var(--text-primary); font: inherit;
 }
 .essay {
-  width: 100%; padding: 10px; border: 1px solid var(--divider); border-radius: 10px;
-  background: var(--bg-elevated); color: var(--text-primary); font: inherit;
+  width: 100%; padding: 12px 14px; border: 1px solid var(--p-border); border-radius: 12px;
+  background: var(--p-surface-2); color: var(--text-primary); font: inherit; line-height: 1.6;
   resize: vertical; box-sizing: border-box;
 }
 .unknown { color: var(--p-wrong); font-size: 13px; }

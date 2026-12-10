@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AeroShards from '../components/background/AeroShards.vue'
 import SpecularButton from '../components/button/SpecularButton.vue'
@@ -11,6 +11,29 @@ import { useAuthStore } from '../stores/auth'
 const router = useRouter()
 const theme = useTheme()
 const auth = useAuthStore()
+
+// 首屏背景是 position: fixed 铺满视口，滚动到下方不透明章节后已被完全遮挡；
+// 观察 .hero 是否仍在视口内，滚离后暂停首屏 AeroShards WebGL 渲染，避免在后台白耗 GPU。
+const heroRef = ref<HTMLElement | null>(null)
+const heroVisible = ref(true)
+let heroObserver: IntersectionObserver | null = null
+
+onMounted(() => {
+  const el = heroRef.value
+  if (!el || typeof IntersectionObserver === 'undefined') return
+  heroObserver = new IntersectionObserver(
+    ([entry]) => {
+      heroVisible.value = Boolean(entry?.isIntersecting)
+    },
+    { rootMargin: '120px 0px' },
+  )
+  heroObserver.observe(el)
+})
+
+onBeforeUnmount(() => {
+  heroObserver?.disconnect()
+  heroObserver = null
+})
 
 // AeroShards 默认是深紫皮肤，这里按当前主题把三组色值当 props 传进去，组件内部零改动。
 // 亮色走「纸上石墨」的中性灰，组件会按 backgroundLuma 自行降曝光，浅底是它支持的路径。
@@ -35,7 +58,7 @@ const primaryBtnSpec = computed(() =>
     ? {
         tint: '#8b5cf6',
         tintOpacity: 0.34,
-        blur: 16,
+        blur: 10,
         textColor: '#ffffff',
         lineColor: '#f5d0fe',
         baseColor: '#7c3aed',
@@ -43,7 +66,7 @@ const primaryBtnSpec = computed(() =>
     : {
         tint: '#18181b',
         tintOpacity: 0.9,
-        blur: 14,
+        blur: 10,
         textColor: '#ffffff',
         lineColor: '#e9d5ff',
         baseColor: '#52525b',
@@ -55,7 +78,7 @@ const ghostBtnSpec = computed(() =>
     ? {
         tint: '#ffffff',
         tintOpacity: 0.08,
-        blur: 16,
+        blur: 10,
         textColor: '#f4f4f5',
         lineColor: '#e4e4e7',
         baseColor: '#52525b',
@@ -63,7 +86,7 @@ const ghostBtnSpec = computed(() =>
     : {
         tint: '#ffffff',
         tintOpacity: 0.72,
-        blur: 14,
+        blur: 10,
         textColor: '#18181b',
         lineColor: '#7c3aed',
         baseColor: '#a1a1aa',
@@ -79,13 +102,16 @@ const ghostBtnSpec = computed(() =>
           :shard-color="palette.shard"
           :accent-color="palette.accent"
           placement="full"
+          detail="balanced"
+          :density="0.8"
+          :paused="!heroVisible"
       />
     </div>
 
     <div class="home-scrim" aria-hidden="true" />
 
     <div class="home-content">
-      <section class="hero">
+      <section ref="heroRef" class="hero">
         <h1 class="hero-title" aria-label="EZ-Up">
           <div class="hero-title-stage">
             <TechText

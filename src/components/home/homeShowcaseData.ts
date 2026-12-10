@@ -34,12 +34,6 @@ export interface MagicBentoCardConfig {
   rowSpan?: number
 }
 
-export interface FallingScenarioPillsConfig {
-  words: string[]
-  highlights: string[]
-  text: string
-}
-
 export type HoloPresetName = 'shards' | 'cosmos' | 'stars' | 'bursts' | 'swirl'
 
 export interface HoloFeatureCardItem {
@@ -229,24 +223,6 @@ export const MAGIC_BENTO_CARDS: readonly MagicBentoCardConfig[] = [
     route: '/user',
   },
 ]
-
-const FALLING_WORDS = [
-  '单选多选填空',
-  '断点记忆续刷',
-  '在线代码实操',
-  '教材原章溯源',
-  '错题自动复盘',
-  '分步推导拆解',
-  '班级共享题库',
-  '桌宠陪伴打气',
-  '专属学习称号',
-]
-
-export const FALLING_SCENARIO_PILLS: FallingScenarioPillsConfig = {
-  words: FALLING_WORDS,
-  highlights: ['断点记忆续刷', '教材原章溯源', '错题自动复盘'],
-  text: FALLING_WORDS.join(' '),
-}
 
 export const HOLO_FEATURE_CARDS: readonly HoloFeatureCardItem[] = [
   {

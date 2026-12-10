@@ -16,7 +16,12 @@ import {
   ANSWER_CORRECT, ANSWER_PENDING, ANSWER_WRONG,
   type AnswerSubmitResult, type Question, type QuestionCurrent, type StatDelta,
 } from '../api/practice/types'
-import { emitAnswerCorrect, emitAnswerSubmitting, emitAnswerWrong } from '../services/petBus'
+import {
+  emitAnswerCorrect,
+  emitAnswerSubmitting,
+  emitAnswerWrong,
+  emitWorkStatusClear,
+} from '../services/petBus'
 
 export type DrillTarget = { kind: 'mode'; mode: 1 | 3 } | { kind: 'question'; questionId: number }
 
@@ -172,12 +177,15 @@ export function useDrill(getSubjectId: () => number | null) {
       revealed.value = !got.needSelfJudge
       stat.value = got.statDelta          // 累计快照，覆盖而不是相加
       patchCell(questionId, cardStateAfterSubmit(got))
-      // 后端直接裁定对错时，让宠物点评
+      // 后端直接裁定对错时，让宠物点评；需自评时清掉「判题中...」防止气泡一直挂着
       if (!got.needSelfJudge) {
         if (got.isCorrect) emitAnswerCorrect()
         else emitAnswerWrong()
+      } else {
+        emitWorkStatusClear()
       }
     } catch (err) {
+      emitWorkStatusClear()
       if (flowGuard.isCurrent(mine)) error.value = errorText(err)
     } finally {
       if (flowGuard.isCurrent(mine)) busy.value = false

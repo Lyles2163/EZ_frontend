@@ -25,8 +25,8 @@ const act = SHOWCASE_ACTS[2]!
 const sectionRef = ref<HTMLElement | null>(null)
 const chromaWrapRef = ref<HTMLDivElement | null>(null)
 const { mounted } = useLazyMount(sectionRef, {
-  preMountMargin: '220px 0px',
-  resetMargin: '640px 0px',
+  preMountMargin: '420px 0px',
+  resetMargin: '1100px 0px',
   resetOnExit: true,
 })
 useAppleScrollReveal(sectionRef, 2)
@@ -77,7 +77,7 @@ const primaryBtnSpec = computed(() =>
     ? {
         tint: activeColor.value,
         tintOpacity: 0.34,
-        blur: 16,
+        blur: 10,
         textColor: '#ffffff',
         lineColor: '#ffffff',
         baseColor: activeColor.value,
@@ -85,7 +85,7 @@ const primaryBtnSpec = computed(() =>
     : {
         tint: '#18181b',
         tintOpacity: 0.9,
-        blur: 14,
+        blur: 10,
         textColor: '#ffffff',
         lineColor: activeColor.value,
         baseColor: '#52525b',
@@ -97,7 +97,7 @@ const ghostBtnSpec = computed(() =>
     ? {
         tint: '#ffffff',
         tintOpacity: 0.08,
-        blur: 16,
+        blur: 10,
         textColor: '#f4f4f5',
         lineColor: activeColor.value,
         baseColor: '#52525b',
@@ -105,7 +105,7 @@ const ghostBtnSpec = computed(() =>
     : {
         tint: '#ffffff',
         tintOpacity: 0.76,
-        blur: 14,
+        blur: 10,
         textColor: '#18181b',
         lineColor: activeColor.value,
         baseColor: '#a1a1aa',
@@ -131,6 +131,7 @@ const ghostBtnSpec = computed(() =>
         flow="ribbon"
         material="satin"
         detail="bold"
+        :density="0.65"
       />
     </div>
 
@@ -167,7 +168,7 @@ const ghostBtnSpec = computed(() =>
               :color="activeColor"
               :theme="theme"
               :size="0.78"
-              :particle-count="2500"
+              :particle-count="1400"
               :hover-strength="0.82"
               :interactive="true"
             />
@@ -223,49 +224,51 @@ const ghostBtnSpec = computed(() =>
           </div>
 
           <div class="coach-actions" :style="{ '--item-p': 'var(--sr-1, 1)' }">
-            <SpecularButton
-              size="md"
-              :radius="999"
-              :tint="primaryBtnSpec.tint"
-              :tint-opacity="primaryBtnSpec.tintOpacity"
-              :blur="primaryBtnSpec.blur"
-              :text-color="primaryBtnSpec.textColor"
-              :line-color="primaryBtnSpec.lineColor"
-              :base-color="primaryBtnSpec.baseColor"
-              :intensity="1.2"
-              :shine-size="16"
-              :shine-fade="44"
-              :thickness="1.25"
-              :speed="0.45"
-              follow-mouse
-              :proximity="280"
-              :auto-animate="true"
-              @click="router.push('/ai')"
-            >
-              开启 AI 学习教练
-            </SpecularButton>
+            <template v-if="mounted">
+              <SpecularButton
+                size="md"
+                :radius="999"
+                :tint="primaryBtnSpec.tint"
+                :tint-opacity="primaryBtnSpec.tintOpacity"
+                :blur="primaryBtnSpec.blur"
+                :text-color="primaryBtnSpec.textColor"
+                :line-color="primaryBtnSpec.lineColor"
+                :base-color="primaryBtnSpec.baseColor"
+                :intensity="1.2"
+                :shine-size="16"
+                :shine-fade="44"
+                :thickness="1.25"
+                :speed="0.45"
+                follow-mouse
+                :proximity="280"
+                :auto-animate="true"
+                @click="router.push('/ai')"
+              >
+                开启 AI 学习教练
+              </SpecularButton>
 
-            <SpecularButton
-              size="md"
-              :radius="999"
-              :tint="ghostBtnSpec.tint"
-              :tint-opacity="ghostBtnSpec.tintOpacity"
-              :blur="ghostBtnSpec.blur"
-              :text-color="ghostBtnSpec.textColor"
-              :line-color="ghostBtnSpec.lineColor"
-              :base-color="ghostBtnSpec.baseColor"
-              :intensity="1.05"
-              :shine-size="14"
-              :shine-fade="42"
-              :thickness="1.15"
-              :speed="0.34"
-              follow-mouse
-              :proximity="260"
-              :auto-animate="true"
-              @click="router.push('/ai/images')"
-            >
-              进入 AI 灵感画室
-            </SpecularButton>
+              <SpecularButton
+                size="md"
+                :radius="999"
+                :tint="ghostBtnSpec.tint"
+                :tint-opacity="ghostBtnSpec.tintOpacity"
+                :blur="ghostBtnSpec.blur"
+                :text-color="ghostBtnSpec.textColor"
+                :line-color="ghostBtnSpec.lineColor"
+                :base-color="ghostBtnSpec.baseColor"
+                :intensity="1.05"
+                :shine-size="14"
+                :shine-fade="42"
+                :thickness="1.15"
+                :speed="0.34"
+                follow-mouse
+                :proximity="260"
+                :auto-animate="true"
+                @click="router.push('/ai/images')"
+              >
+                进入 AI 灵感画室
+              </SpecularButton>
+            </template>
           </div>
         </div>
       </div>
@@ -282,6 +285,7 @@ const ghostBtnSpec = computed(() =>
   box-sizing: border-box;
   border-top: 1px solid var(--apple-hairline);
   overflow: hidden;
+  contain: layout paint;
 }
 
 .section-ambient-bg {
@@ -431,6 +435,7 @@ const ghostBtnSpec = computed(() =>
   align-items: center;
   justify-content: center;
   gap: 18px;
+  min-height: 50px;
   opacity: var(--item-p, 1);
 }
 

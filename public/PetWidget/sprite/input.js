@@ -86,13 +86,13 @@ Object.assign(PetSprite.prototype, {
     } catch {
       /* 忽略捕获失败 */
     }
-    // 记录按下时的指针屏幕坐标与宠物窗口位置：增量全部用 screenX/Y 算——屏幕坐标与窗口位置无关，
-    // 不受窗口逐帧移动影响（window.screenX 会滞后/缓存）；物理像素 ÷scale 进 CSS 系。
+    // 记录按下时的指针坐标与宠物位置：桌面端窗口会逐帧移动必须用 screenX/Y；
+    // 浏览器模式 iframe 固定铺满视口，直接用 clientX/Y 与 CSS 像素严格一致（不受 DPI/缩放漂移影响）。
     this.dragState = {
       active: true,
       dragging: false,
-      sx: toLocal(e.screenX),
-      sy: toLocal(e.screenY),
+      sx: IS_BROWSER_MODE ? e.clientX : toLocal(e.screenX),
+      sy: IS_BROWSER_MODE ? e.clientY : toLocal(e.screenY),
       petX: this.pos.x,
       petY: this.pos.y,
     };
@@ -110,9 +110,11 @@ Object.assign(PetSprite.prototype, {
   onPointerMove(e) {
     const d = this.dragState;
     if (!d.active) return;
-    // 阈值判定用屏幕坐标增量（clientX 会随窗口移动变化，屏幕坐标稳定）；÷scale 进 CSS 系
-    const dx = toLocal(e.screenX) - d.sx;
-    const dy = toLocal(e.screenY) - d.sy;
+    // 阈值判定：桌面端用屏幕坐标增量，浏览器模式用视口 CSS 坐标增量
+    const ptrX = IS_BROWSER_MODE ? e.clientX : toLocal(e.screenX);
+    const ptrY = IS_BROWSER_MODE ? e.clientY : toLocal(e.screenY);
+    const dx = ptrX - d.sx;
+    const dy = ptrY - d.sy;
     if (!d.dragging) {
       if (Math.hypot(dx, dy) < S.DRAG_THRESHOLD) return;
       d.dragging = true;
@@ -124,9 +126,9 @@ Object.assign(PetSprite.prototype, {
       }
       this.syncInputBusy(); // 拖拽成立：主进程兜底通道闭嘴（见 inputBusy）
     }
-    // 记录指针轨迹（screenX/Y 采样，速度一致；初速估算用；÷scale 进 CSS 系）
+    // 记录指针轨迹（速度一致；初速估算用）
     const now = performance.now();
-    this.dragTrail.push({ t: now, x: toLocal(e.screenX), y: toLocal(e.screenY) });
+    this.dragTrail.push({ t: now, x: ptrX, y: ptrY });
     this.dragTrail = S.trimTrail(this.dragTrail, now);
     // 弹簧目标 = 按下时的宠物位置 + 指针屏幕增量（窗口怎么动都不影响坐标），由 rAF 逐帧追赶
     this.dragTarget = { x: d.petX + dx, y: d.petY + dy };
@@ -147,14 +149,18 @@ Object.assign(PetSprite.prototype, {
     // 源码守卫只扫本函数开头 400 字符找上报调用，插到前面会把上报挤出窗口。
     if (e && Number.isFinite(e.clientX)) {
       const r = this.hitRect;
-      const px = e.clientX - this.margin.l;
-      const py = e.clientY - this.margin.t;
+      const px = IS_BROWSER_MODE ? e.clientX - this.pos.x : e.clientX - this.margin.l;
+      const py = IS_BROWSER_MODE ? e.clientY - this.pos.y : e.clientY - this.margin.t;
       // 先按松手位置更新光标再摆位/显示，否则会重现拖拽前的位置（与浏览器 placeTip 同一处理）
-      this.tipCursor = {
-        x: this.pos.x - this.margin.l + e.clientX,
-        y: this.pos.y - this.margin.t + e.clientY,
-      };
-      this.setTip(px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
+      this.tipCursor = IS_BROWSER_MODE
+        ? { x: e.clientX, y: e.clientY }
+        : {
+            x: this.pos.x - this.margin.l + e.clientX,
+            y: this.pos.y - this.margin.t + e.clientY,
+          };
+      const inside = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+      this.hoverBody = inside;
+      this.setTip(inside);
     }
     if (wasDragging) {
       this.justDragged = true;
@@ -342,10 +348,18 @@ Object.assign(PetSprite.prototype, {
 
   setInteractive(flag) {
     const next = !!flag;
-    if (next === this._interactive) return; // 只在状态变化时发 IPC，避免逐帧刷屏
+    if (next === this._interactive && !IS_BROWSER_MODE) return; // 只在状态变化时发 IPC，避免逐帧刷屏
+    const changed = next !== this._interactive;
     this._interactive = next;
     window.__dshPetDebug.interactive = next;
-    if (window.petBridge) window.petBridge.setInteractive(next);
+    if (window.petBridge) {
+      if (changed) window.petBridge.setInteractive(next);
+    } else if (IS_BROWSER_MODE && !next && !this.inputBusy() && (changed || this._hoverReported)) {
+      // 浏览器模式：失去交互/失焦/移出窗口时显式归还穿透权，避免宿主 hovering 残留挡住页面点击
+      this._hoverReported = false;
+      window.__dshPetDebug.hover = false;
+      postInputState({ busy: false, hover: false, rects: this._inputRects || [] });
+    }
   },
 
   /**
@@ -374,18 +388,21 @@ Object.assign(PetSprite.prototype, {
       return;
     }
     const r = this.hitRect;
-    // forwarded 事件坐标以窗口为原点；转换到 sprite 坐标要扣减窗口余量。异常时退回屏幕坐标推导：
-    // ÷scale 后减去窗口屏幕原点即窗口内坐标（hitRect/pos 均为 CSS 系）。
+    // forwarded 事件坐标以窗口为原点；浏览器模式下 sprite 定位在 (this.pos.x, this.pos.y)，
+    // 桌面模式下 sprite 固定在窗口内的 (this.margin.l, this.margin.t)。
     const wx = Number.isFinite(e.clientX) ? e.clientX : toLocal(e.screenX) - (this.pos.x + VIEW.x - this.margin.l);
     const wy = Number.isFinite(e.clientY) ? e.clientY : toLocal(e.screenY) - (this.pos.y + VIEW.y - this.margin.t);
-    const px = wx - this.margin.l;
-    const py = wy - this.margin.t;
+    const px = IS_BROWSER_MODE ? wx - this.pos.x : wx - this.margin.l;
+    const py = IS_BROWSER_MODE ? wy - this.pos.y : wy - this.margin.t;
     const inBody = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
     // 快捷键与拖拽都只在"光标在身体上"时生效，与提示/穿透同源，避免另一套判定
     this.hoverBody = inBody;
-    // 光标存视口坐标（窗口原点 + 窗口内坐标）：窗口随宠物移动时贴光标不会漂。必须在 setTip 之前
-    // 更新——setTip 变显隐时会立刻渲染一次，晚一步就会用上一次的光标摆位。
-    if (inBody) this.tipCursor = { x: this.pos.x - this.margin.l + wx, y: this.pos.y - this.margin.t + wy };
+    // 光标存视口坐标：浏览器模式本身即 (wx, wy)，桌面模式为窗口原点 + 窗口内坐标。
+    if (inBody) {
+      this.tipCursor = IS_BROWSER_MODE
+        ? { x: wx, y: wy }
+        : { x: this.pos.x - this.margin.l + wx, y: this.pos.y - this.margin.t + wy };
+    }
     this.setInteractive(inBody);
     // 悬浮提示与可交互判定同源（同一个 inBody）：进身体出现，离开收起
     this.setTip(inBody);
@@ -401,7 +418,8 @@ Object.assign(PetSprite.prototype, {
     if (isOpenShortcut(e)) {
       this.stopThrow();
       this.stopMove();
-      if (window.petBridge) window.petBridge.openDshSite(ORIGIN);
+      if (IS_BROWSER_MODE) postInputState({ action: 'open-ai-settings' });
+      else if (window.petBridge) window.petBridge.openDshSite(ORIGIN);
       return;
     }
     // 积分判定已在 onPointerDown（按下即触发）完成：已触发过就只收手停住，不再播普通点击动画
@@ -450,6 +468,7 @@ Object.assign(PetSprite.prototype, {
    * 必须 preventDefault，否则窗口会把这个文件当导航打开（页面直接被替换）。
    */
   onDragOverImage(e) {
+    if (IS_BROWSER_MODE) return;
     if (!S.dragHasFiles(e)) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -457,6 +476,7 @@ Object.assign(PetSprite.prototype, {
 
   /** 松手：第一张图片直接开对话并挂成待发送图；不是图片就当没发生。 */
   onDropImage(e) {
+    if (IS_BROWSER_MODE) return;
     const file = S.firstImageFile(e.dataTransfer);
     if (!file) return;
     e.preventDefault();
@@ -465,24 +485,26 @@ Object.assign(PetSprite.prototype, {
 
   /** 悬停快捷键：按住 M 说话、L 开对话、S 截图、Z 切换睡/醒、D 开关待办、1-4 切显示位置。 */
   onHotkey(e) {
-    // 按住说话先判：它要吃掉按住期间的自动重复，晚一步就会被输入框收走
-    if (this.hearHold.onKeyDown(e)) {
+    // 浏览器模式下语音识别 / 截屏 / 切显示位置不可用，仅保留 L(对话) / D(待办) / Z(睡觉)
+    if (!IS_BROWSER_MODE && this.hearHold.onKeyDown(e)) {
       e.preventDefault();
       return;
     }
     if (!this.hoverBody) return;
-    const display = S.displayOfHotkey(e);
-    if (display) {
-      e.preventDefault();
-      this.setPetDisplay(display);
-      return;
+    if (!IS_BROWSER_MODE) {
+      const display = S.displayOfHotkey(e);
+      if (display) {
+        e.preventDefault();
+        this.setPetDisplay(display);
+        return;
+      }
     }
     if (S.isChatHotkey(e)) {
       e.preventDefault();
       this.showChatFromMenu();
       return;
     }
-    if (S.isCaptureHotkey(e)) {
+    if (!IS_BROWSER_MODE && S.isCaptureHotkey(e)) {
       e.preventDefault();
       this.screenshotFromShortcut();
       return;

@@ -5,9 +5,12 @@
  * 并监听 petBus 事件，在业务节点让宠物说话 / 播动画 / 切换工作状态。
  */
 import { ref, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { fetchFocusDistribution, formatFocusDurationZh, todayIsoDate } from '../api/focusStats'
 import * as pet from '../services/petApi'
 import { petBus } from '../services/petBus'
 import type { WorkState } from '../services/petApi'
+import { useAuthStore } from '../stores/auth'
 
 const props = withDefaults(defineProps<{
   /** 默认宠物 id。dsh-pet 默认配置里是 "main"。 */
@@ -19,6 +22,8 @@ const props = withDefaults(defineProps<{
   src: '/PetWidget/index.html',
 })
 
+const router = useRouter()
+const auth = useAuthStore()
 const ready = ref(false)
 const frameRef = ref<HTMLIFrameElement | null>(null)
 
@@ -28,31 +33,72 @@ function onLoad(): void {
 
 type BubbleOptions = Omit<import('../services/petApi').BroadcastOptions, 'text'>
 
-/* ─── 对外暴露的联动方法 ─── */
+/* ─── 对外暴露的联动方法（pet-server 离线或重启时静默吞掉网络错，不抛未捕获异常） ─── */
 
 async function say(text: string, opts: BubbleOptions = {}): Promise<void> {
   if (!ready.value) return
-  await pet.say(props.petId, text, opts)
+  try {
+    await pet.say(props.petId, text, opts)
+  } catch {
+    /* pet-server 未就绪 */
+  }
 }
 
 async function playAnimation(name: string, facing?: 'left' | 'right'): Promise<void> {
   if (!ready.value) return
-  await pet.playAnimation(props.petId, name, facing)
+  try {
+    await pet.playAnimation(props.petId, name, facing)
+  } catch {
+    /* pet-server 未就绪 */
+  }
 }
 
 async function sayWithAnim(text: string, animName: string, opts: BubbleOptions = {}): Promise<void> {
   if (!ready.value) return
-  await pet.sayWithAnim(props.petId, text, animName, opts)
+  try {
+    await pet.sayWithAnim(props.petId, text, animName, opts)
+  } catch {
+    /* pet-server 未就绪 */
+  }
 }
 
 async function setWorkStatus(state: WorkState, task?: string): Promise<void> {
   if (!ready.value) return
-  await pet.setWorkStatus(state, task)
+  try {
+    await pet.setWorkStatus(state, task)
+  } catch {
+    /* pet-server 未就绪 */
+  }
 }
 
 async function clearWorkStatus(): Promise<void> {
   if (!ready.value) return
-  await pet.clearWorkStatus()
+  try {
+    await pet.clearWorkStatus()
+  } catch {
+    /* pet-server 未就绪 */
+  }
+}
+
+/** 查 EZ-Up 后端今日专注学习统计并由桌宠播报（替代独立模式不可用的余额查询）。 */
+async function reportTodayStudyStats(): Promise<void> {
+  if (!auth.isLoggedIn) {
+    await say('先登录账号，我才能帮你查今日学习统计呀~', { duration: 6000 })
+    return
+  }
+  try {
+    const data = await fetchFocusDistribution({ rangeType: 'day', date: todayIsoDate() })
+    if (!data || data.totalDurationSeconds <= 0) {
+      await say('今天还没有专注学习记录呢，快去刷几道题或开启专注吧~', { duration: 7000 })
+      return
+    }
+    const top = data.slices?.[0]
+    const total = formatFocusDurationZh(data.totalDurationSeconds)
+    const detail = top ? `，投入最多的是「${top.topic}」` : ''
+    await say(`今日已专注 ${total}（共 ${data.totalSessions} 次）${detail}，继续加油~`, { duration: 8000 })
+  } catch {
+    await say('学习统计暂时拉取失败了，稍后再试试吧~', { duration: 6000 })
+  }
 }
 
 defineExpose({
@@ -93,9 +139,31 @@ function onWindowMove(e: MouseEvent): void {
  * 交接是双向的：整窗穿透时宿主自己按 rects 判「该不该把鼠标给出去」；一旦给出去，
  * 子文档就吞掉 mousemove，宿主再也收不到移动事件，收回只能听渲染页报的 hover。
  */
+function onWindowBlur(): void {
+  hovering = false
+  setPointerMode(busy)
+}
+
 function onPetMessage(ev: MessageEvent): void {
-  const d = ev.data as { source?: string; busy?: boolean; hover?: boolean; rects?: typeof rects } | null
+  const d = ev.data as {
+    source?: string
+    action?: string
+    busy?: boolean
+    hover?: boolean
+    rects?: typeof rects
+  } | null
   if (!d || d.source !== 'dsh-pet') return
+  if (d.action === 'open-ai-settings') {
+    hovering = false
+    busy = false
+    setPointerMode(false)
+    void router.push('/ai/settings')
+    return
+  }
+  if (d.action === 'study-stats') {
+    void reportTodayStudyStats()
+    return
+  }
   if (Array.isArray(d.rects)) rects = d.rects
   if (typeof d.busy === 'boolean') busy = d.busy
   if (typeof d.hover === 'boolean') hovering = d.hover // 覆盖宿主那份陈旧值
@@ -108,32 +176,33 @@ const offs: Array<() => void> = []
 
 onMounted(() => {
   window.addEventListener('mousemove', onWindowMove, true)
+  window.addEventListener('blur', onWindowBlur)
+  document.addEventListener('mouseleave', onWindowBlur)
   window.addEventListener('message', onPetMessage)
   offs.push(
     petBus.on('chat:thinking', () => {
       void setWorkStatus('thinking')
     }),
     petBus.on('chat:done', () => {
-      void setWorkStatus('success')
-      // AI 回复完成时让宠物点评一句
-      void say('回答完啦，主人看看满意不~', { duration: 6000 })
+      // 终态 workStatus 气泡优先级高于 whisper；直接把评语放进 task，避免两条气泡互盖
+      void setWorkStatus('success', '回答完啦，主人看看满意不~')
     }),
     petBus.on('chat:error', (msg) => {
-      void setWorkStatus('error')
-      void say(`哎呀出错了：${String(msg).slice(0, 30)}`, { duration: 6000 })
+      void setWorkStatus('error', `哎呀出错了：${String(msg).slice(0, 30)}`)
     }),
     petBus.on('answer:submitting', () => {
       void setWorkStatus('working', '判题中...')
     }),
     petBus.on('answer:correct', () => {
-      void setWorkStatus('success')
-      // 答对：播开心动画 + 鼓励气泡
-      void sayWithAnim('答对啦！主人真棒~', '点击回应-开心跃动', { duration: 5000 })
+      // 先清掉常驻「判题中...」，再播开心动画 + 鼓励气泡，避免终态工作气泡覆盖自定义台词
+      void clearWorkStatus().then(() =>
+        sayWithAnim('答对啦！主人真棒~', '点击回应-开心跃动', { duration: 5000 }),
+      )
     }),
     petBus.on('answer:wrong', () => {
-      void setWorkStatus('error')
-      // 答错：播沮丧动画 + 安慰气泡
-      void sayWithAnim('没关系，再看看解析~', '工作状态-垂头叹气冒汗', { duration: 5000 })
+      void clearWorkStatus().then(() =>
+        sayWithAnim('没关系，再看看解析~', '工作状态-垂头叹气冒汗', { duration: 5000 }),
+      )
     }),
     petBus.on('say', (text, opts) => {
       void say(String(text), opts as BubbleOptions | undefined)
@@ -141,11 +210,16 @@ onMounted(() => {
     petBus.on('work-status', (state, task) => {
       void setWorkStatus(state as WorkState, task as string | undefined)
     }),
+    petBus.on('work-status:clear', () => {
+      void clearWorkStatus()
+    }),
   )
 })
 
 onUnmounted(() => {
   window.removeEventListener('mousemove', onWindowMove, true)
+  window.removeEventListener('blur', onWindowBlur)
+  document.removeEventListener('mouseleave', onWindowBlur)
   window.removeEventListener('message', onPetMessage)
   for (const off of offs) off()
   offs.length = 0

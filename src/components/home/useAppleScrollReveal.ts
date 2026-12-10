@@ -66,16 +66,31 @@ export function computeStaggeredReveal(
   return Number(easeOutCubic(local).toFixed(4))
 }
 
-type Subscriber = () => void
-const subscribers = new Set<Subscriber>()
+interface SectionSubscriber {
+  read(vh: number): (() => void) | null
+}
+
+const subscribers = new Set<SectionSubscriber>()
 let rafId = 0
 let listening = false
+
+function flushAll() {
+  if (typeof window === 'undefined') return
+  const vh = window.innerHeight || 800
+  // 先集中完成全部几何读取（getBoundingClientRect），再集中写入 CSS 变量，杜绝读写交错引发的强制同步回流
+  const writes: Array<() => void> = []
+  for (const sub of subscribers) {
+    const commit = sub.read(vh)
+    if (commit) writes.push(commit)
+  }
+  for (const commit of writes) commit()
+}
 
 function scheduleFlush() {
   if (rafId || typeof window === 'undefined') return
   rafId = window.requestAnimationFrame(() => {
     rafId = 0
-    for (const fn of subscribers) fn()
+    flushAll()
   })
 }
 
@@ -100,12 +115,14 @@ function detachGlobalListenersIfEmpty() {
 /**
  * 将苹果官网式双向滚动渐进显影与复原进度实时写入 CSS 变量（纯 GPU 合成层驱动，零 Vue 重渲染）：
  * --sr-head / --sr-sub / --sr-stage / --sr-0 .. --sr-{itemCount-1}
+ *
+ * 内置差量缓存：当离屏（全 0）或静止完全显影（全 1）时跳过 setProperty，避免触发整棵子树的样式重算。
  */
 export function useAppleScrollReveal(
   sectionRef: Ref<HTMLElement | null>,
   itemCount = 4,
 ) {
-  let update: Subscriber | null = null
+  let subscriber: SectionSubscriber | null = null
 
   onMounted(() => {
     const el = sectionRef.value
@@ -122,38 +139,65 @@ export function useAppleScrollReveal(
       return
     }
 
-    update = () => {
-      const node = sectionRef.value
-      if (!node) return
-      const rect = node.getBoundingClientRect()
-      const vh = window.innerHeight || 800
+    let lastHead = ''
+    let lastSub = ''
+    let lastStage = ''
+    const lastItems: string[] = Array.from({ length: itemCount }, () => '')
 
-      const headP = computeViewportEnvelopeReveal(rect.top, rect.bottom, vh)
-      const subP = computeViewportEnvelopeReveal(rect.top + vh * 0.06, rect.bottom, vh)
-      const stageP = computeViewportEnvelopeReveal(rect.top + vh * 0.13, rect.bottom, vh)
-      const itemsBaseP = computeViewportEnvelopeReveal(rect.top + vh * 0.19, rect.bottom, vh)
+    subscriber = {
+      read(vh: number) {
+        const node = sectionRef.value
+        if (!node) return null
+        const rect = node.getBoundingClientRect()
 
-      node.style.setProperty('--sr-head', String(headP))
-      node.style.setProperty('--sr-sub', String(subP))
-      node.style.setProperty('--sr-stage', String(stageP))
+        const headVal = String(computeViewportEnvelopeReveal(rect.top, rect.bottom, vh))
+        const subVal = String(computeViewportEnvelopeReveal(rect.top + vh * 0.06, rect.bottom, vh))
+        const stageVal = String(computeViewportEnvelopeReveal(rect.top + vh * 0.13, rect.bottom, vh))
+        const itemsBaseP = computeViewportEnvelopeReveal(rect.top + vh * 0.19, rect.bottom, vh)
 
-      for (let i = 0; i < itemCount; i++) {
-        node.style.setProperty(
-          `--sr-${i}`,
-          String(computeStaggeredReveal(itemsBaseP, i, itemCount)),
-        )
-      }
+        let dirty = headVal !== lastHead || subVal !== lastSub || stageVal !== lastStage
+        const nextItems: string[] = new Array(itemCount)
+        for (let i = 0; i < itemCount; i++) {
+          const val = String(computeStaggeredReveal(itemsBaseP, i, itemCount))
+          nextItems[i] = val
+          if (val !== lastItems[i]) dirty = true
+        }
+        if (!dirty) return null
+
+        return () => {
+          if (headVal !== lastHead) {
+            lastHead = headVal
+            node.style.setProperty('--sr-head', headVal)
+          }
+          if (subVal !== lastSub) {
+            lastSub = subVal
+            node.style.setProperty('--sr-sub', subVal)
+          }
+          if (stageVal !== lastStage) {
+            lastStage = stageVal
+            node.style.setProperty('--sr-stage', stageVal)
+          }
+          for (let i = 0; i < itemCount; i++) {
+            const val = nextItems[i]!
+            if (val !== lastItems[i]) {
+              lastItems[i] = val
+              node.style.setProperty(`--sr-${i}`, val)
+            }
+          }
+        }
+      },
     }
 
-    subscribers.add(update)
+    subscribers.add(subscriber)
     attachGlobalListeners()
-    update()
+    const initialCommit = subscriber.read(window.innerHeight || 800)
+    if (initialCommit) initialCommit()
   })
 
   onBeforeUnmount(() => {
-    if (update) {
-      subscribers.delete(update)
-      update = null
+    if (subscriber) {
+      subscribers.delete(subscriber)
+      subscriber = null
     }
     detachGlobalListenersIfEmpty()
   })

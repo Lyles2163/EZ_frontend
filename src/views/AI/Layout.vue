@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import ConversationList from '../../components/AI/ConversationList.vue'
+import AeroShards from '../../components/background/AeroShards.vue'
+import LineSidebar from '../../components/bar/LineSidebar.vue'
 import SpecularButton from '../../components/button/SpecularButton.vue'
+import ShinyText from '../../components/text/ShinyText.vue'
+import BorderGlow from '../../components/vuebits/BorderGlow.vue'
+import ConversationList from '../../components/AI/ConversationList.vue'
 import { useTheme } from '../../composables/useTheme'
 import { useChat } from '../../composables/useChat'
 import { useAuthStore } from '../../stores/auth'
@@ -22,16 +26,15 @@ const router = useRouter()
 const chat = useChat()
 
 const ICONS: Record<string, string> = {
-  plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
-  image: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-3.6-3.6a2 2 0 0 0-2.8 0L6 21"/></svg>',
-  plug: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>',
-  database: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>',
-  circle: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
-  help: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.7 1c0 2-3 2.5-3 4"/><path d="M12 17h.01"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
-  panel: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M9 3v18"/></svg>',
-  chevron: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
-  external: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
+  plus: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+  image: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-3.6-3.6a2 2 0 0 0-2.8 0L6 21"/></svg>',
+  plug: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>',
+  database: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>',
+  circle: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+  help: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.7 1c0 2-3 2.5-3 4"/><path d="M12 17h.01"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
+  panel: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M9 3v18"/></svg>',
+  external: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 }
 
 const navItems: NavItem[] = [
@@ -44,7 +47,15 @@ const navItems: NavItem[] = [
   { key: 'settings', label: 'Settings',              icon: 'gear',     to: '/ai/settings' }
 ]
 
+const coreNavItems = navItems.filter(item => !item.external)
+const externalNavItems = navItems.filter(item => item.external)
+const coreNavLabels = coreNavItems.map(item => item.label)
+
 const activeKey = computed(() => navItems.find(item => item.to === route.path)?.key ?? '')
+const activeCoreIndex = computed(() => {
+  const idx = coreNavItems.findIndex(item => item.to === route.path)
+  return idx >= 0 ? idx : 0
+})
 
 const auth = useAuthStore()
 
@@ -54,11 +65,11 @@ const showConversations = computed(() => isChatRoute.value && !collapsed.value &
 
 // 进 /ai 就把列表拉一次；Chat.vue 里每轮结束也会刷。空列表才拉，避免来回切页面就打接口。
 watch(
-    showConversations,
-    visible => {
-      if (visible && !chat.conversations.value.length) void chat.loadConversations()
-    },
-    { immediate: true }
+  showConversations,
+  visible => {
+    if (visible && !chat.conversations.value.length) void chat.loadConversations()
+  },
+  { immediate: true }
 )
 
 const goLogin = () => {
@@ -79,12 +90,42 @@ const handleNav = (item: NavItem) => {
   if (item.to && item.to !== route.path) router.push(item.to)
 }
 
+const onLineSidebarClick = (index: number) => {
+  const target = coreNavItems[index]
+  if (target) handleNav(target)
+}
+
+/** AI 工作室专属星穹靛青氛围背景：暗色曜石星穹 / 亮色雪花石膏冷银 */
+const bgPalette = computed(() =>
+  theme.value === 'dark'
+    ? { background: '#060811', shard: '#4f46e5', accent: '#38bdf8' }
+    : { background: '#f4f6fb', shard: '#94a3b8', accent: '#4f46e5' }
+)
+
+const sidebarPalette = computed(() =>
+  theme.value === 'dark'
+    ? { accent: '#818cf8', text: '#a1a1aa', marker: '#3f3f52' }
+    : { accent: '#4f46e5', text: '#52525b', marker: '#cbd5e1' }
+)
+
+const brandShine = computed(() =>
+  theme.value === 'dark'
+    ? { color: '#e2e8f0', shineColor: '#818cf8' }
+    : { color: '#111827', shineColor: '#4f46e5' }
+)
+
+const ctaGlow = computed(() =>
+  theme.value === 'dark'
+    ? { bg: '#0e1323', glowColor: '235 86 72', colors: ['#818cf8', '#38bdf8', '#c084fc'] }
+    : { bg: '#ffffff', glowColor: '238 78 58', colors: ['#4f46e5', '#0284c7', '#7c3aed'] }
+)
+
 const loginSpecular = computed(() => {
   if (theme.value === 'light') {
     return {
-      tint: '#ffffff',
+      tint: '#18181b',
       textColor: '#ffffff',
-      lineColor: '#ffffff',
+      lineColor: '#818cf8',
       baseColor: '#18181b',
       backgroundColor: '#18181b',
     }
@@ -92,7 +133,7 @@ const loginSpecular = computed(() => {
   return {
     tint: '#ffffff',
     textColor: '#09090b',
-    lineColor: '#18181b',
+    lineColor: '#818cf8',
     baseColor: '#fafafa',
     backgroundColor: '#fafafa',
   }
@@ -101,85 +142,188 @@ const loginSpecular = computed(() => {
 
 <template>
   <div
-      class="chatgpt-shell"
-      :class="{ collapsed, dark: theme === 'dark' }"
+    class="chatgpt-shell ai-shell"
+    :class="{
+      collapsed,
+      dark: theme === 'dark',
+      'is-dark': theme === 'dark',
+      'is-light': theme === 'light',
+    }"
   >
+    <!-- AI 工作室专属 WebGL 棱镜流光氛围背景 + 柔和可读性压暗罩层 -->
+    <div class="ai-bg-stage" aria-hidden="true">
+      <AeroShards
+        :background-color="bgPalette.background"
+        :shard-color="bgPalette.shard"
+        :accent-color="bgPalette.accent"
+        placement="right"
+        flow="stream"
+        material="chrome"
+        detail="fine"
+        interaction="none"
+        :speed="0.2"
+        :density="0.4"
+        :glow="0.4"
+        :bloom="0.22"
+      />
+    </div>
+    <div class="ai-bg-scrim" aria-hidden="true" />
+
     <!-- ===================== 侧边栏 ===================== -->
     <aside class="sidebar">
       <div class="sidebar-top">
         <div class="brand-row">
-          <span class="brand">EZ-AI</span>
-          <button class="icon-btn" aria-label="Toggle sidebar" @click="collapsed = !collapsed">
+          <div v-if="!collapsed" class="brand-stack">
+            <span class="brand-eyebrow">NEURAL ATELIER</span>
+            <span class="brand">
+              <ShinyText
+                text="EZ-AI"
+                :color="brandShine.color"
+                :shine-color="brandShine.shineColor"
+                :speed="3.6"
+                :spread="112"
+              />
+            </span>
+          </div>
+          <button
+            class="icon-btn"
+            type="button"
+            aria-label="Toggle sidebar"
+            :title="collapsed ? '展开侧边栏' : '收起侧边栏'"
+            @click="collapsed = !collapsed"
+          >
             <span v-html="ICONS.panel" />
           </button>
         </div>
 
-        <nav class="nav">
-          <button
-              v-for="item in navItems"
+        <!-- 桌面展开态：LineSidebar 磁吸刻度主导航 + 次级外部链接 -->
+        <div v-if="!collapsed" class="desktop-nav">
+          <div class="line-nav-wrap">
+            <LineSidebar
+              :items="coreNavLabels"
+              :default-active="activeCoreIndex"
+              :accent-color="sidebarPalette.accent"
+              :text-color="sidebarPalette.text"
+              :marker-color="sidebarPalette.marker"
+              :show-index="true"
+              :show-marker="true"
+              :marker-length="20"
+              :marker-gap="8"
+              :max-shift="10"
+              :proximity-radius="80"
+              :item-gap="13"
+              :font-size="0.9"
+              :smoothing="90"
+              @item-click="onLineSidebarClick"
+            />
+          </div>
+
+          <div class="sidebar-divider" />
+
+          <nav class="ext-nav" aria-label="更多资源">
+            <button
+              v-for="item in externalNavItems"
               :key="item.key"
-              class="nav-item"
-              :data-active="activeKey === item.key ? '' : undefined"
-              :title="collapsed ? item.label : undefined"
+              type="button"
+              class="nav-item nav-item--subtle"
               @click="handleNav(item)"
+            >
+              <span class="nav-icon" v-html="ICONS[item.icon]" />
+              <span class="nav-label">{{ item.label }}</span>
+              <span class="nav-ext" v-html="ICONS.external" />
+            </button>
+          </nav>
+        </div>
+
+        <!-- 收起态：精简图标轨道（保留全部 7 项导航入口） -->
+        <nav v-else class="rail-nav" aria-label="AI 模块导航">
+          <button
+            v-for="item in navItems"
+            :key="item.key"
+            type="button"
+            class="rail-item"
+            :data-active="activeKey === item.key ? '' : undefined"
+            :title="item.label"
+            :aria-label="item.label"
+            @click="handleNav(item)"
           >
             <span class="nav-icon" v-html="ICONS[item.icon]" />
-            <span v-if="!collapsed" class="nav-label">{{ item.label }}</span>
-            <span
-                v-if="item.external && !collapsed"
-                class="nav-ext"
-                v-html="ICONS.external"
-            />
+          </button>
+        </nav>
+
+        <!-- 移动端横向胶囊导航 -->
+        <nav class="mobile-nav" aria-label="AI 移动端导航">
+          <button
+            v-for="item in navItems"
+            :key="item.key"
+            type="button"
+            class="mobile-pill"
+            :data-active="activeKey === item.key ? '' : undefined"
+            @click="handleNav(item)"
+          >
+            <span class="mobile-pill-icon" v-html="ICONS[item.icon]" />
+            <span>{{ item.label }}</span>
           </button>
         </nav>
       </div>
 
       <ConversationList
-          v-if="showConversations"
-          :items="chat.conversations.value"
-          :active-id="chat.activeId.value"
-          :has-more="!!chat.nextCursor.value"
-          @select="chat.openConversation"
-          @more="chat.moreConversations"
+        v-if="showConversations"
+        :items="chat.conversations.value"
+        :active-id="chat.activeId.value"
+        :has-more="!!chat.nextCursor.value"
+        @select="chat.openConversation"
+        @more="chat.moreConversations"
       />
 
       <!-- /ai 已要求登录，登录态下再挂着「Log in」引导就是错内容 -->
       <div v-if="!collapsed && !auth.isLoggedIn" class="sidebar-bottom">
-        <p class="cta-title">Get responses tailored to you</p>
-        <p class="cta-body">
-          Log in to get answers based on saved chats, plus create images and upload files.
-        </p>
-
-        <SpecularButton
-            size="lg"
-            :radius="999"
-            :tint="loginSpecular.tint"
-            :tint-opacity="1"
-            :blur="3"
-            :text-color="loginSpecular.textColor"
-            :line-color="loginSpecular.lineColor"
-            :base-color="loginSpecular.baseColor"
-            :intensity="1"
-            :shine-size="12"
-            :shine-fade="40"
-            :thickness="1"
-            :speed="0.35"
-            follow-mouse
-            :proximity="250"
-            :auto-animate="false"
-            :background-color="loginSpecular.backgroundColor"
-            @click="goLogin"
+        <BorderGlow
+          :background-color="ctaGlow.bg"
+          :glow-color="ctaGlow.glowColor"
+          :colors="ctaGlow.colors"
+          :border-radius="16"
+          :glow-radius="24"
+          :glow-intensity="theme === 'dark' ? 0.78 : 0.55"
+          :fill-opacity="theme === 'dark' ? 0.28 : 0.18"
+          class-name="cta-glow"
         >
-          Log in
-        </SpecularButton>
+          <div class="cta-card">
+            <p class="cta-title">Get responses tailored to you</p>
+            <p class="cta-body">
+              Log in to get answers based on saved chats, plus create images and upload files.
+            </p>
+
+            <SpecularButton
+              size="md"
+              :radius="999"
+              :tint="loginSpecular.tint"
+              :tint-opacity="1"
+              :blur="3"
+              :text-color="loginSpecular.textColor"
+              :line-color="loginSpecular.lineColor"
+              :base-color="loginSpecular.baseColor"
+              :intensity="1"
+              :shine-size="12"
+              :shine-fade="40"
+              :thickness="1"
+              :speed="0.35"
+              follow-mouse
+              :proximity="250"
+              :auto-animate="false"
+              :background-color="loginSpecular.backgroundColor"
+              class="cta-btn"
+              @click="goLogin"
+            >
+              Log in
+            </SpecularButton>
+          </div>
+        </BorderGlow>
       </div>
     </aside>
 
     <!-- ===================== 主区域 ===================== -->
     <main class="main">
-      <header class="topbar">
-      </header>
-
       <div class="page-area">
         <RouterView />
       </div>
@@ -190,135 +334,242 @@ const loginSpecular = computed(() => {
 <style scoped>
 /* ===================== 主题变量（亮） ===================== */
 .chatgpt-shell {
-  --sb-bg: #f9f9f9;
-  --sb-hover: #ececec;
-  --sb-active: #e5e5e5;
-  --main-bg: #ffffff;
-  --text: #0d0d0d;
-  --text-muted: #5d5d5d;
-  --border: rgba(0, 0, 0, 0.08);
+  --sb-bg: rgba(255, 255, 255, 0.84);
+  --sb-hover: rgba(79, 70, 229, 0.065);
+  --sb-active: rgba(79, 70, 229, 0.12);
+  --main-bg: #f6f8fd;
+  --ai-surface: #ffffff;
+  --ai-surface-2: #f4f6fb;
+  --ai-glass: rgba(255, 255, 255, 0.82);
+  --ai-accent: #4f46e5;
+  --ai-accent-2: #0284c7;
+  --ai-accent-soft: rgba(79, 70, 229, 0.11);
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --p-error-bg: rgba(220, 38, 38, 0.08);
+  --p-error-fg: #b91c1c;
 
   position: fixed;
   inset: 0;
   /* 悬浮 Header 的净空：只让内容避开，背景/侧边栏铺满整屏 */
   --head-clear: 96px;
   display: flex;
-  background: var(--main-bg);
+  background: #f4f6fb;
   color: var(--text);
   font-size: 14px;
-  transition: background 0.3s ease, color 0.3s ease;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 /* ===================== 暗色主题 ===================== */
 .chatgpt-shell.dark {
-  --sb-bg: #171717;
-  --sb-hover: #242424;
-  --sb-active: #2f2f2f;
-  --main-bg: #212121;
-  --text: #ececec;
-  --text-muted: #a0a0a0;
-  --border: rgba(255, 255, 255, 0.08);
+  --sb-bg: rgba(12, 15, 27, 0.84);
+  --sb-hover: rgba(129, 140, 248, 0.10);
+  --sb-active: rgba(129, 140, 248, 0.18);
+  --main-bg: #090c16;
+  --ai-surface: #0d111f;
+  --ai-surface-2: #13182a;
+  --ai-glass: rgba(10, 13, 24, 0.84);
+  --ai-accent: #818cf8;
+  --ai-accent-2: #38bdf8;
+  --ai-accent-soft: rgba(129, 140, 248, 0.16);
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --p-error-bg: rgba(248, 113, 113, 0.12);
+  --p-error-fg: #fca5a5;
+  background: #060811;
+}
+
+/* ===================== 背景氛围舞台 ===================== */
+.ai-bg-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.ai-bg-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 75% 50% at 78% 8%, rgba(129, 140, 248, 0.11) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 45% at 18% 92%, rgba(56, 189, 248, 0.08) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(6, 8, 17, 0.56) 0%, rgba(6, 8, 17, 0.82) 55%, rgba(6, 8, 17, 0.94) 100%);
+}
+
+.chatgpt-shell.is-light .ai-bg-scrim {
+  background:
+    radial-gradient(ellipse 75% 50% at 78% 8%, rgba(79, 70, 229, 0.07) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 45% at 18% 92%, rgba(2, 132, 199, 0.06) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(244, 246, 251, 0.62) 0%, rgba(244, 246, 251, 0.84) 55%, rgba(244, 246, 251, 0.95) 100%);
 }
 
 /* ===================== 侧边栏 ===================== */
 .sidebar {
-  width: 260px;
+  position: relative;
+  z-index: 2;
+  width: 256px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 12px 8px;
-  background: var(--sb-bg);
+  padding: 18px 14px 16px;
+  background: var(--ai-glass);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
   border-right: 1px solid var(--border);
-  transition: width 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+  transition: width 0.24s cubic-bezier(0.23, 1, 0.32, 1), padding 0.24s cubic-bezier(0.23, 1, 0.32, 1);
   overflow: hidden;
+  box-sizing: border-box;
 }
+
 .chatgpt-shell.collapsed .sidebar {
-  width: 56px;
+  width: 64px;
+  padding: 18px 10px 16px;
 }
-/* 收起时品牌文字会把开关挤出 overflow 裁剪区，导致点不到 */
-.chatgpt-shell.collapsed .brand {
-  display: none;
-}
+
 .chatgpt-shell.collapsed .brand-row {
   justify-content: center;
-  padding: 4px 0 8px;
+  padding: 2px 0 8px;
 }
-/* 悬浮 Header 居中、最宽 900px：视口窄于 900/2 + 260 = 1420px 时它会压到侧边栏顶部，此时才让开 */
+
+/* 悬浮 Header 居中、最宽 900px：视口窄于 900/2 + 256 = 1412px 时它会压到侧边栏顶部，此时让开 */
 @media (max-width: 1419px) {
   .sidebar {
+    padding-top: var(--head-clear);
+  }
+  .chatgpt-shell.collapsed .sidebar {
     padding-top: var(--head-clear);
   }
 }
 
 .sidebar-top {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .brand-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 6px 8px 10px;
-  height: 44px;
+  gap: 8px;
+  padding: 2px 4px 6px 6px;
+  min-height: 44px;
 }
-.brand {
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+
+.brand-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.brand-eyebrow {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--ai-accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap;
 }
+
+.brand {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
 .icon-btn {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
   background: transparent;
-  color: var(--text);
+  color: var(--text-muted);
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
-.icon-btn:hover { background: var(--sb-hover); }
 
-.nav {
+.icon-btn:hover {
+  background: var(--sb-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.desktop-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.line-nav-wrap {
+  padding-left: 2px;
+}
+
+.line-nav-wrap :deep(ul) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.sidebar-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 4px 6px;
+}
+
+.ext-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 6px;
 }
+
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  height: 38px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 10px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
   background: transparent;
-  color: var(--text);
+  color: var(--text-muted);
   font: inherit;
-  font-size: 14px;
+  font-size: 12.5px;
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.nav-item:hover { background: var(--sb-hover); }
-.nav-item[data-active] { background: var(--sb-active); }
+
+.nav-item:hover {
+  background: var(--sb-hover);
+  color: var(--text);
+}
 
 .nav-icon {
   display: inline-grid;
   place-items: center;
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  color: var(--text);
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
 }
-.nav-icon :deep(svg) { display: block; }
+
+.nav-icon :deep(svg) {
+  display: block;
+}
 
 .nav-label {
   flex: 1;
@@ -326,68 +577,105 @@ const loginSpecular = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .nav-ext {
   display: inline-grid;
   place-items: center;
-  color: var(--text-muted);
+  opacity: 0.65;
 }
-.nav-ext :deep(svg) { display: block; }
 
-/* ===================== 侧边栏底部 ===================== */
-.sidebar-bottom {
-  flex: none;
+.nav-ext :deep(svg) {
+  display: block;
+}
+
+/* 收起态图标轨 */
+.rail-nav {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 6px 6px;
-  border-top: 1px solid var(--border);
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
 }
+
+.rail-item {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.rail-item:hover {
+  background: var(--sb-hover);
+  color: var(--text);
+}
+
+.rail-item[data-active] {
+  background: var(--ai-accent-soft);
+  border-color: color-mix(in srgb, var(--ai-accent) 36%, transparent);
+  color: var(--ai-accent);
+}
+
+.mobile-nav {
+  display: none;
+}
+
+/* ===================== 侧边栏底部未登录 CTA ===================== */
+.sidebar-bottom {
+  flex: none;
+  padding-top: 10px;
+}
+
+.cta-glow {
+  width: 100%;
+}
+
+.cta-glow :deep(.border-glow-inner) {
+  overflow: visible;
+}
+
+.cta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 12px;
+}
+
 .cta-title {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
+  color: var(--text);
 }
+
 .cta-body {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--text-muted);
+}
+
+.cta-btn {
+  width: 100%;
 }
 
 /* ===================== 主区域 ===================== */
 .main {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding-top: var(--head-clear);
-  background: var(--main-bg);
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  padding: 14px 20px;
-  height: 52px;
-}
-.model-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 8px;
   background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
 }
-.model-picker:hover { background: var(--sb-hover); }
-.chev { display: inline-grid; place-items: center; color: var(--text-muted); }
-.chev :deep(svg) { display: block; }
 
 /* 子路由页面挂在这里，铺满剩余高度；各页面自己声明 flex: 1 */
 .page-area {
@@ -400,14 +688,86 @@ const loginSpecular = computed(() => {
 /* ===================== 小屏 ===================== */
 @media (max-width: 767px) {
   .chatgpt-shell {
-    --head-clear: 80px;
+    --head-clear: 76px;
+    flex-direction: column;
   }
 
-  .sidebar { width: 56px; }
-  .sidebar .brand,
-  .sidebar .nav-label,
-  .sidebar .nav-ext,
-  .sidebar .convs,
-  .sidebar .sidebar-bottom { display: none; }
+  .sidebar,
+  .chatgpt-shell.collapsed .sidebar {
+    width: 100%;
+    padding: var(--head-clear) 12px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    flex-direction: row;
+    align-items: center;
+    overflow: visible;
+  }
+
+  .sidebar-top {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .brand-row,
+  .desktop-nav,
+  .rail-nav,
+  .sidebar :deep(.convs),
+  .sidebar-bottom {
+    display: none;
+  }
+
+  .mobile-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .mobile-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--ai-surface);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .mobile-pill[data-active] {
+    background: var(--ai-accent-soft);
+    border-color: color-mix(in srgb, var(--ai-accent) 45%, transparent);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .mobile-pill-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+  }
+
+  .mobile-pill-icon :deep(svg) {
+    width: 14px;
+    height: 14px;
+    display: block;
+  }
+
+  .main {
+    padding-top: 0;
+  }
 }
 </style>

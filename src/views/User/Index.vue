@@ -8,6 +8,7 @@ import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import ActivityHeatmap from '../../components/user/ActivityHeatmap.vue'
+import FocusDistributionCard from '../../components/user/FocusDistributionCard.vue'
 import UserLanyardDrawer from '../../components/user/UserLanyardDrawer.vue'
 import UserProfileEditModal from '../../components/user/UserProfileEditModal.vue'
 import {
@@ -20,6 +21,7 @@ import {
   resolveLearnerRankFromSummary,
 } from '../../components/user/heatmapUtils'
 import { useTheme } from '../../composables/useTheme'
+import { syncUserAvatar } from '../../composables/useUserAvatar'
 import { useAuthStore } from '../../stores/auth'
 import { fetchSubjects } from '../../api/practice/subject'
 import type { SubjectItem } from '../../api/practice/types'
@@ -305,6 +307,7 @@ async function loadAll(year: number | null = selectedYear.value) {
 
   if (profileRes.status === 'fulfilled') {
     profile.value = profileRes.value
+    void syncUserAvatar(profileRes.value.avatarUrl, false)
   } else if (isEndpointNotReady(profileRes.reason)) {
     missingBackendServices.push('UserModule')
   }
@@ -358,6 +361,7 @@ function handleAvatarUpdated(payload: { avatarUrl: string; localPreviewUrl: stri
     ...profile.value,
     avatarUrl: payload.avatarUrl,
   }
+  void syncUserAvatar(payload.avatarUrl, true)
 }
 
 function openSubjectDrill(subjectId: number) {
@@ -642,6 +646,9 @@ onBeforeUnmount(() => {
         :theme="theme"
         @select-year="handleSelectYear"
       />
+
+      <!-- ============ 3.5 专注时长分布饼图统计（日 / 周 / 月 / 自定义） ============ -->
+      <FocusDistributionCard :theme="theme" @updated="handleSelectYear(selectedYear)" />
 
       <!-- ============ 4. 下半区非对称双栏：科目掌握进度 + 账号与快捷中枢 ============ -->
       <div class="lower-grid">

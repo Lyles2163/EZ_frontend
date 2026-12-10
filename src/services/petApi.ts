@@ -26,12 +26,17 @@ function isFail(r: unknown): r is PetFail {
   return typeof r === 'object' && r !== null && (r as { ok?: boolean }).ok === false
 }
 
+export function isPetFail(r: unknown): r is PetFail {
+  return isFail(r)
+}
+
 async function call<T>(
   path: string,
   init: RequestInit = {},
   query?: Record<string, string | number | undefined>,
 ): Promise<T> {
-  const url = new URL(PET_BASE + path, window.location.origin)
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
+  const url = new URL(PET_BASE + path, origin)
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined) url.searchParams.set(k, String(v))
@@ -99,11 +104,11 @@ export interface BroadcastOptions {
 
 /**
  * 第三方投喂：把外部文本写进宠物气泡（不生成内容，只搬运）。
- * 需要先取锁，传 lockId。
+ * lockId 可选：未持有占用锁时宿主无锁放行，避免短时取锁/放锁触发冻结闪烁。
  */
 export function broadcast(
   pet: string,
-  lockId: string,
+  lockId: string | undefined,
   opts: BroadcastOptions,
 ): Promise<PetResult> {
   return call<PetResult>('/broadcast', {
@@ -112,8 +117,8 @@ export function broadcast(
   }, { pet, lock: lockId, surface: SURFACE })
 }
 
-/** 清空气泡。需要锁。 */
-export function clearBubble(pet: string, lockId: string): Promise<PetResult> {
+/** 清空气泡。lockId 可选。 */
+export function clearBubble(pet: string, lockId?: string): Promise<PetResult> {
   return call<PetResult>('/bubble/clear', { method: 'POST' }, { pet, lock: lockId, surface: SURFACE })
 }
 
@@ -129,12 +134,12 @@ export interface AnimOptions {
 }
 
 /**
- * 点播动画。需要锁。
+ * 点播动画。lockId 可选：未持锁时宿主直接放行。
  * 返回 playbackId，可用 getPlayback 查询播放状态。
  */
 export function playAnim(
   pet: string,
-  lockId: string,
+  lockId: string | undefined,
   opts: AnimOptions,
 ): Promise<{ ok: true; playbackId: string } | PetFail> {
   return call('/anim', {
@@ -243,34 +248,23 @@ export function deleteTodo(id: string): Promise<{ removed: number }> {
 /* ─────────────────── 便捷组合 ─────────────────── */
 
 /**
- * 让宠物说一句话（自动取锁 → 投喂 → 释放）。
+ * 让宠物说一句话（无锁直接投喂，不触发冻结/解冻闪烁）。
  * 适合一次性气泡，不需要持续占用的场景。
  */
 export async function say(pet: string, text: string, opts: Omit<BroadcastOptions, 'text'> = {}): Promise<void> {
-  const lock = await acquireLock(pet)
-  if (isFail(lock)) return
-  try {
-    await broadcast(pet, lock.lockId, { text, ...opts })
-  } finally {
-    await releaseLock(pet, lock.lockId).catch(() => undefined)
-  }
+  await broadcast(pet, undefined, { text, ...opts })
 }
 
 /**
- * 让宠物播一段动画（自动取锁 → 点播 → 释放）。
+ * 让宠物播一段动画（无锁直接点播，避免立即释锁时解冻把动画切回 idle）。
  */
 export async function playAnimation(pet: string, name: string, facing?: 'left' | 'right'): Promise<void> {
-  const lock = await acquireLock(pet)
-  if (isFail(lock)) return
-  try {
-    await playAnim(pet, lock.lockId, { name, facing })
-  } finally {
-    await releaseLock(pet, lock.lockId).catch(() => undefined)
-  }
+  await playAnim(pet, undefined, { name, facing })
 }
 
 /**
- * 让宠物说一句话并播一段动画（同一把锁，避免气泡和动画互相打断）。
+ * 让宠物说一句话并播指定动画：点播动作后以 anim=false 投喂气泡，
+ * 既避免广播的默认说话动画顶掉指定动作，也避免短时加解锁截断播放。
  */
 export async function sayWithAnim(
   pet: string,
@@ -278,12 +272,6 @@ export async function sayWithAnim(
   animName: string,
   opts: Omit<BroadcastOptions, 'text'> = {},
 ): Promise<void> {
-  const lock = await acquireLock(pet)
-  if (isFail(lock)) return
-  try {
-    await playAnim(pet, lock.lockId, { name: animName })
-    await broadcast(pet, lock.lockId, { text, ...opts })
-  } finally {
-    await releaseLock(pet, lock.lockId).catch(() => undefined)
-  }
+  await playAnim(pet, undefined, { name: animName })
+  await broadcast(pet, undefined, { text, ...opts, anim: false })
 }
