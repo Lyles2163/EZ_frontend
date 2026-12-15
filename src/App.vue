@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import AppHeader from './views/Header.vue'
+import RouteTransitionVeil from './components/common/RouteTransitionVeil.vue'
 import PetWidget from './components/PetWidget.vue'
+import StudyPlanFloatingWidget from './components/user/StudyPlanFloatingWidget.vue'
+import StudyPlanModal from './components/user/StudyPlanModal.vue'
+import StudyPlanReminderModal from './components/user/StudyPlanReminderModal.vue'
+import { useRouteTransition } from './composables/useRouteTransition'
+import { useStudyPlanStore } from './stores/studyPlan'
 
 // ========== 主题切换逻辑（默认暗色夜间主题） ==========
 type Theme = 'light' | 'dark'
@@ -31,7 +37,12 @@ watch(
     { immediate: true },
 )
 
+const routeTransition = useRouteTransition()
+const studyPlanStore = useStudyPlanStore()
+const isVeilActive = computed(() => routeTransition.veilPhase.value === 'active')
+
 onMounted(() => {
+  studyPlanStore.startTicker()
   // 用户未手动锁定主题时，仅在系统显式切换主题事件触发时同步
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
   mq.addEventListener('change', (e) => {
@@ -40,22 +51,30 @@ onMounted(() => {
     }
   })
 })
+
+onBeforeUnmount(() => {
+  studyPlanStore.stopTicker()
+})
 </script>
 
 <template>
   <div class="app-shell">
     <AppHeader :theme="theme" @toggle-theme="toggleTheme" />
 
+    <!-- 方案 A+ 棱镜星环切页幕布（Header 常驻上方）+ 顶部 2px 流光进度丝 -->
+    <RouteTransitionVeil />
+
     <main class="main-content">
-      <RouterView v-slot="{ Component }">
-        <Transition name="fade" mode="out-in">
-          <component :is="Component" />
-        </Transition>
-      </RouterView>
+      <RouterView />
     </main>
 
-    <!-- 桌宠挂件：iframe 嵌入 dsh-pet 独立模式，监听业务事件联动 -->
-    <PetWidget />
+    <!-- 学习计划可拖动迷你浮窗、制定/复盘全局弹窗与到点提醒窗 -->
+    <StudyPlanFloatingWidget />
+    <StudyPlanModal />
+    <StudyPlanReminderModal />
+
+    <!-- 桌宠挂件：切页幕布展开期间优雅淡隐，避免气泡遮挡幕布中央徽标，揭幕时同步淡回 -->
+    <PetWidget :class="{ 'pet-behind-veil': isVeilActive }" />
   </div>
 </template>
 
@@ -133,23 +152,43 @@ onMounted(() => {
 /* ==========================================================
    2. 全局基础
    ========================================================== */
-html,
-body {
+html {
   width: 100%;
   min-height: 100vh;
   margin: 0;
   padding: 0;
   box-sizing: border-box;
   background-color: var(--bg-base);
-  background-image:
-      radial-gradient(circle at 12% 8%, var(--glow-1) 0%, transparent 45%),
-      radial-gradient(circle at 88% 12%, var(--glow-2) 0%, transparent 45%),
-      radial-gradient(circle at 50% 88%, var(--glow-3) 0%, transparent 55%);
-  background-attachment: fixed;
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   /* 只过渡颜色，绝不过渡 backdrop-filter */
   transition: background-color 0.35s ease, color 0.35s ease;
+}
+
+body {
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  background-color: transparent;
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  transition: color 0.35s ease;
+}
+
+/* 使用独立 GPU 合成层承接固定光晕，避免 html/body background-attachment: fixed 触发滚屏整页重绘 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+      radial-gradient(circle at 12% 8%, var(--glow-1) 0%, transparent 45%),
+      radial-gradient(circle at 88% 12%, var(--glow-2) 0%, transparent 45%),
+      radial-gradient(circle at 50% 88%, var(--glow-3) 0%, transparent 55%);
+  transform: translate3d(0, 0, 0);
 }
 
 /* ==========================================================
@@ -196,23 +235,20 @@ body {
 }
 
 /* ==========================================================
-   4. 页面切换动画
-   ========================================================== */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 200ms ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-
-/* ==========================================================
-   5. 布局骨架
+   4. 布局骨架
    ========================================================== */
 .app-shell {
   width: 100%;
   min-height: 100vh;
+}
+
+.pet-widget {
+  transition: opacity 200ms ease;
+}
+
+.pet-widget.pet-behind-veil {
+  opacity: 0;
+  pointer-events: none !important;
 }
 
 .main-content {
@@ -233,7 +269,7 @@ body {
 }
 
 /* ==========================================================
-   6. 响应式：玻璃强度 + 布局
+   5. 响应式：玻璃强度 + 布局
    ========================================================== */
 
 /* 平板：降低模糊半径，省 GPU */

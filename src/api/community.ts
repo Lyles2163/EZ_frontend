@@ -587,3 +587,70 @@ export function classToneStyle(tone: string | null | undefined): ToneStyle {
   const key = (tone ?? 'amber') as ClassCoverTone
   return TONE_MAP[key] ?? TONE_MAP.amber
 }
+
+/** 对应后端 CommunityAssignmentService.MAX_QUESTIONS_PER_ASSIGNMENT */
+export const MAX_ASSIGNMENT_QUESTIONS = 50
+/** 对应后端 searchQuestionBank 单次检索上限 */
+export const COMMUNITY_BANK_SEARCH_LIMIT = 80
+
+export type SelectAllBankAction =
+  | 'selected_all'
+  | 'selected_capped'
+  | 'unselected_visible'
+  | 'at_limit'
+
+export interface SelectAllBankResult {
+  nextPicked: QuestionBankPickVO[]
+  action: SelectAllBankAction
+  addedCount: number
+  removedCount: number
+}
+
+/**
+ * 班级练习题库「全选当前列表 / 取消全选」状态切换：
+ * - 若当前列表全部已选，或已达单次练习上限且当前列表存在已选题，则取消当前列表中的选中项（保留其他科目已选题）；
+ * - 否则将当前列表中未选题目按顺序补选，直至选满或触达单次练习上限。
+ */
+export function toggleSelectAllBankQuestions(params: {
+  visible: ReadonlyArray<QuestionBankPickVO>
+  picked: ReadonlyArray<QuestionBankPickVO>
+  customCount?: number
+  maxTotal?: number
+}): SelectAllBankResult {
+  const maxTotal = params.maxTotal ?? MAX_ASSIGNMENT_QUESTIONS
+  const customCount = Math.max(0, params.customCount ?? 0)
+  const pickedIds = new Set(params.picked.map(q => q.id))
+  const visibleIds = new Set(params.visible.map(q => q.id))
+
+  const unpickedVisible = params.visible.filter(q => !pickedIds.has(q.id))
+  const pickedInVisibleCount = params.visible.length - unpickedVisible.length
+  const remainingSlots = Math.max(0, maxTotal - params.picked.length - customCount)
+
+  if (params.visible.length > 0 && (unpickedVisible.length === 0 || (remainingSlots === 0 && pickedInVisibleCount > 0))) {
+    const nextPicked = params.picked.filter(q => !visibleIds.has(q.id))
+    return {
+      nextPicked,
+      action: 'unselected_visible',
+      addedCount: 0,
+      removedCount: params.picked.length - nextPicked.length,
+    }
+  }
+
+  if (remainingSlots <= 0) {
+    return {
+      nextPicked: [...params.picked],
+      action: 'at_limit',
+      addedCount: 0,
+      removedCount: 0,
+    }
+  }
+
+  const toAdd = unpickedVisible.slice(0, remainingSlots)
+  const capped = toAdd.length < unpickedVisible.length
+  return {
+    nextPicked: [...params.picked, ...toAdd],
+    action: capped ? 'selected_capped' : 'selected_all',
+    addedCount: toAdd.length,
+    removedCount: 0,
+  }
+}

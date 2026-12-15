@@ -58,16 +58,17 @@ const mainTabs = computed<JellyRadioItem[]>(() => [
   },
 ])
 
+/** 圈子专属高对比度午夜星岚背景（与 AI / 刷题同系列 AeroShards 流光晶簇，琥珀金点缀） */
 const bgPalette = computed(() =>
   theme.value === 'dark'
-    ? { background: '#09080f', shard: '#1b1627', accent: '#f59e0b' }
-    : { background: '#faf8f5', shard: '#e7e0d4', accent: '#d97706' },
+    ? { background: '#0c1220', shard: '#4f46e5', accent: '#f59e0b' }
+    : { background: '#f4f6fb', shard: '#94a3b8', accent: '#d97706' },
 )
 
 const heroGlow = computed(() => {
   const tone = classToneStyle(community.activeClass.value?.coverTone)
   return theme.value === 'dark'
-    ? { bg: '#11101b', glowColor: tone.glow, colors: [tone.accent, '#fb923c', '#818cf8'] }
+    ? { bg: '#172033', glowColor: tone.glow, colors: [tone.accent, '#fbbf24', '#818cf8'] }
     : { bg: '#ffffff', glowColor: tone.glow, colors: [tone.accent, '#ea580c', '#6366f1'] }
 })
 
@@ -79,8 +80,8 @@ const titleShine = computed(() =>
 
 const radioPalette = computed(() =>
   theme.value === 'dark'
-    ? { chip: 'rgba(255, 255, 255, 0.05)', active: '#f59e0b', text: '#94a3b8', activeText: '#0b0a0e' }
-    : { chip: 'rgba(15, 23, 42, 0.06)', active: '#d97706', text: '#64748b', activeText: '#ffffff' },
+    ? { chip: 'rgba(148, 163, 184, 0.14)', active: '#f59e0b', text: '#dbe4f0', activeText: '#0b0a0e' }
+    : { chip: 'rgba(15, 23, 42, 0.06)', active: '#d97706', text: '#52525b', activeText: '#ffffff' },
 )
 
 function buildKpiTile(label: string, big: string, sub: string, accent: string) {
@@ -348,19 +349,21 @@ function onMainTabChange(val: string) {
 
 <template>
   <div class="cm-page" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
-    <!-- 琥珀星环 WebGL 环境光层 -->
+    <!-- 圈子专属 WebGL 棱镜晶簇氛围背景（对齐 AI / 刷题页亮度与流光质感） -->
     <div class="cm-bg-stage" aria-hidden="true">
       <AeroShards
         :background-color="bgPalette.background"
         :shard-color="bgPalette.shard"
         :accent-color="bgPalette.accent"
         placement="right"
-        flow="ribbon"
-        material="satin"
+        flow="vortex"
+        material="pearl"
         detail="fine"
         interaction="none"
-        :speed="0.18"
-        :density="0.36"
+        :speed="0.2"
+        :density="0.38"
+        :glow="0.38"
+        :bloom="0.22"
       />
       <div class="cm-bg-veil" />
     </div>
@@ -722,19 +725,38 @@ function onMainTabChange(val: string) {
   min-height: calc(100vh - 64px);
   padding: 24px 24px 56px;
   color: var(--text-primary);
-  --cm-surface: rgba(255, 255, 255, 0.04);
-  --cm-border: rgba(255, 255, 255, 0.1);
-  --cm-track: rgba(255, 255, 255, 0.09);
-  --cm-tray-bg: rgba(255, 255, 255, 0.03);
-  --cm-input-bg: rgba(10, 11, 20, 0.45);
+  /* 暗色高对比度午夜青灰层阶（对齐刷题工作台）：背景 #0c1220 → 外卡 #172033 → 内卡/控件 #202c44 → 输入 #243047 */
+  --text-primary: #f8fafc;
+  --text-secondary: #dbe4f0;
+  --text-muted: #9eb0c9;
+  --cm-rail-bg: rgba(18, 26, 42, 0.90);
+  --cm-stage-bg: rgba(23, 32, 51, 0.92);
+  --cm-surface: #202c44;
+  --cm-border: rgba(148, 163, 184, 0.24);
+  --cm-border-strong: rgba(203, 213, 225, 0.38);
+  --cm-track: rgba(148, 163, 184, 0.22);
+  --cm-tray-bg: #202c44;
+  --cm-input-bg: #243047;
+  --bg-elevated: #172033;
+  --bg-soft: #202c44;
+  --divider: rgba(148, 163, 184, 0.22);
 }
 
 .cm-page.is-light {
-  --cm-surface: rgba(255, 255, 255, 0.86);
-  --cm-border: rgba(15, 23, 42, 0.1);
-  --cm-track: rgba(15, 23, 42, 0.08);
-  --cm-tray-bg: rgba(15, 23, 42, 0.035);
-  --cm-input-bg: rgba(255, 255, 255, 0.9);
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --cm-rail-bg: rgba(255, 255, 255, 0.90);
+  --cm-stage-bg: rgba(255, 255, 255, 0.92);
+  --cm-surface: #f8fafc;
+  --cm-border: rgba(15, 23, 42, 0.11);
+  --cm-border-strong: rgba(15, 23, 42, 0.22);
+  --cm-track: rgba(15, 23, 42, 0.09);
+  --cm-tray-bg: #f1f5f9;
+  --cm-input-bg: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-soft: #f8fafc;
+  --divider: rgba(15, 23, 42, 0.10);
 }
 
 .cm-bg-stage {
@@ -747,15 +769,20 @@ function onMainTabChange(val: string) {
 .cm-bg-veil {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 20% 10%, rgba(245, 158, 11, 0.06), transparent 55%);
 }
 
 .cm-page.is-dark .cm-bg-veil {
-  background: linear-gradient(180deg, rgba(9, 8, 15, 0.65), rgba(9, 8, 15, 0.84));
+  background:
+    radial-gradient(ellipse 80% 55% at 78% 8%, rgba(245, 158, 11, 0.16) 0%, transparent 60%),
+    radial-gradient(ellipse 65% 45% at 16% 90%, rgba(99, 102, 241, 0.15) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(12, 18, 32, 0.36) 0%, rgba(12, 18, 32, 0.62) 55%, rgba(12, 18, 32, 0.78) 100%);
 }
 
 .cm-page.is-light .cm-bg-veil {
-  background: linear-gradient(180deg, rgba(250, 248, 245, 0.65), rgba(250, 248, 245, 0.88));
+  background:
+    radial-gradient(ellipse 80% 55% at 80% 10%, rgba(217, 119, 6, 0.08) 0%, transparent 60%),
+    radial-gradient(ellipse 65% 45% at 18% 92%, rgba(79, 70, 229, 0.06) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(244, 246, 251, 0.56) 0%, rgba(244, 246, 251, 0.80) 55%, rgba(244, 246, 251, 0.93) 100%);
 }
 
 .cm-shell {
@@ -778,9 +805,11 @@ function onMainTabChange(val: string) {
   gap: 16px;
   padding: 18px;
   border-radius: 22px;
-  background: var(--cm-surface);
+  background: var(--cm-rail-bg);
   border: 1px solid var(--cm-border);
-  backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px rgba(0, 0, 0, 0.26);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 .rail-eyebrow {
@@ -1251,9 +1280,11 @@ function onMainTabChange(val: string) {
 .cm-stage {
   padding: 22px;
   border-radius: 22px;
-  background: var(--cm-surface);
+  background: var(--cm-stage-bg);
   border: 1px solid var(--cm-border);
-  backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px rgba(0, 0, 0, 0.26);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 @media (max-width: 1020px) {

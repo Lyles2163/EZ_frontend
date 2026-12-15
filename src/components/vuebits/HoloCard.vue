@@ -59,6 +59,10 @@ const props = withDefaults(defineProps<HoloCardProps>(), {
   style: undefined
 });
 
+const emit = defineEmits<{
+  'update:flipped': [value: boolean];
+}>();
+
 const PRESETS: HoloPreset[] = ['bursts', 'stars', 'shards', 'cosmos', 'rainbow', 'swirl', 'glitter', 'gold'];
 const PERSPECTIVE = 1100;
 const CARD_RATIO = 63 / 88;
@@ -673,9 +677,22 @@ const leave = () => {
   wake?.();
 };
 
-const toggle = () => {
-  if (flippable.value) flipped.value = !flipped.value;
+const setFlipped = (next: boolean) => {
+  if (!flippable.value && next) return;
+  if (flipped.value === next) return;
+  flipped.value = next;
+  emit('update:flipped', next);
 };
+
+const toggle = () => {
+  if (flippable.value) setFlipped(!flipped.value);
+};
+
+defineExpose({
+  flipped,
+  toggle,
+  setFlipped
+});
 
 const onKeyDown = (e: KeyboardEvent) => {
   if (!flippable.value || (e.key !== 'Enter' && e.key !== ' ')) return;

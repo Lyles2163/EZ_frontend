@@ -1,18 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import AeroShards from '../background/AeroShards.vue'
-import SpecularButton from '../button/SpecularButton.vue'
-import ShinyText from '../text/ShinyText.vue'
-import ChromaGrid, { type ChromaItem } from '../vuebits/ChromaGrid.vue'
 import CrystalizedBall from '../vuebits/CrystalizedBall.vue'
-import ElectricBorder from '../vuebits/ElectricBorder.vue'
 import type { Theme } from '../../composables/useTheme'
-import {
-  AI_COACH_FEATURES,
-  SHOWCASE_ACTS,
-  buildAiChromaCardSvg,
-} from './homeShowcaseData'
+import ApplePillButton from './ApplePillButton.vue'
+import { AI_COACH_FEATURES, SHOWCASE_ACTS } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
 import { useLazyMount } from './useViewportActivation'
 
@@ -23,13 +15,12 @@ const props = defineProps<{
 const router = useRouter()
 const act = SHOWCASE_ACTS[2]!
 const sectionRef = ref<HTMLElement | null>(null)
-const chromaWrapRef = ref<HTMLDivElement | null>(null)
-const { mounted } = useLazyMount(sectionRef, {
-  preMountMargin: '420px 0px',
-  resetMargin: '1100px 0px',
-  resetOnExit: true,
+const { mountStage } = useLazyMount(sectionRef, {
+  preMountMargin: '780px 0px',
+  resetOnExit: false,
+  staggerCount: 1,
 })
-useAppleScrollReveal(sectionRef, 2)
+useAppleScrollReveal(sectionRef, AI_COACH_FEATURES.length)
 
 const activeIndex = ref(0)
 const activeFeature = computed(() => AI_COACH_FEATURES[activeIndex.value] ?? AI_COACH_FEATURES[0]!)
@@ -37,80 +28,9 @@ const activeColor = computed(() =>
   props.theme === 'dark' ? activeFeature.value.colorDark : activeFeature.value.colorLight,
 )
 
-const shinyHead = computed(() =>
-  props.theme === 'dark'
-    ? { color: '#d4d4d8', shineColor: '#ffffff' }
-    : { color: '#27272a', shineColor: activeColor.value },
-)
-
-const ribbonBg = computed(() =>
-  props.theme === 'dark'
-    ? { background: '#07060c', shard: '#4c3b78', accent: activeColor.value }
-    : { background: '#f5f5f8', shard: '#a1a1aa', accent: activeColor.value },
-)
-
-const chromaItems = computed<ChromaItem[]>(() =>
-  AI_COACH_FEATURES.map((feat, idx) => ({
-    image: buildAiChromaCardSvg(feat, idx, props.theme),
-    title: feat.title,
-    subtitle: feat.badge,
-    accent: props.theme === 'dark' ? feat.colorDark : feat.colorLight,
-    alt: feat.title,
-  })),
-)
-
-const syncActiveFromChromaEvent = (event: Event) => {
-  const wrap = chromaWrapRef.value
-  const target = event.target as HTMLElement | null
-  if (!wrap || !target) return
-  const card = target.closest('.chroma-card') as HTMLElement | null
-  if (!card) return
-  const cards = Array.from(wrap.querySelectorAll('.chroma-card'))
-  const idx = cards.indexOf(card)
-  if (idx >= 0 && idx < AI_COACH_FEATURES.length) {
-    activeIndex.value = idx
-  }
+const selectFeature = (idx: number) => {
+  activeIndex.value = idx
 }
-
-const primaryBtnSpec = computed(() =>
-  props.theme === 'dark'
-    ? {
-        tint: activeColor.value,
-        tintOpacity: 0.34,
-        blur: 10,
-        textColor: '#ffffff',
-        lineColor: '#ffffff',
-        baseColor: activeColor.value,
-      }
-    : {
-        tint: '#18181b',
-        tintOpacity: 0.9,
-        blur: 10,
-        textColor: '#ffffff',
-        lineColor: activeColor.value,
-        baseColor: '#52525b',
-      },
-)
-
-const ghostBtnSpec = computed(() =>
-  props.theme === 'dark'
-    ? {
-        tint: '#ffffff',
-        tintOpacity: 0.08,
-        blur: 10,
-        textColor: '#f4f4f5',
-        lineColor: activeColor.value,
-        baseColor: '#52525b',
-      }
-    : {
-        tint: '#ffffff',
-        tintOpacity: 0.76,
-        blur: 10,
-        textColor: '#18181b',
-        lineColor: activeColor.value,
-        baseColor: '#a1a1aa',
-      },
-)
 </script>
 
 <template>
@@ -120,155 +40,104 @@ const ghostBtnSpec = computed(() =>
     class="apple-act act-coach"
     :style="{ '--coach-accent': activeColor }"
   >
-    <!-- 章节专属 AeroShards 丝带流背景：随当前激活 AI 能力联动强调色 -->
-    <div class="section-ambient-bg" aria-hidden="true">
-      <AeroShards
-        v-if="mounted"
-        :background-color="ribbonBg.background"
-        :shard-color="ribbonBg.shard"
-        :accent-color="ribbonBg.accent"
-        placement="right"
-        flow="ribbon"
-        material="satin"
-        detail="bold"
-        :density="0.65"
-      />
+    <!-- 苹果官网级柔和主题光晕：随当前激活 AI 能力联动变色，随滚屏柔和视差漂移 -->
+    <div class="stage-ambient-layer" aria-hidden="true">
+      <div class="stage-ambient-orb stage-ambient-orb--coach" data-apple-motion="ambient" />
     </div>
+
+    <div class="act-hairline" data-apple-motion="divider" aria-hidden="true" />
 
     <div class="act-foreground">
       <header class="apple-header">
-        <p class="apple-eyebrow">
-          <ShinyText
-            :text="act.eyebrow"
-            :color="activeColor"
-            shine-color="#ffffff"
-            :speed="2.8"
-            :spread="110"
-          />
+        <p class="apple-eyebrow" data-apple-motion="eyebrow" data-apple-trigger="center">
+          {{ act.eyebrow }}
         </p>
-        <h2 class="apple-headline">
-          <ShinyText
-            :text="act.title"
-            :color="shinyHead.color"
-            :shine-color="shinyHead.shineColor"
-            :speed="3.4"
-            :spread="108"
-          />
+        <h2 class="apple-headline" data-apple-motion="headline" data-apple-trigger="center">
+          {{ act.title }}
         </h2>
-        <p class="apple-lead">{{ act.subtitle }}</p>
+        <p class="apple-lead" data-apple-motion="lead" data-apple-trigger="center">
+          {{ act.subtitle }}
+        </p>
       </header>
 
-      <div class="coach-split">
-        <!-- 左侧：悬浮晶球 + ElectricBorder 电弧脉冲提示框 -->
-        <div class="orb-theatre">
+      <div class="coach-stage">
+        <!-- 左侧：无框悬浮晶球 + 极简留白引言（移至视口中央时自左下方大幅汇聚） -->
+        <div class="orb-sanctuary" data-apple-motion="split-left" data-apple-trigger="center">
           <div class="orb-canvas-wrap">
+            <div class="orb-orbit-ring" aria-hidden="true" />
+            <div class="orb-soft-glow" aria-hidden="true" />
             <CrystalizedBall
-              v-if="mounted"
+              v-if="mountStage >= 1"
               :preset="activeFeature.preset"
               :color="activeColor"
               :theme="theme"
-              :size="0.78"
-              :particle-count="1400"
+              :size="0.82"
+              :particle-count="1100"
               :hover-strength="0.82"
               :interactive="true"
             />
           </div>
 
-          <ElectricBorder
-            v-if="mounted"
-            :color="activeColor"
-            :speed="0.85"
-            :chaos="0.08"
-            :border-radius="20"
-            class-name="orb-electric-box"
-          >
-            <div class="orb-caption">
-              <span class="orb-caption__kicker">
-                <span class="orb-live-dot" aria-hidden="true" />
-                {{ activeFeature.badge }} · 滑入扰动星尘，移开自动归位
-              </span>
-              <p class="orb-caption__quote">{{ activeFeature.promptExample }}</p>
-            </div>
-          </ElectricBorder>
+          <div class="orb-quote-block">
+            <span class="orb-quote-rule" aria-hidden="true" />
+            <span class="orb-quote-kicker">
+              <span class="orb-live-dot" aria-hidden="true" />
+              {{ activeFeature.badge }} · 滑入扰动星尘
+            </span>
+            <Transition name="quote-fade" mode="out-in">
+              <p :key="activeFeature.id" class="orb-quote-text">
+                {{ activeFeature.promptExample }}
+              </p>
+            </Transition>
+          </div>
         </div>
 
-        <!-- 右侧：ChromaGrid 聚光灯色彩显影网格（鼠标扫过显影炫彩、移开复原单色）+ 双 SpecularButton -->
-        <div class="chroma-column" :style="{ '--item-p': 'var(--sr-0, 1)' }">
-          <div
-            ref="chromaWrapRef"
-            class="chroma-host"
-            @pointerover="syncActiveFromChromaEvent"
-            @click="syncActiveFromChromaEvent"
-          >
-            <ChromaGrid
-              v-if="mounted"
-              :items="chromaItems"
-              :columns="2"
-              :min-card-width="210"
-              :gap="14"
-              :radius="250"
-              :softness="0.62"
-              :damping="0.42"
-              :fade-out="0.6"
-              :grayscale="0.92"
-              :dim="0.1"
-              :glow="0.6"
-              :border-glow="1"
-              reveal="spotlight"
-              aspect-ratio="16 / 10"
-              :card-radius="20"
-              :show-info="true"
-              :frame="true"
-              :theme="theme"
-            />
+        <!-- 右侧：苹果级极简 1px 分割线四行能力索引（零杂乱灰盒，移至中心自右下方大幅滑入） -->
+        <div class="coach-index" data-apple-motion="split-right" data-apple-trigger="center">
+          <div class="feature-list" role="tablist" aria-label="AI 学习教练核心能力">
+            <button
+              v-for="(feat, idx) in AI_COACH_FEATURES"
+              :key="feat.id"
+              type="button"
+              role="tab"
+              :aria-selected="idx === activeIndex"
+              class="feature-row"
+              :class="{ 'is-active': idx === activeIndex }"
+              :style="{ '--row-accent': theme === 'dark' ? feat.colorDark : feat.colorLight }"
+              @mouseenter="selectFeature(idx)"
+              @focus="selectFeature(idx)"
+              @click="selectFeature(idx)"
+            >
+              <span class="feature-row__filament" aria-hidden="true" />
+              <div class="feature-row__meta">
+                <span class="feature-row__index">0{{ idx + 1 }}</span>
+                <span class="feature-row__badge">{{ feat.badge }}</span>
+              </div>
+              <h3 class="feature-row__title">{{ feat.title }}</h3>
+              <p class="feature-row__desc">{{ feat.description }}</p>
+            </button>
           </div>
 
-          <div class="coach-actions" :style="{ '--item-p': 'var(--sr-1, 1)' }">
-            <template v-if="mounted">
-              <SpecularButton
-                size="md"
-                :radius="999"
-                :tint="primaryBtnSpec.tint"
-                :tint-opacity="primaryBtnSpec.tintOpacity"
-                :blur="primaryBtnSpec.blur"
-                :text-color="primaryBtnSpec.textColor"
-                :line-color="primaryBtnSpec.lineColor"
-                :base-color="primaryBtnSpec.baseColor"
-                :intensity="1.2"
-                :shine-size="16"
-                :shine-fade="44"
-                :thickness="1.25"
-                :speed="0.45"
-                follow-mouse
-                :proximity="280"
-                :auto-animate="true"
-                @click="router.push('/ai')"
-              >
-                开启 AI 学习教练
-              </SpecularButton>
+          <div class="coach-actions">
+            <ApplePillButton
+              :theme="theme"
+              variant="primary"
+              size="md"
+              :accent-color="activeColor"
+              @click="router.push('/ai')"
+            >
+              开启 AI 学习教练
+            </ApplePillButton>
 
-              <SpecularButton
-                size="md"
-                :radius="999"
-                :tint="ghostBtnSpec.tint"
-                :tint-opacity="ghostBtnSpec.tintOpacity"
-                :blur="ghostBtnSpec.blur"
-                :text-color="ghostBtnSpec.textColor"
-                :line-color="ghostBtnSpec.lineColor"
-                :base-color="ghostBtnSpec.baseColor"
-                :intensity="1.05"
-                :shine-size="14"
-                :shine-fade="42"
-                :thickness="1.15"
-                :speed="0.34"
-                follow-mouse
-                :proximity="260"
-                :auto-animate="true"
-                @click="router.push('/ai/images')"
-              >
-                进入 AI 灵感画室
-              </SpecularButton>
-            </template>
+            <ApplePillButton
+              :theme="theme"
+              variant="ghost"
+              size="md"
+              :accent-color="activeColor"
+              @click="router.push('/ai/images')"
+            >
+              进入 AI 灵感画室
+            </ApplePillButton>
           </div>
         </div>
       </div>
@@ -280,121 +149,190 @@ const ghostBtnSpec = computed(() =>
 .apple-act {
   width: 100%;
   position: relative;
-  padding: 136px 28px 160px;
+  padding: 148px 28px 168px;
   scroll-margin-top: 96px;
   box-sizing: border-box;
-  border-top: 1px solid var(--apple-hairline);
-  overflow: hidden;
-  contain: layout paint;
+  overflow-x: clip;
+  contain: layout style;
 }
 
-.section-ambient-bg {
+.apple-act[data-motion-active='true'] [data-apple-motion] {
+  will-change: transform, opacity;
+}
+
+.stage-ambient-layer {
   position: absolute;
   inset: 0;
   z-index: 0;
-  opacity: 0.42;
   pointer-events: none;
+  overflow: hidden;
+}
+
+.stage-ambient-orb {
+  position: absolute;
+  left: 50%;
+  top: 14%;
+  width: min(1100px, 124vw);
+  height: 680px;
+  margin-left: calc(min(1100px, 124vw) * -0.5);
+  border-radius: 50%;
+}
+
+.stage-ambient-orb--coach {
+  background: radial-gradient(
+    ellipse 48% 54% at 30% 52%,
+    color-mix(in srgb, var(--coach-accent) 16%, transparent) 0%,
+    transparent 68%
+  );
+  transition: background 0.55s ease;
+}
+
+:global([data-showcase-theme='light']) .stage-ambient-orb--coach {
+  background: radial-gradient(
+    ellipse 48% 54% at 30% 52%,
+    color-mix(in srgb, var(--coach-accent) 10%, transparent) 0%,
+    transparent 68%
+  );
+}
+
+.act-hairline {
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  z-index: 1;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--apple-hairline-strong) 22%,
+    color-mix(in srgb, var(--coach-accent) 52%, var(--apple-hairline-strong)) 50%,
+    var(--apple-hairline-strong) 78%,
+    transparent 100%
+  );
 }
 
 .act-foreground {
   position: relative;
   z-index: 1;
-  max-width: 1160px;
+  max-width: 1120px;
   margin: 0 auto;
 }
 
 .apple-header {
-  max-width: 780px;
-  margin: 0 auto 72px;
+  max-width: 760px;
+  margin: 0 auto 84px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
 }
 
 .apple-eyebrow {
   margin: 0;
   font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
-  opacity: var(--sr-head, 1);
-  transform: translate3d(0, calc((1 - var(--sr-head, 1)) * 26px), 0);
-  will-change: transform, opacity;
+  color: var(--coach-accent);
+  transition: color 0.4s ease;
 }
 
 .apple-headline {
   margin: 0;
-  font-size: clamp(32px, 4.8vw, 54px);
+  font-size: clamp(32px, 4.6vw, 54px);
   font-weight: 700;
   line-height: 1.14;
-  letter-spacing: -0.035em;
-  opacity: var(--sr-head, 1);
-  transform: translate3d(0, calc((1 - var(--sr-head, 1)) * 42px), 0)
-    scale(calc(0.965 + 0.035 * var(--sr-head, 1)));
-  will-change: transform, opacity;
+  letter-spacing: -0.038em;
+  background: var(--apple-headline-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .apple-lead {
   margin: 0;
-  max-width: 640px;
-  font-size: clamp(16px, 2vw, 19px);
-  line-height: 1.65;
+  max-width: 600px;
+  font-size: clamp(15.5px, 1.8vw, 18.5px);
+  line-height: 1.68;
   letter-spacing: -0.01em;
   color: var(--apple-sub);
-  opacity: var(--sr-sub, 1);
-  transform: translate3d(0, calc((1 - var(--sr-sub, 1)) * 34px), 0);
-  will-change: transform, opacity;
 }
 
-.coach-split {
+.coach-stage {
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
-  gap: 44px;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: clamp(36px, 5.5vw, 84px);
   align-items: center;
 }
 
-.orb-theatre {
+/* ========== 左侧：无框纯净悬浮晶球 ========== */
+.orb-sanctuary {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  opacity: var(--sr-stage, 1);
-  transform: translate3d(0, calc((1 - var(--sr-stage, 1)) * 56px), 0)
-    scale(calc(0.92 + 0.08 * var(--sr-stage, 1)));
-  will-change: transform, opacity;
+  gap: 28px;
 }
 
 .orb-canvas-wrap {
   width: 100%;
-  height: clamp(320px, 35vw, 410px);
+  max-width: 420px;
+  height: clamp(300px, 34vw, 400px);
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-:deep(.orb-electric-box) {
-  width: 100%;
-  max-width: 440px;
+.orb-orbit-ring {
+  position: absolute;
+  width: 78%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--coach-accent) 20%, var(--apple-hairline));
+  pointer-events: none;
+  transition: border-color 0.45s ease;
 }
 
-.orb-caption {
-  padding: 16px 20px;
-  border-radius: 20px;
-  background: var(--apple-surface);
-  text-align: center;
+.orb-soft-glow {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--coach-accent) 16%, transparent) 0%,
+    transparent 68%
+  );
+  pointer-events: none;
+  transition: background 0.45s ease;
+}
+
+.orb-quote-block {
+  max-width: 390px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  text-align: center;
+  gap: 10px;
 }
 
-.orb-caption__kicker {
+.orb-quote-rule {
+  width: 28px;
+  height: 1px;
+  background: color-mix(in srgb, var(--coach-accent) 65%, var(--apple-hairline-strong));
+  transition: background-color 0.4s ease;
+}
+
+.orb-quote-kicker {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   color: var(--apple-muted);
 }
 
@@ -404,54 +342,187 @@ const ghostBtnSpec = computed(() =>
   border-radius: 50%;
   background: var(--coach-accent);
   box-shadow: 0 0 10px var(--coach-accent);
-  transition: background 0.35s ease, box-shadow 0.35s ease;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
 }
 
-.orb-caption__quote {
+.orb-quote-text {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.65;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--apple-sub);
+}
+
+.quote-fade-enter-active,
+.quote-fade-leave-active {
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.quote-fade-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.quote-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+
+/* ========== 右侧：苹果级极简 1px 线列索引 ========== */
+.coach-index {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.feature-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--apple-hairline);
+}
+
+.feature-row {
+  appearance: none;
+  position: relative;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--apple-hairline);
+  background: transparent;
+  padding: 22px 12px 22px 24px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: background-color 0.28s ease;
+}
+
+.feature-row:hover {
+  background: color-mix(in srgb, var(--apple-ink) 2.5%, transparent);
+}
+
+.feature-row.is-active {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--row-accent) 7%, transparent) 0%,
+    transparent 76%
+  );
+}
+
+.feature-row:focus-visible {
+  outline: 2px solid var(--row-accent);
+  outline-offset: -2px;
+}
+
+.feature-row__filament {
+  position: absolute;
+  left: 0;
+  top: 18px;
+  bottom: 18px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--row-accent);
+  opacity: 0;
+  transform: scaleY(0.25);
+  transition:
+    opacity 0.28s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.feature-row.is-active .feature-row__filament {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.feature-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.feature-row__index {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  color: var(--apple-muted);
+  transition: color 0.28s ease;
+}
+
+.feature-row.is-active .feature-row__index {
+  color: var(--row-accent);
+}
+
+.feature-row__badge {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--apple-muted);
+  transition: color 0.28s ease;
+}
+
+.feature-row.is-active .feature-row__badge {
+  color: var(--apple-sub);
+}
+
+.feature-row__title {
+  margin: 0;
+  font-size: 18.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  color: var(--apple-sub);
+  transition: color 0.26s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.feature-row:hover .feature-row__title,
+.feature-row.is-active .feature-row__title {
   color: var(--apple-ink);
 }
 
-.chroma-column {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  opacity: var(--item-p, 1);
-  transform: translate3d(0, calc((1 - var(--item-p, 1)) * 46px), 0)
-    scale(calc(0.95 + 0.05 * var(--item-p, 1)));
-  will-change: transform, opacity;
+.feature-row.is-active .feature-row__title {
+  transform: translateX(2px);
 }
 
-.chroma-host {
-  width: 100%;
-  cursor: pointer;
+.feature-row__desc {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--apple-muted);
+  transition: color 0.26s ease;
+}
+
+.feature-row.is-active .feature-row__desc {
+  color: var(--apple-sub);
 }
 
 .coach-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
-  min-height: 50px;
-  opacity: var(--item-p, 1);
+  gap: 14px;
 }
 
-@media (max-width: 980px) {
-  .coach-split {
+@media (max-width: 820px) {
+  .coach-stage {
     grid-template-columns: 1fr;
-    gap: 40px;
+    gap: 44px;
+  }
+  .coach-actions {
+    justify-content: center;
   }
 }
 
 @media (max-width: 767px) {
   .apple-act {
-    padding: 88px 20px 108px;
+    padding: 96px 20px 116px;
   }
   .apple-header {
-    margin-bottom: 40px;
+    margin-bottom: 48px;
+  }
+  .feature-row {
+    padding: 18px 10px 18px 18px;
   }
 }
 </style>

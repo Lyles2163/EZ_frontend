@@ -83,3 +83,23 @@ export function emitWorkStatus(state: WorkState, task?: string): void {
 export function emitWorkStatusClear(): void {
   petBus.emit('work-status:clear')
 }
+
+/** 学习计划启动执行（通知桌宠进入专注陪伴状态）。 */
+export function emitPlanStarted(title: string, endLabel: string): void {
+  petBus.emit('plan:started', title, endLabel)
+}
+
+/** 学习计划到达结束时间（通知桌宠播放提醒动画并播报）。 */
+export function emitPlanDue(title: string): void {
+  petBus.emit('plan:due', title)
+}
+
+/** 学习计划完成总结复盘（通知桌宠庆祝并恢复空闲）。 */
+export function emitPlanCompleted(title: string): void {
+  petBus.emit('plan:completed', title)
+}
+
+/** 无剩余进行中计划时清理桌宠计划工作状态。 */
+export function emitPlanWorkClear(): void {
+  petBus.emit('plan:clear')
+}

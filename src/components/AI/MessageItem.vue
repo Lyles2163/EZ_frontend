@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import AiVoiceOrb, { type VoiceOrbState } from './AiVoiceOrb.vue'
 import MarkdownBody from './MarkdownBody.vue'
 import ThoughtLine from './ThoughtLine.vue'
 import type { ChatTurn } from '../../composables/useChat'
 import { useTheme } from '../../composables/useTheme'
+import { usePracticeStore } from '../../stores/practice'
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +27,31 @@ const emit = defineEmits<{
 }>()
 
 const theme = useTheme()
+const router = useRouter()
+const practiceStore = usePracticeStore()
+
+function jumpPractice(mode: 'memorize' | 'seq' | 'manage' | 'share'): void {
+  const receipt = props.turn.importReceipt
+  if (!receipt) return
+  practiceStore.setSubject(receipt.subjectId)
+  if (mode === 'share') {
+    void router.push({
+      name: 'practice-manage',
+      query: { tab: 'collections', shareSubjectId: String(receipt.subjectId) },
+    })
+    return
+  }
+  if (mode === 'manage') {
+    void router.push({ name: 'practice-manage', query: { tab: 'collections' } })
+    return
+  }
+  void router.push({
+    name: 'practice-drill',
+    query: mode === 'memorize'
+      ? { subjectId: String(receipt.subjectId), mode: 'memorize' }
+      : { subjectId: String(receipt.subjectId) },
+  })
+}
 
 /**
  * 兼容两类思考内容来源：
@@ -187,6 +214,34 @@ const thoughtGlyphColor = computed(() => (theme.value === 'dark' ? '#818cf8' : '
               </span>
             </li>
           </ul>
+        </div>
+
+        <div v-if="turn.importReceipt" class="import-receipt">
+          <div class="receipt-head">
+            <span class="receipt-badge" :class="turn.importReceipt.via === 'mcp' ? 'is-mcp' : 'is-http'">
+              {{ turn.importReceipt.via === 'mcp' ? '⚡ Practice MCP 已入库' : '✓ 个人题库已入库' }}
+            </span>
+            <span class="receipt-subject">
+              「{{ turn.importReceipt.subjectName }}」· 共 {{ turn.importReceipt.savedCount }} 题
+            </span>
+            <code v-if="turn.importReceipt.mcpToolName" class="receipt-tool">
+              {{ turn.importReceipt.mcpToolName }}
+            </code>
+          </div>
+          <div class="receipt-actions">
+            <button type="button" class="receipt-btn receipt-btn--accent" @click="jumpPractice('memorize')">
+              ✦ 立即背题翻卡
+            </button>
+            <button type="button" class="receipt-btn" @click="jumpPractice('seq')">
+              开始顺序刷题 →
+            </button>
+            <button type="button" class="receipt-btn receipt-btn--share" @click="jumpPractice('share')">
+              ↑ 上传至公共题库
+            </button>
+            <button type="button" class="receipt-btn receipt-btn--ghost" @click="jumpPractice('manage')">
+              去我的题库管理
+            </button>
+          </div>
         </div>
 
         <div v-if="showActions" class="turn-actions">
@@ -504,6 +559,105 @@ const thoughtGlyphColor = computed(() => (theme.value === 'dark' ? '#818cf8' : '
 .turn-regen:hover {
   background: var(--sb-hover);
   border-color: var(--border-strong, var(--border));
+}
+
+.import-receipt {
+  margin-top: 4px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid rgba(16, 185, 129, 0.34);
+  background: color-mix(in srgb, #10b981 9%, var(--ai-surface-2, transparent));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.receipt-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.receipt-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.receipt-badge.is-mcp {
+  background: rgba(16, 185, 129, 0.2);
+  color: #10b981;
+}
+
+.receipt-badge.is-http {
+  background: rgba(56, 189, 248, 0.18);
+  color: #0284c7;
+}
+
+.receipt-subject {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.receipt-tool {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--sb-bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.receipt-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.receipt-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--ai-surface, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.receipt-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--ai-accent, #4f46e5);
+}
+
+.receipt-btn--accent {
+  background: #10b981;
+  border-color: #10b981;
+  color: #052e16;
+  font-weight: 750;
+}
+
+.receipt-btn--share {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.14);
+  color: #0284c7;
+}
+
+:global([data-theme='dark']) .receipt-btn--share {
+  color: #38bdf8;
+}
+
+.receipt-btn--ghost {
+  background: transparent;
+  color: var(--text-muted);
 }
 
 @media (max-width: 640px) {

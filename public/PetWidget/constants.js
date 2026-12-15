@@ -38,6 +38,12 @@ const OPEN_TARGET = OPEN_TARGET_RAW === 'desktop' || OPEN_TARGET_RAW === 'standa
 // 桌面端由主进程经 query 注入 workArea*；浏览器没有这些参数，必须用 innerWidth/innerHeight，
 // 否则宠物会被定位到整屏角落、落在 iframe 之外（表现为空白）。
 const IS_BROWSER = /\/petwidget\//i.test(location.pathname);
+const rawSizeScale = Number(params.get('sizeScale'));
+const WEB_SIZE_SCALE = IS_BROWSER
+  ? Number.isFinite(rawSizeScale) && rawSizeScale >= 0.25 && rawSizeScale <= 1.5
+    ? rawSizeScale
+    : 0.55
+  : 1;
 const VIEW_SCREEN = {
   x: Number(params.get('workAreaX') || 0),
   y: Number(params.get('workAreaY') || 0),

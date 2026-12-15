@@ -787,6 +787,7 @@ const setup = () => {
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (!visible || !pageVisible) return;
     const spot = locate(event);
     pointer.inside = spot.inside;
     if (!spot.inside) return;
@@ -795,6 +796,7 @@ const setup = () => {
     pointer.moved = performance.now();
   };
   const onPointerDown = (event: PointerEvent) => {
+    if (!visible || !pageVisible) return;
     const s = settings.value;
     const spot = locate(event);
     if (!spot.inside || !s.interactive) return;

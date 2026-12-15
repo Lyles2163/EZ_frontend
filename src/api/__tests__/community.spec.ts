@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_ASSIGNMENT_QUESTIONS,
   classToneStyle,
   formatCompactHours,
   formatDateTimeShort,
@@ -8,6 +9,8 @@ import {
   loadAuthedMediaUrl,
   parseAnswerDisplay,
   questionTypeLabel,
+  toggleSelectAllBankQuestions,
+  type QuestionBankPickVO,
 } from '../community'
 
 describe('community api formatters & helpers', () => {
@@ -68,5 +71,70 @@ describe('community api formatters & helpers', () => {
     expect(await loadAuthedMediaUrl('data:image/png;base64,AAAA')).toBe(
       'data:image/png;base64,AAAA',
     )
+  })
+
+  it('toggles select-all / unselect-all for bank questions while respecting assignment cap and other subjects', () => {
+    const mk = (id: number, subjectId = 1): QuestionBankPickVO => ({
+      id,
+      subjectId,
+      subjectName: `科目${subjectId}`,
+      type: 1,
+      title: `题目 ${id}`,
+      difficulty: 1,
+      options: [],
+    })
+
+    const visible = [mk(1), mk(2), mk(3)]
+    const otherSubject = mk(99, 2)
+
+    // 1. 全选当前列表，保留已有其他科目题目且不重复添加
+    const step1 = toggleSelectAllBankQuestions({
+      visible,
+      picked: [otherSubject, mk(1)],
+      customCount: 0,
+    })
+    expect(step1.action).toBe('selected_all')
+    expect(step1.addedCount).toBe(2)
+    expect(step1.nextPicked.map(q => q.id)).toEqual([99, 1, 2, 3])
+
+    // 2. 当前列表已全选时再点，仅取消当前列表，保留其他科目题目
+    const step2 = toggleSelectAllBankQuestions({
+      visible,
+      picked: step1.nextPicked,
+      customCount: 0,
+    })
+    expect(step2.action).toBe('unselected_visible')
+    expect(step2.removedCount).toBe(3)
+    expect(step2.nextPicked.map(q => q.id)).toEqual([99])
+
+    // 3. 超过单次练习上限时按剩余名额补满，且不会超出 MAX_ASSIGNMENT_QUESTIONS
+    const largeVisible = Array.from({ length: 60 }, (_, i) => mk(i + 1))
+    const step3 = toggleSelectAllBankQuestions({
+      visible: largeVisible,
+      picked: [],
+      customCount: 5,
+    })
+    expect(step3.action).toBe('selected_capped')
+    expect(step3.addedCount).toBe(MAX_ASSIGNMENT_QUESTIONS - 5)
+    expect(step3.nextPicked).toHaveLength(MAX_ASSIGNMENT_QUESTIONS - 5)
+
+    // 4. 补满后再次点击可取消当前列表已选题，而非卡死
+    const step4 = toggleSelectAllBankQuestions({
+      visible: largeVisible,
+      picked: step3.nextPicked,
+      customCount: 5,
+    })
+    expect(step4.action).toBe('unselected_visible')
+    expect(step4.nextPicked).toHaveLength(0)
+
+    // 5. 若全部名额被其他科目占满，返回 at_limit 提示
+    const fullOther = Array.from({ length: MAX_ASSIGNMENT_QUESTIONS }, (_, i) => mk(200 + i, 2))
+    const step5 = toggleSelectAllBankQuestions({
+      visible,
+      picked: fullOther,
+      customCount: 0,
+    })
+    expect(step5.action).toBe('at_limit')
+    expect(step5.nextPicked).toHaveLength(MAX_ASSIGNMENT_QUESTIONS)
   })
 })

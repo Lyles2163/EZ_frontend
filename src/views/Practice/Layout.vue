@@ -1,14 +1,19 @@
 <!-- src/views/Practice/Layout.vue -->
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { fetchAdminShareSummary } from '../../api/practice/shareReview'
 import AeroShards from '../../components/background/AeroShards.vue'
 import LineSidebar from '../../components/bar/LineSidebar.vue'
+import SubpageLoadingOverlay from '../../components/common/SubpageLoadingOverlay.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
+import { useAuthStore } from '../../stores/auth'
 
-const NAV = [
+const SIDEBAR_COLLAPSE_KEY = 'ez-practice-sidebar-collapsed'
+
+const BASE_NAV = [
   { name: 'practice-subject', label: '科目总览' },
   { name: 'practice-drill', label: '专注练习' },
   { name: 'practice-graph', label: '知识图谱' },
@@ -21,9 +26,51 @@ const NAV = [
 const route = useRoute()
 const router = useRouter()
 const theme = useTheme()
+const auth = useAuthStore()
 const { subjects, loading, error, reload, ensure, store } = useSubjects()
+const sidebarCollapsed = ref(false)
+const pendingShareCount = ref(0)
 
-onMounted(ensure)
+async function loadPendingShareCount(): Promise<void> {
+  if (!auth.isAdmin) {
+    pendingShareCount.value = 0
+    return
+  }
+  try {
+    const s = await fetchAdminShareSummary()
+    pendingShareCount.value = s.pendingTotal
+  } catch {
+    // 非管理员或服务未就绪时静默忽略
+  }
+}
+
+onMounted(() => {
+  try {
+    sidebarCollapsed.value = localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === '1'
+  } catch {
+    sidebarCollapsed.value = false
+  }
+  void ensure()
+  void loadPendingShareCount()
+})
+
+watch(
+  () => route.name,
+  name => {
+    if (auth.isAdmin && (name === 'practice-review' || name === 'practice-manage')) {
+      void loadPendingShareCount()
+    }
+  },
+)
+
+function toggleSidebar(): void {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSE_KEY, sidebarCollapsed.value ? '1' : '0')
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const activeName = computed(() => String(route.name ?? ''))
 
@@ -31,23 +78,32 @@ function isActive(name: string): boolean {
   return activeName.value === name || activeName.value.startsWith(`${name}-`)
 }
 
-const navItems = computed(() => NAV.filter(item => router.hasRoute(item.name)))
+const navItems = computed(() => {
+  const base: Array<{ name: string; label: string }> = [...BASE_NAV]
+  if (auth.isAdmin) {
+    base.push({
+      name: 'practice-review',
+      label: pendingShareCount.value > 0 ? `共享审核 (${pendingShareCount.value})` : '共享审核',
+    })
+  }
+  return base.filter(item => router.hasRoute(item.name))
+})
 const navLabels = computed(() => navItems.value.map(item => item.label))
 const activeNavIndex = computed(() => {
   const idx = navItems.value.findIndex(item => isActive(item.name))
   return idx >= 0 ? idx : 0
 })
 
-/** 刷题专属深邃聚焦背景配色：暗色曜石靛绿漩涡 / 亮色雾灰翡翠光束，与首页及用户页明确区隔 */
+/** 刷题专属深邃聚焦背景配色：暗色午夜青岚（高对比度层阶）/ 亮色雾灰翡翠光束 */
 const bgPalette = computed(() =>
   theme.value === 'dark'
-    ? { background: '#070810', shard: '#3730a3', accent: '#34d399' }
+    ? { background: '#0c1220', shard: '#4f46e5', accent: '#34d399' }
     : { background: '#f3f5fa', shard: '#94a3b8', accent: '#059669' },
 )
 
 const sidebarPalette = computed(() =>
   theme.value === 'dark'
-    ? { accent: '#34d399', text: '#a1a1aa', marker: '#3f3f46' }
+    ? { accent: '#34d399', text: '#cbd5e1', marker: '#64748b' }
     : { accent: '#059669', text: '#52525b', marker: '#cbd5e1' },
 )
 
@@ -87,19 +143,34 @@ function dismissError(): void {
         material="pearl"
         detail="fine"
         interaction="none"
-        :speed="0.22"
-        :density="0.46"
-        :glow="0.4"
-        :bloom="0.24"
+        :speed="0.18"
+        :density="0.34"
+        :glow="0.32"
+        :bloom="0.18"
       />
     </div>
     <div class="practice-bg-scrim" aria-hidden="true" />
 
-    <!-- 左侧工作室导航栏：桌面端使用 LineSidebar 磁吸标尺导航，移动端自动折叠为横向胶囊栏 -->
-    <aside class="sb">
+    <!-- 左侧工作室导航栏：支持一键收起以释放更大内容阅读区 -->
+    <aside class="sb" :class="{ 'sb--collapsed': sidebarCollapsed }">
       <div class="sb-top">
-        <div class="sb-eyebrow">PRACTICE STUDIO</div>
-        <div class="sb-brand">刷题工作台</div>
+        <div class="sb-brand-group">
+          <div class="sb-eyebrow">PRACTICE STUDIO</div>
+          <div class="sb-brand">刷题工作台</div>
+        </div>
+        <button
+          class="sb-collapse-btn"
+          type="button"
+          title="收起左侧导航，扩大刷题区"
+          aria-label="收起左侧导航"
+          @click="toggleSidebar"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2.5" />
+            <path d="M9 3v18" />
+            <path d="m15 9-3 3 3 3" />
+          </svg>
+        </button>
       </div>
 
       <div class="sb-line-nav">
@@ -170,9 +241,33 @@ function dismissError(): void {
       </div>
     </aside>
 
-    <main class="main">
+    <main class="main" :class="{ 'main--wide': sidebarCollapsed }">
+      <button
+        v-if="sidebarCollapsed"
+        class="sb-expand-fab"
+        type="button"
+        title="展开左侧导航"
+        aria-label="展开左侧导航"
+        @click="toggleSidebar"
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2.5" />
+          <path d="M9 3v18" />
+          <path d="m13 9 3 3-3 3" />
+        </svg>
+        <span>导航</span>
+      </button>
       <ErrorBar v-if="error" :message="error" @dismiss="dismissError" />
-      <div class="page-area"><RouterView /></div>
+      <div class="page-area">
+        <RouterView v-slot="{ Component, route: subRoute }">
+          <Transition name="ez-subpage" mode="out-in">
+            <div v-if="Component" :key="subRoute.path" class="subpage-stage">
+              <component :is="Component" />
+            </div>
+          </Transition>
+        </RouterView>
+      </div>
+      <SubpageLoadingOverlay :accent="bgPalette.accent" />
     </main>
   </div>
 </template>
@@ -196,7 +291,7 @@ function dismissError(): void {
 
   position: fixed;
   inset: 0;
-  --head-clear: 98px;
+  --head-clear: 104px;
   display: flex;
   background: #f3f5fa;
   color: var(--text-primary);
@@ -204,20 +299,24 @@ function dismissError(): void {
 }
 
 .practice-shell.dark {
-  --p-idle: #111422;
-  --p-surface: #0d101c;
-  --p-surface-2: #121626;
-  --p-surface-hover: #171c30;
-  --p-border: rgba(255, 255, 255, 0.085);
-  --p-border-strong: rgba(255, 255, 255, 0.20);
+  /* 高对比度午夜青灰层级：背景 #0c1220 → 卡片 #172033 → 控件/选项 #202c44 → 悬停 #293855 */
+  --text-primary: #f8fafc;
+  --text-secondary: #dbe4f0;
+  --text-muted: #9eb0c9;
+  --p-idle: #243047;
+  --p-surface: #172033;
+  --p-surface-2: #202c44;
+  --p-surface-hover: #293855;
+  --p-border: rgba(148, 163, 184, 0.24);
+  --p-border-strong: rgba(203, 213, 225, 0.40);
   --p-accent: #34d399;
-  --p-accent-soft: rgba(52, 211, 153, 0.14);
+  --p-accent-soft: rgba(52, 211, 153, 0.18);
   --p-correct: #4ade80;
   --p-wrong: #f87171;
   --p-pending: #fbbf24;
-  --p-error-bg: rgba(248, 113, 113, 0.12);
-  --p-error-fg: #fca5a5;
-  background: #070810;
+  --p-error-bg: rgba(248, 113, 113, 0.15);
+  --p-error-fg: #fecaca;
+  background: #0c1220;
 }
 
 .practice-bg-stage {
@@ -233,8 +332,9 @@ function dismissError(): void {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 80% 55% at 80% 10%, rgba(52, 211, 153, 0.09) 0%, transparent 60%),
-    linear-gradient(180deg, rgba(7, 8, 16, 0.56) 0%, rgba(7, 8, 16, 0.80) 55%, rgba(7, 8, 16, 0.92) 100%);
+    radial-gradient(ellipse 80% 55% at 78% 8%, rgba(52, 211, 153, 0.14) 0%, transparent 60%),
+    radial-gradient(ellipse 65% 45% at 18% 92%, rgba(99, 102, 241, 0.12) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(12, 18, 32, 0.42) 0%, rgba(12, 18, 32, 0.68) 55%, rgba(12, 18, 32, 0.80) 100%);
 }
 
 .practice-shell.is-light .practice-bg-scrim {
@@ -247,11 +347,11 @@ function dismissError(): void {
 .sb {
   position: relative;
   z-index: 2;
-  width: 248px;
+  width: 224px;
   flex: none;
-  padding: var(--head-clear) 16px 20px;
+  padding: var(--head-clear) 14px 20px;
   border-right: 1px solid var(--p-border);
-  background: rgba(11, 14, 24, 0.88);
+  background: rgba(18, 26, 42, 0.92);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   display: flex;
@@ -261,6 +361,15 @@ function dismissError(): void {
   overflow-x: hidden;
   scrollbar-width: thin;
   box-sizing: border-box;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1), padding 220ms ease, opacity 180ms ease;
+}
+
+.sb--collapsed {
+  width: 0;
+  padding-inline: 0;
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .practice-shell.is-light .sb {
@@ -268,7 +377,64 @@ function dismissError(): void {
 }
 
 .sb-top {
-  padding: 0 6px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sb-brand-group {
+  min-width: 0;
+}
+
+.sb-collapse-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.sb-collapse-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-hover);
+}
+
+.sb-expand-fab {
+  position: fixed;
+  top: calc(var(--head-clear) - 4px);
+  left: 16px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--p-border-strong);
+  background: color-mix(in srgb, var(--p-surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  transition: color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.sb-expand-fab:hover {
+  color: var(--p-accent);
+  border-color: var(--p-accent);
+  transform: translateY(-1px);
 }
 
 .sb-eyebrow {
@@ -443,8 +609,14 @@ function dismissError(): void {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--head-clear) 28px 24px;
-  gap: 14px;
+  padding: var(--head-clear) 22px 20px;
+  gap: 12px;
+  transition: padding 220ms ease;
+}
+
+.main--wide {
+  padding-left: 26px;
+  padding-right: 26px;
 }
 
 .page-area {
@@ -456,6 +628,40 @@ function dismissError(): void {
   overflow-x: hidden;
   padding-right: 4px;
   scrollbar-width: thin;
+}
+
+.subpage-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ez-subpage-enter-active {
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ez-subpage-leave-active {
+  transition: opacity 130ms ease;
+}
+
+.ez-subpage-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.ez-subpage-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ez-subpage-enter-active,
+  .ez-subpage-leave-active {
+    transition-duration: 80ms;
+  }
+  .ez-subpage-enter-from {
+    transform: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -484,8 +690,15 @@ function dismissError(): void {
   .sb-top,
   .sb-line-nav,
   .sb-divider,
-  .sb-subjects {
+  .sb-subjects,
+  .sb-expand-fab {
     display: none;
+  }
+  .sb--collapsed {
+    width: 100%;
+    padding: var(--head-clear) 12px 10px;
+    opacity: 1;
+    pointer-events: auto;
   }
   .sb-mobile-nav {
     display: flex;

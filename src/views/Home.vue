@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import AeroShards from '../components/background/AeroShards.vue'
 import SpecularButton from '../components/button/SpecularButton.vue'
 import HomeFeatureShowcase from '../components/home/HomeFeatureShowcase.vue'
+import { useAppleHeroChoreography } from '../components/home/useAppleScrollReveal'
+import { useScrollActivity } from '../components/home/useViewportActivation'
 import TechText from '../components/vuebits/TechText.vue'
 import { useTheme } from '../composables/useTheme'
 import { useAuthStore } from '../stores/auth'
@@ -13,10 +15,22 @@ const theme = useTheme()
 const auth = useAuthStore()
 
 // 首屏背景是 position: fixed 铺满视口，滚动到下方不透明章节后已被完全遮挡；
-// 观察 .hero 是否仍在视口内，滚离后暂停首屏 AeroShards WebGL 渲染，避免在后台白耗 GPU。
+// 观察 .hero 是否仍在视口内，滚离后暂停并隐藏首屏 AeroShards WebGPU 图层，避免在后台白耗 GPU 与合成带宽。
 const heroRef = ref<HTMLElement | null>(null)
+const heroBgRef = ref<HTMLElement | null>(null)
+const heroTitleRef = ref<HTMLElement | null>(null)
+const heroSubRef = ref<HTMLElement | null>(null)
+const heroActionsRef = ref<HTMLElement | null>(null)
 const heroVisible = ref(true)
+const isScrolling = useScrollActivity()
 let heroObserver: IntersectionObserver | null = null
+
+useAppleHeroChoreography({
+  titleRef: heroTitleRef,
+  subRef: heroSubRef,
+  actionsRef: heroActionsRef,
+  bgRef: heroBgRef,
+})
 
 onMounted(() => {
   const el = heroRef.value
@@ -25,7 +39,7 @@ onMounted(() => {
     ([entry]) => {
       heroVisible.value = Boolean(entry?.isIntersecting)
     },
-    { rootMargin: '120px 0px' },
+    { rootMargin: '20px 0px' },
   )
   heroObserver.observe(el)
 })
@@ -96,23 +110,23 @@ const ghostBtnSpec = computed(() =>
 
 <template>
   <div class="home-page" :style="pageStyle">
-    <div class="home-bg">
+    <div ref="heroBgRef" class="home-bg" :class="{ 'is-dormant': !heroVisible }">
       <AeroShards
           :background-color="palette.background"
           :shard-color="palette.shard"
           :accent-color="palette.accent"
           placement="full"
           detail="balanced"
-          :density="0.8"
-          :paused="!heroVisible"
+          :density="0.64"
+          :paused="!heroVisible || isScrolling"
       />
     </div>
 
-    <div class="home-scrim" aria-hidden="true" />
+    <div class="home-scrim" :class="{ 'is-dormant': !heroVisible }" aria-hidden="true" />
 
     <div class="home-content">
       <section ref="heroRef" class="hero">
-        <h1 class="hero-title" aria-label="EZ-Up">
+        <h1 ref="heroTitleRef" class="hero-title" aria-label="EZ-Up">
           <div class="hero-title-stage">
             <TechText
                 text="EZ-Up"
@@ -138,8 +152,8 @@ const ghostBtnSpec = computed(() =>
             />
           </div>
         </h1>
-        <p class="hero-sub">刷题 · AI · 圈子</p>
-        <div class="hero-actions">
+        <p ref="heroSubRef" class="hero-sub">刷题 · AI · 圈子</p>
+        <div ref="heroActionsRef" class="hero-actions">
           <SpecularButton
               size="md"
               :radius="999"
@@ -156,7 +170,7 @@ const ghostBtnSpec = computed(() =>
               :speed="0.45"
               follow-mouse
               :proximity="280"
-              :auto-animate="true"
+              :auto-animate="heroVisible && !isScrolling"
               @click="router.push('/practice')"
           >
             开始刷题
@@ -178,7 +192,7 @@ const ghostBtnSpec = computed(() =>
               :speed="0.32"
               follow-mouse
               :proximity="260"
-              :auto-animate="true"
+              :auto-animate="heroVisible && !isScrolling"
               @click="router.push(auth.isLoggedIn ? '/user' : '/login')"
           >
             {{ auth.isLoggedIn ? auth.userName : '登录' }}
@@ -205,6 +219,7 @@ const ghostBtnSpec = computed(() =>
   position: fixed;
   inset: 0;
   z-index: 0;
+  transform-origin: center center;
 }
 
 .home-scrim {
@@ -213,6 +228,12 @@ const ghostBtnSpec = computed(() =>
   z-index: 0;
   pointer-events: none;
   background: linear-gradient(to bottom, transparent 35%, var(--home-scrim) 100%);
+}
+
+.home-bg.is-dormant,
+.home-scrim.is-dormant {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .home-content {

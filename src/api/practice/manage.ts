@@ -11,10 +11,12 @@ import {
   needBool,
   needNum,
   needStr,
+  optBool,
   optNum,
   optStr,
   type PageVO,
 } from './types'
+import { normalizeShareStatus, type ShareStatus } from './shareReview'
 
 export const ALLOWED_IMPORT_EXTENSIONS = ['md', 'markdown', 'txt', 'docx', 'doc'] as const
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024
@@ -42,6 +44,12 @@ export interface MySubject {
   status: number
   questionCount: number
   paperCount: number
+  shareStatus?: ShareStatus
+  submitNote?: string | null
+  reviewNote?: string | null
+  submittedAt?: number | null
+  reviewedAt?: number | null
+  shareReset?: boolean
   createdAt: number | null
   updatedAt: number | null
 }
@@ -227,6 +235,12 @@ export function parseMySubject(raw: unknown, where = 'MySubject'): MySubject {
     status: needNum(o, 'status', where),
     questionCount: needNum(o, 'questionCount', where),
     paperCount: needNum(o, 'paperCount', where),
+    shareStatus: normalizeShareStatus(optStr(o, 'shareStatus', where)),
+    submitNote: optStr(o, 'submitNote', where),
+    reviewNote: optStr(o, 'reviewNote', where),
+    submittedAt: optNum(o, 'submittedAt', where),
+    reviewedAt: optNum(o, 'reviewedAt', where),
+    shareReset: optBool(o, 'shareReset', where) ?? false,
     createdAt: optNum(o, 'createdAt', where),
     updatedAt: optNum(o, 'updatedAt', where),
   }

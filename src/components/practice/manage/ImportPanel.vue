@@ -22,6 +22,7 @@ const emit = defineEmits<{
   goDrill: [subjectId: number]
   viewBatchQuestions: [batchId: number, subjectId: number]
   viewPapers: [subjectId: number]
+  shareSubject: [subjectId: number]
 }>()
 
 const picked = ref<File | null>(null)
@@ -247,6 +248,13 @@ D. double
             去刷这批题
           </button>
           <button
+            class="share-cta"
+            type="button"
+            @click="emit('shareSubject', lastImport.subjectId)"
+          >
+            ↑ 上传至公共题库
+          </button>
+          <button
             class="ghost"
             type="button"
             @click="emit('viewBatchQuestions', lastImport.batchId, lastImport.subjectId)"
@@ -321,6 +329,13 @@ D. double
   border: 1px solid var(--divider); background: var(--p-idle); color: var(--text-secondary);
 }
 .primary { background: var(--primary-500); border-color: var(--primary-500); color: var(--primary-contrast); }
+.share-cta {
+  padding: 8px 14px; border-radius: 9px; font: inherit; font-weight: 650; cursor: pointer;
+  border: 1px solid rgba(2, 132, 199, 0.4); background: rgba(2, 132, 199, 0.12); color: #0284c7;
+}
+:global(.practice-shell.dark) .share-cta {
+  border-color: rgba(56, 189, 248, 0.48); background: rgba(56, 189, 248, 0.16); color: #38bdf8;
+}
 .primary:disabled, .ghost:disabled { opacity: .55; cursor: default; }
 .inline-err { margin: 0; font-size: 12px; color: var(--p-wrong); }
 .result-card { border-color: var(--glass-border-strong); }

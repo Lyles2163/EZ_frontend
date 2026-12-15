@@ -1,11 +1,14 @@
 <!-- src/views/Practice/Manage.vue -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import JellyRadio, { type JellyRadioItem } from '../../components/JellyRadio.vue'
 import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
+import ShareStatusBadge from '../../components/practice/ShareStatusBadge.vue'
+import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
 import ImportPanel from '../../components/practice/manage/ImportPanel.vue'
+import OjManageTab from '../../components/practice/manage/OjManageTab.vue'
 import PaperPackModal from '../../components/practice/manage/PaperPackModal.vue'
 import QuestionEditorModal from '../../components/practice/manage/QuestionEditorModal.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
@@ -23,21 +26,54 @@ import {
   type UploadImportPayload,
 } from '../../api/practice/manage'
 import { usePracticeManage } from '../../composables/usePracticeManage'
+import { useSubjects } from '../../composables/useSubjects'
 import { usePracticeStore } from '../../stores/practice'
+import {
+  shareActionButtonLabel,
+  shareStatusTone,
+  type ShareStatusResult,
+} from '../../api/practice/shareReview'
 import { formatDateTime } from '../../utils/datetime'
 
-type TabKey = 'import' | 'questions' | 'batches' | 'collections'
+type TabKey = 'import' | 'questions' | 'oj' | 'batches' | 'collections'
 
+const route = useRoute()
 const router = useRouter()
 const theme = useTheme()
 const practiceStore = usePracticeStore()
+const { reload: reloadPublicSubjects } = useSubjects()
 const m = usePracticeManage()
 
-const activeTab = ref<TabKey>('import')
+function resolveTabFromQuery(raw: unknown): TabKey {
+  if (raw === 'questions' || raw === 'oj' || raw === 'batches' || raw === 'collections') {
+    return raw
+  }
+  return 'import'
+}
+
+const activeTab = ref<TabKey>(resolveTabFromQuery(route.query.tab))
+
+watch(
+  () => route.query.tab,
+  next => {
+    if (next) activeTab.value = resolveTabFromQuery(next)
+  },
+)
+
+watch(
+  () => route.query.shareSubjectId,
+  next => {
+    const shareId = Number(Array.isArray(next) ? next[0] : next)
+    if (Number.isInteger(shareId) && shareId > 0) {
+      void openSubjectShareById(shareId)
+    }
+  },
+)
 
 const tabItems = computed<JellyRadioItem[]>(() => [
   { value: 'import', label: '上传导入' },
   { value: 'questions', label: `题目管理 (${m.questionPage.total})` },
+  { value: 'oj', label: '编程题 OJ' },
   { value: 'batches', label: `导入记录 (${m.batchPage.total})` },
   { value: 'collections', label: `科目与套卷 (${m.subjects.value.length}/${m.paperPage.total})` },
 ])
@@ -55,9 +91,75 @@ const radioPalette = computed(() =>
 )
 
 function onTabChange(val: string): void {
-  if (val === 'import' || val === 'questions' || val === 'batches' || val === 'collections') {
+  if (val === 'import' || val === 'questions' || val === 'oj' || val === 'batches' || val === 'collections') {
     activeTab.value = val
   }
+}
+
+// ---- 个人科目共享审核弹窗 ----
+const shareSubjectModalOpen = ref(false)
+const shareSubjectTarget = ref<MySubject | null>(null)
+
+const selectedQuestionSubject = computed<MySubject | null>(() => {
+  const sid = m.questionFilter.subjectId
+  if (sid == null) return null
+  return m.subjects.value.find(s => s.id === sid) ?? null
+})
+
+const shareSubjectDisabledReason = computed<string | null>(() => {
+  const s = shareSubjectTarget.value
+  if (!s) return null
+  if (s.status !== 1) return '该个人科目当前处于停用状态，请先在「科目与套卷」中启用后再上传至公共题库'
+  if (s.questionCount <= 0) return '该个人科目下暂无题目，请先导入或新增至少 1 道启用题目后再上传至公共题库'
+  return null
+})
+
+function findSubjectById(subjectId: number | null | undefined): MySubject | null {
+  if (subjectId == null) return null
+  return m.subjects.value.find(s => s.id === subjectId) ?? null
+}
+
+function openSubjectShareModal(s: MySubject): void {
+  shareSubjectTarget.value = s
+  shareSubjectModalOpen.value = true
+}
+
+async function openSubjectShareById(subjectId: number): Promise<void> {
+  let target = findSubjectById(subjectId)
+  if (!target) {
+    await m.loadSubjects()
+    target = findSubjectById(subjectId)
+  }
+  if (!target) {
+    m.error.value = '未找到对应的个人科目，可能已被删除'
+    return
+  }
+  openSubjectShareModal(target)
+}
+
+function openQuickShareEntry(): void {
+  if (m.subjects.value.length === 1) {
+    openSubjectShareModal(m.subjects.value[0]!)
+    return
+  }
+  activeTab.value = 'collections'
+}
+
+function onSubjectShareUpdated(res: ShareStatusResult): void {
+  if (shareSubjectTarget.value && shareSubjectTarget.value.id === res.resourceId) {
+    shareSubjectTarget.value = {
+      ...shareSubjectTarget.value,
+      shareStatus: res.shareStatus,
+      submitNote: res.submitNote,
+      reviewNote: res.reviewNote,
+      submittedAt: res.submittedAt,
+      reviewedAt: res.reviewedAt,
+    }
+  }
+  m.notice.value = res.shareStatus === 'PENDING'
+    ? '已提交管理员审核，审核通过后该科目将自动上传至全站公共题库'
+    : '个人科目共享状态已更新'
+  void Promise.all([m.loadSubjects(), reloadPublicSubjects()])
 }
 
 // ---- 题目编辑与打包弹窗 ----
@@ -90,8 +192,13 @@ const allCurrentSelected = computed(() =>
   && m.questions.value.every(q => m.selectedQuestionIds.value.includes(q.questionId)),
 )
 
-onMounted(() => {
-  void m.refreshAll()
+onMounted(async () => {
+  await m.refreshAll()
+  const rawShareId = route.query.shareSubjectId
+  const shareId = Number(Array.isArray(rawShareId) ? rawShareId[0] : rawShareId)
+  if (Number.isInteger(shareId) && shareId > 0) {
+    await openSubjectShareById(shareId)
+  }
 })
 
 function goDrillSubject(subjectId: number): void {
@@ -347,16 +454,57 @@ function formatSize(bytes: number): string {
     </div>
 
     <!-- Tab 1: 文档上传导入 -->
-    <ImportPanel
-      v-if="activeTab === 'import'"
-      :subjects="m.subjects.value"
-      :uploading="m.uploading.value"
-      :last-import="m.lastImport.value"
-      @upload="onUpload"
-      @go-drill="goDrillSubject"
-      @view-batch-questions="viewBatchQuestions"
-      @view-papers="viewPapersBySubject"
-    />
+    <div v-if="activeTab === 'import'" class="panel">
+      <ImportPanel
+        :subjects="m.subjects.value"
+        :uploading="m.uploading.value"
+        :last-import="m.lastImport.value"
+        @upload="onUpload"
+        @go-drill="goDrillSubject"
+        @view-batch-questions="viewBatchQuestions"
+        @view-papers="viewPapersBySubject"
+        @share-subject="openSubjectShareById"
+      />
+
+      <section v-if="m.subjects.value.length > 0" class="quick-share-card glass-lite">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">我的个人题库 · 上传至公共题库</h2>
+            <p class="muted">将已整理好的个人科目提交管理员审核，审核通过后即公开至全站公共题库供大家练习</p>
+          </div>
+          <button class="ghost" type="button" @click="activeTab = 'collections'">
+            管理全部科目 →
+          </button>
+        </div>
+
+        <ul class="quick-share-list">
+          <li v-for="s in m.subjects.value" :key="s.id" class="quick-share-row">
+            <div class="quick-share-info">
+              <strong class="quick-share-name">{{ s.name }}</strong>
+              <span class="tag">{{ s.questionCount }} 题</span>
+              <ShareStatusBadge :status="s.shareStatus" compact />
+              <span v-if="s.status !== 1" class="tag tag--off">已停用</span>
+            </div>
+            <div class="row-acts">
+              <button
+                v-if="s.status === 1 && s.questionCount > 0"
+                class="ghost"
+                type="button"
+                @click="goDrillSubject(s.id)"
+              >去刷题</button>
+              <button
+                class="share-act-btn"
+                :class="`is-${shareStatusTone(s.shareStatus)}`"
+                type="button"
+                @click="openSubjectShareModal(s)"
+              >
+                {{ shareActionButtonLabel(s.shareStatus) }}
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </div>
 
     <!-- Tab 2: 个人题目管理 -->
     <div v-else-if="activeTab === 'questions'" class="panel">
@@ -391,6 +539,31 @@ function formatSize(bytes: number): string {
         />
         <button class="ghost" type="button" @click="applyQuestionFilter">查询</button>
         <button class="primary" type="button" @click="openCreateQuestion">+ 手动新增题目</button>
+      </div>
+
+      <div v-if="selectedQuestionSubject" class="subject-share-bar glass-lite">
+        <div class="subject-share-meta">
+          <span>当前科目：<strong>{{ selectedQuestionSubject.name }}</strong></span>
+          <span class="tag">{{ selectedQuestionSubject.questionCount }} 题</span>
+          <ShareStatusBadge :status="selectedQuestionSubject.shareStatus" compact />
+        </div>
+        <button
+          class="share-act-btn"
+          :class="`is-${shareStatusTone(selectedQuestionSubject.shareStatus)}`"
+          type="button"
+          @click="openSubjectShareModal(selectedQuestionSubject)"
+        >
+          ↑ {{ shareActionButtonLabel(selectedQuestionSubject.shareStatus) }}
+        </button>
+      </div>
+
+      <div v-else-if="m.subjects.value.length > 0" class="subject-share-bar glass-lite">
+        <span class="muted">
+          想把个人题库上传到公共题库？可在上方选择具体科目后直接提交，或一键进入科目上传列表。
+        </span>
+        <button class="share-act-btn" type="button" @click="openQuickShareEntry">
+          ↑ {{ m.subjects.value.length === 1 ? shareActionButtonLabel(m.subjects.value[0]?.shareStatus) : '上传个人题库至公共题库' }}
+        </button>
       </div>
 
       <div v-if="m.questionFilter.batchId !== null" class="batch-pill">
@@ -482,6 +655,9 @@ function formatSize(bytes: number): string {
       </footer>
     </div>
 
+    <!-- Tab 2.5: 编程题 OJ 导入与管理 -->
+    <OjManageTab v-else-if="activeTab === 'oj'" />
+
     <!-- Tab 3: 导入记录 -->
     <div v-else-if="activeTab === 'batches'" class="panel">
       <div class="toolbar glass-lite">
@@ -522,6 +698,15 @@ function formatSize(bytes: number): string {
             </ul>
           </div>
           <div class="row-acts">
+            <button
+              v-if="findSubjectById(b.subjectId)"
+              class="share-act-btn"
+              :class="`is-${shareStatusTone(findSubjectById(b.subjectId)?.shareStatus)}`"
+              type="button"
+              @click="openSubjectShareById(b.subjectId)"
+            >
+              {{ shareActionButtonLabel(findSubjectById(b.subjectId)?.shareStatus) }}
+            </button>
             <button class="ghost" type="button" @click="viewBatchQuestions(b.id, b.subjectId)">
               查看本批题目
             </button>
@@ -567,15 +752,29 @@ function formatSize(bytes: number): string {
           <article v-for="s in m.subjects.value" :key="s.id" class="entity-card glass-lite">
             <div class="q-top">
               <strong>{{ s.name }}</strong>
-              <span class="tag" :class="s.status === 1 ? 'tag--ok' : 'tag--off'">
-                {{ s.status === 1 ? '启用' : '停用' }}
-              </span>
+              <div class="row-acts">
+                <ShareStatusBadge :status="s.shareStatus" compact />
+                <span class="tag" :class="s.status === 1 ? 'tag--ok' : 'tag--off'">
+                  {{ s.status === 1 ? '启用' : '停用' }}
+                </span>
+              </div>
             </div>
             <p class="muted desc">{{ s.description || '暂无描述' }}</p>
             <p class="muted stats">题目 {{ s.questionCount }} 道 · 套卷 {{ s.paperCount }} 份</p>
+            <p v-if="s.shareStatus === 'REJECTED' && s.reviewNote" class="share-reject-tip">
+              审核意见：{{ s.reviewNote }}
+            </p>
             <div class="row-acts">
               <button v-if="s.status === 1 && s.questionCount > 0" class="primary" type="button" @click="goDrillSubject(s.id)">
                 去刷题
+              </button>
+              <button
+                class="share-act-btn"
+                :class="`is-${shareStatusTone(s.shareStatus)}`"
+                type="button"
+                @click="openSubjectShareModal(s)"
+              >
+                {{ shareActionButtonLabel(s.shareStatus) }}
               </button>
               <button class="ghost" type="button" @click="openEditSubject(s)">编辑</button>
               <button class="danger" type="button" @click="onDeleteSubject(s)">删除</button>
@@ -655,6 +854,20 @@ function formatSize(bytes: number): string {
       :selected-questions="selectedQuestions"
       @close="packOpen = false"
       @confirm="onConfirmPack"
+    />
+
+    <!-- 个人科目共享审核弹窗 -->
+    <ShareSubmitModal
+      :open="shareSubjectModalOpen"
+      resource-type="SUBJECT"
+      :resource-id="shareSubjectTarget?.id ?? null"
+      :resource-title="shareSubjectTarget?.name ?? ''"
+      :share-status="shareSubjectTarget?.shareStatus"
+      :review-note="shareSubjectTarget?.reviewNote"
+      :submit-note="shareSubjectTarget?.submitNote"
+      :disabled-submit-reason="shareSubjectDisabledReason"
+      @close="shareSubjectModalOpen = false"
+      @updated="onSubjectShareUpdated"
     />
 
     <!-- 个人科目新建/编辑弹窗 -->
@@ -779,6 +992,50 @@ function formatSize(bytes: number): string {
   background: var(--glass-bg); font-size: 12px; color: var(--text-secondary);
 }
 .link-btn { border: 0; background: transparent; color: var(--primary-500); font: inherit; cursor: pointer; }
+.share-act-btn {
+  padding: 6px 11px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer;
+  border: 1px solid rgba(2, 132, 199, 0.4); background: rgba(2, 132, 199, 0.12); color: #0284c7;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+:global(.practice-shell.dark) .share-act-btn {
+  border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.14); color: #38bdf8;
+}
+.share-act-btn:hover { background: rgba(56, 189, 248, 0.22); }
+.share-act-btn.is-pending {
+  color: var(--p-pending); background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.38);
+}
+.share-act-btn.is-correct {
+  color: var(--p-correct); background: rgba(52, 211, 153, 0.14); border-color: rgba(52, 211, 153, 0.38);
+}
+.share-act-btn.is-wrong {
+  color: var(--p-wrong); background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.4);
+}
+.quick-share-card {
+  padding: 16px; border: 1px solid var(--divider); border-radius: 12px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.quick-share-list {
+  margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px;
+}
+.quick-share-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--p-border); background: var(--p-surface-2);
+}
+.quick-share-info {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;
+}
+.quick-share-name { font-size: 13.5px; color: var(--text-primary); }
+.subject-share-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border: 1px solid var(--divider); border-radius: 12px;
+}
+.subject-share-meta {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary);
+}
+.share-reject-tip {
+  margin: 0; padding: 6px 9px; border-radius: 8px; font-size: 12px;
+  color: var(--p-wrong); background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.34);
+}
 .select-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   padding: 4px 2px;

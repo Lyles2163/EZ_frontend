@@ -142,3 +142,96 @@ describe('收藏以后端返回值为准', () => {
     expect(drill.favorited.value).toBe(true)
   })
 })
+
+describe('超过 100 题的大题库答题卡全量加载', () => {
+  function makePage(subjectId: number, pageNum: number, total: number, favId?: number) {
+    const pageSize = 100
+    const pages = Math.ceil(total / pageSize)
+    const start = (pageNum - 1) * pageSize
+    const count = Math.max(0, Math.min(pageSize, total - start))
+    const list = Array.from({ length: count }, (_, i) => {
+      const idx = start + i + 1
+      const qid = subjectId * 10000 + idx
+      return {
+        index: idx,
+        questionId: qid,
+        type: 1,
+        difficulty: 1,
+        tags: [],
+        answerStatus: idx % 3 === 0 ? 1 : 0,
+        favorited: qid === favId,
+      }
+    })
+    return { pageNum, pageSize, total, pages, list }
+  }
+
+  it('250 题自动续拉第 1~3 页，答题卡完整渲染 250 格并同步第 3 页题目的收藏态', async () => {
+    const favQuestionId = 10210
+    const pageRequests: number[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(String(url), 'http://localhost')
+      let data: unknown = null
+      if (u.pathname.includes('/question/page')) {
+        const pageNum = Number(u.searchParams.get('pageNum') ?? 1)
+        pageRequests.push(pageNum)
+        data = makePage(1, pageNum, 250, favQuestionId)
+      } else if (u.pathname.includes('/question/current')) {
+        data = {
+          ...F.QUESTION_CURRENT_OK,
+          question: { ...F.QUESTION_CURRENT_OK.question, questionId: favQuestionId, index: 210 },
+        }
+      } else {
+        throw new Error(`未预期的请求：${url}`)
+      }
+      return new Response(JSON.stringify({ code: 1, msg: 'success', data }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+
+    const drill = useDrill(subjectOne)
+    await Promise.all([drill.open({ kind: 'question', questionId: favQuestionId }), drill.loadCard()])
+
+    expect(pageRequests).toEqual([1, 2, 3])
+    expect(drill.cardTotal.value).toBe(250)
+    expect(drill.cardLoading.value).toBe(false)
+    expect(drill.cardCells.value).toHaveLength(250)
+    expect(drill.cardCells.value[0]?.index).toBe(1)
+    expect(drill.cardCells.value[100]?.index).toBe(101)
+    expect(drill.cardCells.value[249]?.index).toBe(250)
+    expect(drill.favorited.value).toBe(true)
+  })
+
+  it('续拉过程中切换科目时丢弃旧科目的在途分页，且保留已加载页的本地作答补丁', async () => {
+    let currentSubjectId = 1
+    let releasePage2!: () => void
+    const page2Gate = new Promise<void>(resolve => { releasePage2 = resolve })
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(String(url), 'http://localhost')
+      const sid = Number(u.searchParams.get('subjectId') ?? 1)
+      const pageNum = Number(u.searchParams.get('pageNum') ?? 1)
+      if (sid === 1 && pageNum === 2) {
+        await page2Gate
+      }
+      const data = sid === 1 ? makePage(1, pageNum, 150) : makePage(2, pageNum, 20)
+      return new Response(JSON.stringify({ code: 1, msg: 'success', data }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+
+    const drill = useDrill(() => currentSubjectId)
+    const firstLoad = drill.loadCard()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // 切到科目 2（只有 20 题），再放行科目 1 的第 2 页
+    currentSubjectId = 2
+    await drill.loadCard()
+    releasePage2()
+    await firstLoad
+
+    expect(drill.cardTotal.value).toBe(20)
+    expect(drill.cardCells.value).toHaveLength(20)
+    expect(drill.cardCells.value[0]?.questionId).toBe(20001)
+  })
+})

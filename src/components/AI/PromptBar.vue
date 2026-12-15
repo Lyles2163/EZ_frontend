@@ -56,7 +56,9 @@ interface PromptBarProps {
   efforts?: string[];
   defaultEffort?: string;
   busy?: boolean;
-  onAttach?: () => AttachResult;
+  /** 外部挂载了文件附件（例如拖拽到 Chat 输入坞的文档）时允许空文本直接点击发送 */
+  hasExternalAttachments?: boolean;
+  onAttach?: (sourceKey?: string) => AttachResult;
   onDictate?: () => DictateResult;
   background?: string;
   color?: string;
@@ -159,6 +161,7 @@ const props = withDefaults(defineProps<PromptBarProps>(), {
   efforts: undefined,
   defaultEffort: '',
   busy: false,
+  hasExternalAttachments: false,
   onAttach: undefined,
   onDictate: undefined,
   background: '#27272a',
@@ -230,7 +233,9 @@ const list = computed<Row[]>(() => {
   return [];
 });
 const cursor = computed(() => Math.min(active.value, Math.max(0, list.value.length - 1)));
-const canSend = computed(() => draft.value.trim().length > 0 || attachments.value.length > 0);
+const canSend = computed(() =>
+  draft.value.trim().length > 0 || attachments.value.length > 0 || props.hasExternalAttachments
+);
 const armed = computed(() => props.busy || canSend.value);
 const level = computed(() => effortList.value[effortIndex.value] ?? '');
 const maxed = computed(() => effortList.value.length > 1 && effortIndex.value === effortList.value.length - 1);
@@ -498,7 +503,7 @@ const pick = (row: Row) => {
   const head = token.value ? draft.value.slice(0, token.value.start) : draft.value;
   if ((row as PromptBarSource).attach) {
     draft.value = head;
-    Promise.resolve(props.onAttach?.()).then(files => {
+    Promise.resolve(props.onAttach?.(row.key)).then(files => {
       if (!files) return;
       attachments.value = [...attachments.value, ...(Array.isArray(files) ? files : [files])];
     });

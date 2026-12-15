@@ -77,6 +77,10 @@ export function setTokenGetter(get: () => string | null): void {
   tokenGetter = get
 }
 
+export function getAuthToken(): string | null {
+  return tokenGetter()
+}
+
 export function setUnauthorizedHandler(fn: (reason: AuthError) => void): void {
   unauthorizedHandler = fn
 }

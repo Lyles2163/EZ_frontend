@@ -6,12 +6,21 @@ import JellyRadio, { type JellyRadioItem } from '../../components/JellyRadio.vue
 import SpecularButton from '../../components/button/SpecularButton.vue'
 import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
+import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
 import { formatDateTime } from '../../utils/datetime'
+import {
+  shareActionButtonLabel,
+  shareStatusTone,
+  subjectBadgeMeta,
+  subjectScopeMatches,
+  type ShareStatusResult,
+  type SubjectScopeFilter,
+} from '../../api/practice/shareReview'
 import type { SubjectItem } from '../../api/practice/types'
 
 const router = useRouter()
@@ -20,8 +29,7 @@ const { subjects, loading, error, reload, ensure, store } = useSubjects()
 
 onMounted(ensure)
 
-type ScopeFilter = 'all' | 'public' | 'personal'
-const scope = ref<ScopeFilter>('all')
+const scope = ref<SubjectScopeFilter>('all')
 
 const hasPersonalSubjects = computed(() => subjects.value.some(s => s.personal))
 
@@ -31,11 +39,39 @@ const scopeItems: JellyRadioItem[] = [
   { value: 'personal', label: '个人题库' },
 ]
 
-const filteredSubjects = computed(() => {
-  if (scope.value === 'public') return subjects.value.filter(s => !s.personal)
-  if (scope.value === 'personal') return subjects.value.filter(s => !!s.personal)
-  return subjects.value
+const filteredSubjects = computed(() =>
+  subjects.value.filter(s => subjectScopeMatches(s, scope.value)),
+)
+
+const shareModalOpen = ref(false)
+const shareTarget = ref<SubjectItem | null>(null)
+const shareNotice = ref<string | null>(null)
+
+const shareDisabledReason = computed(() => {
+  const t = shareTarget.value
+  if (!t) return null
+  if (t.questionCount <= 0) return '该个人题库暂无启用题目，请先导入或添加至少 1 道题目后再上传至公共题库'
+  return null
 })
+
+function openShareModal(s: SubjectItem): void {
+  shareTarget.value = s
+  shareModalOpen.value = true
+}
+
+function onShareUpdated(res: ShareStatusResult): void {
+  if (shareTarget.value && shareTarget.value.id === res.resourceId) {
+    shareTarget.value = {
+      ...shareTarget.value,
+      shareStatus: res.shareStatus,
+      shared: res.shareStatus === 'APPROVED',
+    }
+  }
+  shareNotice.value = res.shareStatus === 'PENDING'
+    ? '已提交管理员审核，审核通过后该个人题库将自动上传至公共题库'
+    : '该个人题库的公共共享状态已更新'
+  void reload()
+}
 
 const totals = computed(() => {
   let questions = 0
@@ -279,6 +315,10 @@ function onScopeChange(val: string): void {
     />
 
     <ErrorBar v-if="error" :message="error" @dismiss="dismissError" />
+    <div v-if="shareNotice" class="share-notice" role="status">
+      <span>{{ shareNotice }}</span>
+      <button type="button" class="share-notice-close" aria-label="关闭提示" @click="shareNotice = null">✕</button>
+    </div>
 
     <!-- 科目分组筛选条 -->
     <div v-if="subjects.length > 0" class="section-bar">
@@ -326,19 +366,25 @@ function onScopeChange(val: string): void {
         :fill-opacity="theme === 'dark' ? 0.28 : 0.18"
         class-name="card-shell"
       >
-        <button
+        <div
           class="sub-card"
-          type="button"
+          role="button"
+          tabindex="0"
           :style="{ '--card-accent': cardPalette(idx).accent }"
           @click="open(s)"
+          @keydown.enter.prevent="open(s)"
+          @keydown.space.prevent="open(s)"
         >
           <div class="sub-head">
             <div class="sub-icon">{{ s.name.slice(0, 1) }}</div>
             <div class="sub-title-col">
               <div class="sub-title-row">
                 <span class="sub-name">{{ s.name }}</span>
-                <span class="sub-badge" :class="{ 'is-personal': s.personal }">
-                  {{ s.personal ? '个人题库' : '公共题库' }}
+                <span
+                  class="sub-badge"
+                  :class="`is-${subjectBadgeMeta(s).tone}`"
+                >
+                  {{ subjectBadgeMeta(s).label }}
                 </span>
               </div>
               <p class="sub-desc">{{ s.description || '涵盖高频考点与解析，点击进入专注刷题。' }}</p>
@@ -362,12 +408,42 @@ function onScopeChange(val: string): void {
           </dl>
 
           <footer class="sub-foot">
-            <span class="sub-last">上次作答：{{ formatDateTime(s.lastAnswerAt) }}</span>
-            <span class="sub-enter">进入练习 →</span>
+            <div v-if="s.personal" class="sub-share-row">
+              <button
+                type="button"
+                class="sub-share-btn"
+                :class="`is-${shareStatusTone(s.shareStatus)}`"
+                @click.stop="openShareModal(s)"
+                @keydown.enter.stop
+                @keydown.space.stop
+              >
+                <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span>{{ shareActionButtonLabel(s.shareStatus) }}</span>
+              </button>
+            </div>
+            <div class="sub-foot-meta">
+              <span class="sub-last">上次作答：{{ formatDateTime(s.lastAnswerAt) }}</span>
+              <span class="sub-enter">进入练习 →</span>
+            </div>
           </footer>
-        </button>
+        </div>
       </BorderGlow>
     </div>
+
+    <ShareSubmitModal
+      :open="shareModalOpen"
+      resource-type="SUBJECT"
+      :resource-id="shareTarget?.id ?? null"
+      :resource-title="shareTarget?.name ?? ''"
+      :share-status="shareTarget?.shareStatus"
+      :disabled-submit-reason="shareDisabledReason"
+      @close="shareModalOpen = false"
+      @updated="onShareUpdated"
+    />
   </section>
 </template>
 
@@ -612,8 +688,48 @@ function onScopeChange(val: string): void {
   border-color: rgba(192, 132, 252, 0.32);
 }
 
+.sub-badge.is-shared {
+  color: var(--p-correct);
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.34);
+}
+
+.sub-badge.is-pending {
+  color: var(--p-pending);
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.36);
+}
+
+.sub-badge.is-rejected {
+  color: var(--p-wrong);
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.36);
+}
+
 .subject-page.is-light .sub-badge.is-personal {
   color: #7c3aed;
+}
+
+.share-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(52, 211, 153, 0.12);
+  color: var(--p-correct);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.share-notice-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
 }
 
 .sub-desc {
@@ -696,10 +812,73 @@ function onScopeChange(val: string): void {
   padding-top: 10px;
   border-top: 1px solid var(--p-border);
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.sub-foot-meta {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+}
+
+.sub-share-row {
+  display: flex;
+  align-items: center;
+}
+
+.sub-share-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.44);
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 140ms ease;
+}
+
+.sub-share-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.68);
+  transform: translateY(-1px);
+}
+
+.subject-page.is-light .sub-share-btn {
+  color: #0284c7;
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.34);
+}
+
+.subject-page.is-light .sub-share-btn:hover {
+  background: rgba(2, 132, 199, 0.17);
+}
+
+.sub-share-btn.is-pending {
+  color: var(--p-pending);
+  background: rgba(251, 191, 36, 0.13);
+  border-color: rgba(251, 191, 36, 0.38);
+}
+
+.sub-share-btn.is-correct {
+  color: var(--p-correct);
+  background: rgba(52, 211, 153, 0.13);
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
+.sub-share-btn.is-wrong {
+  color: var(--p-wrong);
+  background: rgba(248, 113, 113, 0.13);
+  border-color: rgba(248, 113, 113, 0.4);
 }
 
 .sub-last {

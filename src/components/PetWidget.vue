@@ -11,6 +11,8 @@ import * as pet from '../services/petApi'
 import { petBus } from '../services/petBus'
 import type { WorkState } from '../services/petApi'
 import { useAuthStore } from '../stores/auth'
+import { useStudyPlanStore } from '../stores/studyPlan'
+import { computeRemainingMs, formatCountdownClock } from '../stores/studyPlanEngine'
 
 const props = withDefaults(defineProps<{
   /** 默认宠物 id。dsh-pet 默认配置里是 "main"。 */
@@ -19,11 +21,12 @@ const props = withDefaults(defineProps<{
   src?: string
 }>(), {
   petId: 'main',
-  src: '/PetWidget/index.html',
+  src: '/PetWidget/index.html?sizeScale=0.55',
 })
 
 const router = useRouter()
 const auth = useAuthStore()
+const studyPlanStore = useStudyPlanStore()
 const ready = ref(false)
 const frameRef = ref<HTMLIFrameElement | null>(null)
 
@@ -164,6 +167,18 @@ function onPetMessage(ev: MessageEvent): void {
     void reportTodayStudyStats()
     return
   }
+  if (d.action === 'study-plan') {
+    hovering = false
+    busy = false
+    setPointerMode(false)
+    const nearest = studyPlanStore.runningPlans[0]
+    studyPlanStore.openModal(nearest ? { planId: nearest.id } : {})
+    if (nearest && nearest.status === 'running') {
+      const clock = formatCountdownClock(computeRemainingMs(nearest.endAt, Date.now()))
+      void say(`计划「${nearest.title}」正在进行中，还剩 ${clock}，加油！`, { duration: 5000 })
+    }
+    return
+  }
   if (Array.isArray(d.rects)) rects = d.rects
   if (typeof d.busy === 'boolean') busy = d.busy
   if (typeof d.hover === 'boolean') hovering = d.hover // 覆盖宿主那份陈旧值
@@ -211,6 +226,32 @@ onMounted(() => {
       void setWorkStatus(state as WorkState, task as string | undefined)
     }),
     petBus.on('work-status:clear', () => {
+      void clearWorkStatus()
+    }),
+    petBus.on('plan:started', (title, endLabel) => {
+      const label = `计划：${String(title).slice(0, 14)} · 截至 ${String(endLabel)}`
+      void setWorkStatus('working', label)
+      void say(`计划「${String(title)}」启动啦，我会在 ${String(endLabel)} 提醒你！`, { duration: 4800 })
+    }),
+    petBus.on('plan:due', (title) => {
+      void clearWorkStatus().then(() =>
+        sayWithAnim(
+          `时间到啦！计划「${String(title)}」到结束时间了，快来做自我评价与复盘吧~`,
+          '点击回应-开心跃动',
+          { duration: 7000 },
+        ),
+      )
+    }),
+    petBus.on('plan:completed', (title) => {
+      void clearWorkStatus().then(() =>
+        sayWithAnim(
+          `太棒了！计划「${String(title)}」复盘归档完成，继续保持节奏~`,
+          '点击回应-开心跃动',
+          { duration: 6000 },
+        ),
+      )
+    }),
+    petBus.on('plan:clear', () => {
       void clearWorkStatus()
     }),
   )

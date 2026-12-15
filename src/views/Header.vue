@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import JellyRadio, { type JellyRadioItem } from '../components/JellyRadio.vue'
 import SpecularButton from '../components/button/SpecularButton.vue'
 import { useUserAvatar } from '../composables/useUserAvatar'
+import { prefetchTopModule } from '../router'
 import { useAuthStore } from '../stores/auth'
 
 const props = defineProps<{
@@ -35,6 +36,17 @@ const activePath = computed(() =>
 
 const navigateTo = (path: string) => {
   if (path !== route.path) router.push(path)
+}
+
+/** 鼠标悬停或键盘聚焦导航项时，静默预热对应顶层模块异步分包 */
+const onNavIntent = (event: Event) => {
+  const target = event.target as HTMLElement | null
+  const btn = target?.closest('button[role="radio"]')
+  if (!btn || !btn.parentElement) return
+  const buttons = Array.from(btn.parentElement.querySelectorAll('button[role="radio"]'))
+  const idx = buttons.indexOf(btn)
+  const item = navigationItems[idx]
+  if (item) prefetchTopModule(item.value)
 }
 
 const auth = useAuthStore()
@@ -90,7 +102,7 @@ const specularProps = computed(() => {
     <div class="header-container">
       <div class="logo">EZ-Up</div>
 
-      <div class="nav-wrapper">
+      <div class="nav-wrapper" @pointerover="onNavIntent" @focusin="onNavIntent">
         <JellyRadio
             :items="navigationItems"
             :value="activePath"
@@ -152,6 +164,7 @@ const specularProps = computed(() => {
               type="button"
               class="user-chip glass-lite"
               :title="auth.userName"
+              @pointerenter="prefetchTopModule('/user')"
               @click="navigateTo('/user')"
           >
             <span class="user-avatar" :class="{ 'has-photo': hasAvatarPhoto }" aria-hidden="true">
@@ -204,6 +217,7 @@ const specularProps = computed(() => {
             :proximity="250"
             :auto-animate="false"
             :background-color="specularProps.backgroundColor"
+            @pointerenter="prefetchTopModule('/login')"
             @click="goLogin"
         >
           登录

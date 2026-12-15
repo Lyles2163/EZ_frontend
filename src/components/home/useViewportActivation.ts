@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, readonly, ref, type Ref } from 'vue'
 
 export function pickActiveSectionId(
   orderedIds: readonly string[],
@@ -20,10 +20,124 @@ export function pickActiveSectionId(
 }
 
 /**
- * 视口懒激活与离屏复原：
- * - 当章节进入预热缓冲区（默认 220px）时懒挂载内部 vuebits 画布并触发入场动效；
- * - 当开启 resetOnExit 时，章节完全滚离远端缓冲带（520px）后自动卸载归位，
- *   下次用户再次滚回时重新触发灵动的懒加载聚拢/充气入场，同时释放离屏 WebGL 上下文。
+ * 纯函数判定：仅在队列非空且当前不处于活跃滚动手势中时，才允许触发重型 WebGL/Canvas 编译挂载。
+ */
+export function shouldDrainMountQueue(isScrolling: boolean, queueSize: number): boolean {
+  return !isScrolling && queueSize > 0
+}
+
+/* ==========================================================================
+   全局滚动活跃态总线：
+   1) 滚动期间推迟重型 WebGL 着色器编译，彻底消灭“边滚边顿”；
+   2) 供首屏全屏 AeroShards / SpecularButton 在猛滚期间自动降频/暂停，释放 GPU 合成带宽。
+   ========================================================================== */
+
+const SCROLL_IDLE_MS = 150
+const STAGGER_GAP_MS = 72
+
+const isScrollingRef = ref(false)
+let scrollConsumers = 0
+let scrollListening = false
+let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null
+
+const mountQueue: Array<() => void> = []
+let queueTimer: ReturnType<typeof setTimeout> | null = null
+
+function handleGlobalScrollPulse() {
+  if (!isScrollingRef.value) {
+    isScrollingRef.value = true
+  }
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
+  scrollIdleTimer = setTimeout(() => {
+    scrollIdleTimer = null
+    isScrollingRef.value = false
+    if (shouldDrainMountQueue(false, mountQueue.length)) {
+      scheduleMountDrain(16)
+    }
+  }, SCROLL_IDLE_MS)
+}
+
+function retainScrollActivity() {
+  scrollConsumers += 1
+  if (scrollListening || typeof window === 'undefined') return
+  scrollListening = true
+  window.addEventListener('scroll', handleGlobalScrollPulse, { passive: true })
+}
+
+function releaseScrollActivity() {
+  scrollConsumers = Math.max(0, scrollConsumers - 1)
+  if (scrollConsumers > 0 || !scrollListening || typeof window === 'undefined') return
+  scrollListening = false
+  window.removeEventListener('scroll', handleGlobalScrollPulse)
+  if (scrollIdleTimer) {
+    clearTimeout(scrollIdleTimer)
+    scrollIdleTimer = null
+  }
+  isScrollingRef.value = false
+}
+
+export function useScrollActivity(): Readonly<Ref<boolean>> {
+  onMounted(() => {
+    retainScrollActivity()
+  })
+  onBeforeUnmount(() => {
+    releaseScrollActivity()
+  })
+  return readonly(isScrollingRef)
+}
+
+function drainOneMountTask() {
+  queueTimer = null
+  if (!shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) {
+    return
+  }
+  const next = mountQueue.shift()
+  if (next) next()
+  if (mountQueue.length > 0) {
+    scheduleMountDrain(STAGGER_GAP_MS)
+  }
+}
+
+function scheduleMountDrain(delayMs = 24) {
+  if (queueTimer !== null || typeof window === 'undefined') return
+  if (!shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) return
+
+  queueTimer = setTimeout(() => {
+    queueTimer = null
+    if (!shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) return
+    const idle = (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+    }).requestIdleCallback
+    if (typeof idle === 'function') {
+      idle(() => {
+        if (shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) {
+          drainOneMountTask()
+        }
+      }, { timeout: 220 })
+    } else {
+      window.requestAnimationFrame(drainOneMountTask)
+    }
+  }, delayMs)
+}
+
+export function enqueueStaggeredMount(task: () => void): () => void {
+  let cancelled = false
+  const wrapped = () => {
+    if (!cancelled) task()
+  }
+  mountQueue.push(wrapped)
+  scheduleMountDrain(16)
+  return () => {
+    cancelled = true
+    const idx = mountQueue.indexOf(wrapped)
+    if (idx >= 0) mountQueue.splice(idx, 1)
+  }
+}
+
+/**
+ * 视口滚动空闲分帧懒预热（一次挂载永久保活，绝不在活跃滚动手势中同步编译 WebGL）：
+ * - 当章节进入预热区时排入队列，待滚动短暂停顿或空闲帧后逐个错峰初始化（间隔 ≥72ms）；
+ * - 滚离视口后由组件内置 IntersectionObserver 自动休眠 RAF，兼顾往返零重建卡顿与滚动 60fps 丝滑。
  */
 export function useLazyMount(
   targetRef: Ref<HTMLElement | null>,
@@ -32,48 +146,78 @@ export function useLazyMount(
     resetMargin?: string
     revealThreshold?: number
     resetOnExit?: boolean
+    staggerCount?: number
   },
 ) {
   const mounted = ref(false)
   const revealed = ref(false)
+  const mountStage = ref(0)
   const resetOnExit = options?.resetOnExit ?? false
+  const staggerCount = Math.max(1, options?.staggerCount ?? 1)
 
   let enterObserver: IntersectionObserver | null = null
   let exitObserver: IntersectionObserver | null = null
   let revealObserver: IntersectionObserver | null = null
+  const cancelTasks: Array<() => void> = []
+  let mountQueued = false
+
+  const clearQueuedTasks = () => {
+    while (cancelTasks.length > 0) {
+      cancelTasks.pop()?.()
+    }
+    mountQueued = false
+  }
+
+  const triggerStaggeredMount = () => {
+    if (mounted.value && mountStage.value >= staggerCount) return
+    if (mountQueued) return
+    mountQueued = true
+
+    for (let step = 1; step <= staggerCount; step++) {
+      const targetStep = step
+      const cancel = enqueueStaggeredMount(() => {
+        if (!mounted.value) mounted.value = true
+        if (mountStage.value < targetStep) mountStage.value = targetStep
+      })
+      cancelTasks.push(cancel)
+    }
+  }
 
   onMounted(() => {
+    retainScrollActivity()
     const el = targetRef.value
     if (!el || typeof IntersectionObserver === 'undefined') {
       mounted.value = true
       revealed.value = true
+      mountStage.value = staggerCount
       return
     }
 
     enterObserver = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          mounted.value = true
+          triggerStaggeredMount()
           if (!resetOnExit) {
             enterObserver?.disconnect()
             enterObserver = null
           }
         }
       },
-      { rootMargin: options?.preMountMargin ?? '220px 0px' },
+      { rootMargin: options?.preMountMargin ?? '460px 0px' },
     )
     enterObserver.observe(el)
 
     if (resetOnExit) {
-      // 用更宽的离屏滞回带（560px）控制卸载复原，防止在临界线附近微滚时反复抖动
       exitObserver = new IntersectionObserver(
         (entries) => {
           if (entries.every((entry) => !entry.isIntersecting)) {
+            clearQueuedTasks()
             mounted.value = false
             revealed.value = false
+            mountStage.value = 0
           }
         },
-        { rootMargin: options?.resetMargin ?? '560px 0px' },
+        { rootMargin: options?.resetMargin ?? '1100px 0px' },
       )
       exitObserver.observe(el)
     }
@@ -81,23 +225,17 @@ export function useLazyMount(
     revealObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            revealed.value = true
-            if (!resetOnExit) {
-              revealObserver?.disconnect()
-              revealObserver = null
-            }
-          } else if (!resetOnExit) {
-            // keep true
-          }
+          revealed.value = entry.isIntersecting
         }
       },
-      { threshold: options?.revealThreshold ?? 0.1 },
+      { threshold: options?.revealThreshold ?? 0.08 },
     )
     revealObserver.observe(el)
   })
 
   onBeforeUnmount(() => {
+    releaseScrollActivity()
+    clearQueuedTasks()
     enterObserver?.disconnect()
     exitObserver?.disconnect()
     revealObserver?.disconnect()
@@ -106,7 +244,7 @@ export function useLazyMount(
     revealObserver = null
   })
 
-  return { mounted, revealed }
+  return { mounted, revealed, mountStage }
 }
 
 /**

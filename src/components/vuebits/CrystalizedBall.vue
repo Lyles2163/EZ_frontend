@@ -1469,6 +1469,7 @@ onMounted(() => {
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (!visible) return;
     const spot = locate(e);
     if (spot.inside && !pointer.inside) pointer.fresh = true;
     pointer.x = spot.x;
@@ -1478,6 +1479,7 @@ onMounted(() => {
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    if (!visible) return;
     const s = settings;
     const spot = locate(e);
     if (!s || !s.interactive || reducedMotion || !spot.inside) return;

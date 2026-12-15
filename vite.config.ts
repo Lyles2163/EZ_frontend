@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
-import { petServer, readPetRuntime, resolvePetPort } from './vite-plugins/petServer'
+import { PET_DEFAULT_PORT, petServer, readPetRuntime, resolvePetPort } from './vite-plugins/petServer'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -17,12 +17,14 @@ export default defineConfig({
     },
   },
   server: {
+    host: '0.0.0.0',
     port: 5173,
+    allowedHosts: true,
     proxy: {
       // 网关没有任何 CORS 配置，浏览器直连 8100 必被同源策略拦掉，所以走 dev 代理。
       // 前缀必须是 /gw 而非 /user、/ai —— 那两个同时也是前端路由，代理会吃掉页面导航。
       '/gw': {
-        target: 'http://127.0.0.1:8100',
+        target: process.env.VITE_GW_TARGET || 'http://127.0.0.1:8100',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/gw/, ''),
       },
@@ -38,8 +40,14 @@ export default defineConfig({
         // 只能连带重启 dev server。
         configure: (proxy) => {
           proxy.on('proxyReq', (proxyReq) => {
-            const token = readPetRuntime()?.token
-            if (token) proxyReq.setHeader('x-dsh-pet-token', token)
+            const runtime = readPetRuntime()
+            if (runtime?.token) proxyReq.setHeader('x-dsh-pet-token', runtime.token)
+            // 通过公网隧道或局域网访问前端时，同源请求会携带公网 Origin；
+            // pet-server 安全校验只放行本机回环 Origin，这里仅对非跨站请求改写为回环地址，
+            // 保留对第三方跨站请求（sec-fetch-site: cross-site）的拦截。
+            if (proxyReq.getHeader('origin') && proxyReq.getHeader('sec-fetch-site') !== 'cross-site') {
+              proxyReq.setHeader('origin', `http://127.0.0.1:${runtime?.port ?? PET_DEFAULT_PORT}`)
+            }
           })
         },
       },

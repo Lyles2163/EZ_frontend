@@ -3,8 +3,8 @@ import { request } from '../request'
 import { buildQuery } from './http'
 import { clampPageSize } from './paging'
 import {
-  parseAnswerSubmit, parseQuestionCurrent, parseQuestionPage, parseSelfJudge,
-  type AnswerSubmitResult, type PageVO, type QuestionCurrent, type QuestionItem, type StatDelta,
+  parseAnswerSubmit, parseQuestionCurrent, parseQuestionPage, parseSelfJudge, parseStudyQuestionPage,
+  type AnswerSubmitResult, type PageVO, type QuestionCurrent, type QuestionItem, type StatDelta, type StudyQuestion,
 } from './types'
 
 export interface PageQuery { subjectId: number; pageNum?: number; pageSize?: number }
@@ -27,6 +27,12 @@ export interface SelfJudgeForm { subjectId: number; questionId: number; recordId
 export async function fetchQuestionPage(q: PageQuery): Promise<PageVO<QuestionItem>> {
   const query = { subjectId: q.subjectId, pageNum: q.pageNum ?? 1, pageSize: clampPageSize(q.pageSize) }
   return parseQuestionPage(await request<unknown>(`/practice/question/page${buildQuery(query)}`))
+}
+
+/** 背题/翻卡模式分页取题（包含题干、选项、标准答案与解析） */
+export async function fetchStudyQuestions(q: PageQuery): Promise<PageVO<StudyQuestion>> {
+  const query = { subjectId: q.subjectId, pageNum: q.pageNum ?? 1, pageSize: clampPageSize(q.pageSize) }
+  return parseStudyQuestionPage(await request<unknown>(`/practice/question/study${buildQuery(query)}`))
 }
 
 export async function fetchCurrent(q: CurrentQuery): Promise<QuestionCurrent> {

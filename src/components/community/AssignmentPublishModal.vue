@@ -2,8 +2,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  COMMUNITY_BANK_SEARCH_LIMIT,
+  MAX_ASSIGNMENT_QUESTIONS,
   questionTypeLabel,
   searchCommunityQuestionBank,
+  toggleSelectAllBankQuestions,
   type CreateAssignmentReq,
   type CustomQuestionInput,
   type QuestionBankPickVO,
@@ -55,11 +58,37 @@ const draftDifficulty = ref(2)
 const draftScore = ref(10)
 
 const localError = ref<string | null>(null)
+const bankHint = ref<string | null>(null)
 
 const pickedBankIds = computed(() => new Set(pickedBankQuestions.value.map(q => q.id)))
 const totalQuestionCount = computed(
   () => pickedBankQuestions.value.length + customQuestions.value.length,
 )
+const pickedInCurrentResults = computed(() =>
+  bankResults.value.reduce((acc, q) => acc + (pickedBankIds.value.has(q.id) ? 1 : 0), 0),
+)
+const allCurrentPicked = computed(
+  () => bankResults.value.length > 0 && pickedInCurrentResults.value === bankResults.value.length,
+)
+const remainingSlots = computed(() =>
+  Math.max(0, MAX_ASSIGNMENT_QUESTIONS - totalQuestionCount.value),
+)
+const selectAllWillUnselect = computed(
+  () =>
+    allCurrentPicked.value
+    || (remainingSlots.value === 0 && pickedInCurrentResults.value > 0),
+)
+const selectAllLabel = computed(() => {
+  if (allCurrentPicked.value) return `取消全选 (${bankResults.value.length})`
+  if (remainingSlots.value === 0 && pickedInCurrentResults.value > 0) {
+    return `取消本批已选 (${pickedInCurrentResults.value})`
+  }
+  const unpicked = bankResults.value.length - pickedInCurrentResults.value
+  if (unpicked > remainingSlots.value && remainingSlots.value > 0) {
+    return `全选所有题目（补满 ${MAX_ASSIGNMENT_QUESTIONS} 题）`
+  }
+  return `全选所有题目 (${bankResults.value.length})`
+})
 
 function resetDraftQuestion() {
   draftType.value = 1
@@ -81,11 +110,12 @@ function resetDraftQuestion() {
 
 async function runBankSearch() {
   bankLoading.value = true
+  bankHint.value = null
   try {
     bankResults.value = await searchCommunityQuestionBank({
       subjectId: bankSubjectId.value,
       keyword: bankKeyword.value,
-      limit: 30,
+      limit: COMMUNITY_BANK_SEARCH_LIMIT,
     })
   } catch {
     bankResults.value = []
@@ -99,6 +129,7 @@ watch(
   open => {
     if (!open) return
     localError.value = null
+    bankHint.value = null
     title.value = ''
     description.value = ''
     subjectId.value = null
@@ -114,11 +145,50 @@ watch(
 )
 
 function toggleBankPick(q: QuestionBankPickVO) {
+  localError.value = null
+  bankHint.value = null
   if (pickedBankIds.value.has(q.id)) {
     pickedBankQuestions.value = pickedBankQuestions.value.filter(x => x.id !== q.id)
   } else {
+    if (totalQuestionCount.value >= MAX_ASSIGNMENT_QUESTIONS) {
+      localError.value = `单次班级练习最多包含 ${MAX_ASSIGNMENT_QUESTIONS} 道题`
+      return
+    }
     pickedBankQuestions.value = [...pickedBankQuestions.value, q]
   }
+}
+
+function handleToggleSelectAllBank() {
+  localError.value = null
+  bankHint.value = null
+  if (bankResults.value.length === 0) return
+
+  const res = toggleSelectAllBankQuestions({
+    visible: bankResults.value,
+    picked: pickedBankQuestions.value,
+    customCount: customQuestions.value.length,
+    maxTotal: MAX_ASSIGNMENT_QUESTIONS,
+  })
+  pickedBankQuestions.value = res.nextPicked
+
+  if (res.action === 'selected_capped') {
+    bankHint.value = `单次练习最多包含 ${MAX_ASSIGNMENT_QUESTIONS} 道题，已按上限补选 ${res.addedCount} 道`
+  } else if (res.action === 'at_limit') {
+    localError.value = `已达到单次练习 ${MAX_ASSIGNMENT_QUESTIONS} 道题上限，请先移除部分已选题目`
+  }
+}
+
+function clearPickedBankQuestions() {
+  localError.value = null
+  bankHint.value = null
+  pickedBankQuestions.value = []
+}
+
+function clearAllSelectedQuestions() {
+  localError.value = null
+  bankHint.value = null
+  pickedBankQuestions.value = []
+  customQuestions.value = []
 }
 
 function toggleDraftMultiOption(key: string) {
@@ -131,6 +201,10 @@ function toggleDraftMultiOption(key: string) {
 
 function addCustomQuestion() {
   localError.value = null
+  if (totalQuestionCount.value >= MAX_ASSIGNMENT_QUESTIONS) {
+    localError.value = `单次班级练习最多包含 ${MAX_ASSIGNMENT_QUESTIONS} 道题`
+    return
+  }
   const qTitle = draftTitle.value.trim()
   if (!qTitle) {
     localError.value = '请先填写自定义题目的题干内容'
@@ -212,6 +286,10 @@ function handlePublish() {
   }
   if (totalQuestionCount.value === 0) {
     localError.value = '请至少从题库勾选 1 道题或添加 1 道自编题'
+    return
+  }
+  if (totalQuestionCount.value > MAX_ASSIGNMENT_QUESTIONS) {
+    localError.value = `单次班级练习最多包含 ${MAX_ASSIGNMENT_QUESTIONS} 道题`
     return
   }
   let deadlineAt: number | null = null
@@ -315,6 +393,35 @@ function handlePublish() {
                   {{ bankLoading ? '检索中...' : '搜索题库' }}
                 </button>
               </div>
+
+              <div v-if="!bankLoading && bankResults.length > 0" class="pub-bank-ops">
+                <div class="pub-bank-ops__info">
+                  <span>
+                    检索到 <strong>{{ bankResults.length }}</strong> 题 · 本批已选
+                    <strong>{{ pickedInCurrentResults }}</strong> 题
+                  </span>
+                  <span class="pub-bank-ops__cap">（单次上限 {{ MAX_ASSIGNMENT_QUESTIONS }} 题）</span>
+                </div>
+                <div class="pub-bank-ops__btns">
+                  <button
+                    type="button"
+                    class="pub-mini-btn"
+                    :class="selectAllWillUnselect ? 'pub-mini-btn--active' : 'pub-mini-btn--accent'"
+                    @click="handleToggleSelectAllBank"
+                  >
+                    {{ selectAllLabel }}
+                  </button>
+                  <button
+                    v-if="pickedBankQuestions.length > 0"
+                    type="button"
+                    class="pub-mini-btn pub-mini-btn--ghost"
+                    @click="clearPickedBankQuestions"
+                  >
+                    清空已选 ({{ pickedBankQuestions.length }})
+                  </button>
+                </div>
+              </div>
+              <p v-if="bankHint" class="pub-bank-hint">{{ bankHint }}</p>
 
               <div v-if="bankLoading" class="pub-empty-hint">正在检索题库...</div>
               <div v-else-if="bankResults.length === 0" class="pub-empty-hint">
@@ -463,7 +570,10 @@ function handlePublish() {
           <!-- 已选题目清单 -->
           <section v-if="totalQuestionCount > 0" class="pub-selected">
             <div class="pub-selected__head">
-              <span>已纳入练习（共 {{ totalQuestionCount }} 题）</span>
+              <span>已纳入练习（共 {{ totalQuestionCount }} / {{ MAX_ASSIGNMENT_QUESTIONS }} 题）</span>
+              <button type="button" class="selected-clear" @click="clearAllSelectedQuestions">
+                清空全部
+              </button>
             </div>
             <div class="selected-chips">
               <div v-for="q in pickedBankQuestions" :key="'b-' + q.id" class="selected-item">
@@ -661,6 +771,89 @@ function handlePublish() {
   width: 170px;
 }
 
+.pub-bank-ops {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin-top: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--divider, rgba(255, 255, 255, 0.08));
+  background: var(--bg-soft, rgba(255, 255, 255, 0.03));
+}
+
+.pub-bank-ops__info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.pub-bank-ops__info strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pub-bank-ops__cap {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.pub-bank-ops__btns {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pub-mini-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid var(--divider, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--text-secondary);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pub-mini-btn--accent {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+
+.pub-mini-btn--accent:hover {
+  background: rgba(245, 158, 11, 0.26);
+}
+
+.pub-mini-btn--active {
+  border-color: rgba(16, 185, 129, 0.48);
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.pub-mini-btn--active:hover {
+  background: rgba(16, 185, 129, 0.24);
+}
+
+.pub-mini-btn--ghost:hover {
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #f43f5e;
+}
+
+.pub-bank-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #f59e0b;
+}
+
 .pub-empty-hint {
   padding: 24px 12px;
   text-align: center;
@@ -672,6 +865,7 @@ function handlePublish() {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin-top: 8px;
   max-height: 240px;
   overflow-y: auto;
   padding-right: 4px;
@@ -806,16 +1000,33 @@ function handlePublish() {
 }
 
 .pub-selected__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
   font-weight: 700;
   color: var(--text-secondary);
   margin-bottom: 8px;
 }
 
+.selected-clear {
+  border: 0;
+  background: transparent;
+  color: #f43f5e;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .selected-chips {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .selected-item {

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import SpecularButton from '../button/SpecularButton.vue'
-import BorderGlow from '../vuebits/BorderGlow.vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Theme } from '../../composables/useTheme'
+import ApplePillButton from './ApplePillButton.vue'
 import { AUTHOR_PROFILE, SHOWCASE_ACTS } from './homeShowcaseData'
-import { useActiveSection, useLazyMount } from './useViewportActivation'
+import { useApplePageChrome, useAppleScrollReveal } from './useAppleScrollReveal'
+import { useActiveSection } from './useViewportActivation'
 import ShowcaseActAiCoach from './ShowcaseActAiCoach.vue'
 import ShowcaseActCards from './ShowcaseActCards.vue'
 import ShowcaseActFinale from './ShowcaseActFinale.vue'
@@ -17,12 +17,18 @@ const props = defineProps<{
 
 const actIds = SHOWCASE_ACTS.map((act) => act.id)
 const { activeId } = useActiveSection(actIds)
+
+const progressBarRef = ref<HTMLElement | null>(null)
+const railRef = ref<HTMLElement | null>(null)
+const scrollCueRef = ref<HTMLElement | null>(null)
 const footerRef = ref<HTMLElement | null>(null)
-const { mounted: footerMounted } = useLazyMount(footerRef, {
-  preMountMargin: '360px 0px',
-  resetMargin: '1000px 0px',
-  resetOnExit: true,
+
+useApplePageChrome({
+  progressBarRef,
+  railRef,
+  scrollCueRef,
 })
+useAppleScrollReveal(footerRef, 1)
 
 const scrollToSection = (id: string) => {
   if (typeof document === 'undefined') return
@@ -63,50 +69,22 @@ const copyPhone = async () => {
   }
 }
 
-const ghBtnSpec = computed(() =>
-  props.theme === 'dark'
-    ? {
-        tint: '#8b5cf6',
-        tintOpacity: 0.34,
-        blur: 10,
-        textColor: '#ffffff',
-        lineColor: '#f5d0fe',
-        baseColor: '#7c3aed',
-      }
-    : {
-        tint: '#18181b',
-        tintOpacity: 0.9,
-        blur: 10,
-        textColor: '#ffffff',
-        lineColor: '#e9d5ff',
-        baseColor: '#52525b',
-      },
-)
-
-const phoneBtnSpec = computed(() =>
-  props.theme === 'dark'
-    ? {
-        tint: '#ffffff',
-        tintOpacity: 0.1,
-        blur: 10,
-        textColor: '#f4f4f5',
-        lineColor: '#38bdf8',
-        baseColor: '#52525b',
-      }
-    : {
-        tint: '#ffffff',
-        tintOpacity: 0.78,
-        blur: 10,
-        textColor: '#18181b',
-        lineColor: '#7c3aed',
-        baseColor: '#a1a1aa',
-      },
-)
+onBeforeUnmount(() => {
+  if (copyTimer) {
+    clearTimeout(copyTimer)
+    copyTimer = null
+  }
+})
 </script>
 
 <template>
   <div class="home-showcase" :data-showcase-theme="theme">
-    <div class="scroll-cue-wrap">
+    <!-- 顶部 2px 苹果风流光阅读进度丝（纯 scale3d 合成层，零重排） -->
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div ref="progressBarRef" class="scroll-progress-fill" />
+    </div>
+
+    <div ref="scrollCueRef" class="scroll-cue-wrap">
       <button
         type="button"
         class="scroll-cue"
@@ -131,11 +109,11 @@ const phoneBtnSpec = computed(() =>
       </button>
     </div>
 
-    <!-- 渐入纯实色底幕：下滑后 100% 遮挡住首屏固定的 AeroShards 背景，让各章节独立呈现自己的动态背景 -->
+    <!-- 渐入纯实色底幕：下滑后 100% 遮挡首屏固定 AeroShards 背景，平滑转场至沉浸影院画布 -->
     <div class="cinema-curtain" aria-hidden="true" />
 
     <div class="cinema-body">
-      <nav class="chapter-rail" aria-label="首页功能章节导航">
+      <nav ref="railRef" class="chapter-rail" aria-label="首页功能章节导航">
         <button
           v-for="act in SHOWCASE_ACTS"
           :key="act.id"
@@ -157,19 +135,10 @@ const phoneBtnSpec = computed(() =>
       <ShowcaseActWorkflow :theme="theme" />
       <ShowcaseActFinale :theme="theme" />
 
-      <!-- 页面最底部页脚：开发者信息、GitHub 跳转与点击展开手机号 -->
+      <!-- 页面最底部页脚：纯 CSS 精密金属描边卡片（零 WebGL 上下文） -->
       <footer ref="footerRef" class="site-footer">
-        <div class="site-footer__container">
-          <BorderGlow
-            class-name="footer-glow-bar"
-            :background-color="theme === 'dark' ? '#0c0b13' : '#ffffff'"
-            :border-radius="24"
-            :glow-radius="34"
-            glow-color="272 88 74"
-            :colors="['#c084fc', '#38bdf8', '#818cf8']"
-            :glow-intensity="0.92"
-            :fill-opacity="0.28"
-          >
+        <div class="site-footer__container" data-apple-motion="footer">
+          <div class="footer-surface">
             <div class="site-footer__inner">
               <div class="site-footer__brand">
                 <div class="brand-line">
@@ -181,55 +150,25 @@ const phoneBtnSpec = computed(() =>
               </div>
 
               <div class="site-footer__actions">
-                <template v-if="footerMounted">
-                  <SpecularButton
-                    size="sm"
-                    :radius="999"
-                    :tint="ghBtnSpec.tint"
-                    :tint-opacity="ghBtnSpec.tintOpacity"
-                    :blur="ghBtnSpec.blur"
-                    :text-color="ghBtnSpec.textColor"
-                    :line-color="ghBtnSpec.lineColor"
-                    :base-color="ghBtnSpec.baseColor"
-                    :intensity="1.2"
-                    :shine-size="15"
-                    :shine-fade="42"
-                    :thickness="1.2"
-                    follow-mouse
-                    :auto-animate="true"
-                    @click="openGithub"
-                  >
-                    GitHub · {{ AUTHOR_PROFILE.githubLabel }}
-                  </SpecularButton>
+                <ApplePillButton
+                  :theme="theme"
+                  variant="primary"
+                  size="sm"
+                  :accent-color="theme === 'dark' ? '#a855f7' : '#6d28d9'"
+                  @click="openGithub"
+                >
+                  GitHub · {{ AUTHOR_PROFILE.githubLabel }}
+                </ApplePillButton>
 
-                  <SpecularButton
-                    size="sm"
-                    :radius="999"
-                    :tint="phoneBtnSpec.tint"
-                    :tint-opacity="phoneBtnSpec.tintOpacity"
-                    :blur="phoneBtnSpec.blur"
-                    :text-color="phoneBtnSpec.textColor"
-                    :line-color="phoneBtnSpec.lineColor"
-                    :base-color="phoneBtnSpec.baseColor"
-                    :intensity="1.1"
-                    :shine-size="14"
-                    :shine-fade="42"
-                    :thickness="1.15"
-                    follow-mouse
-                    :auto-animate="true"
-                    @click="togglePhoneReveal"
-                  >
-                    {{ contactBtnLabel }}
-                  </SpecularButton>
-                </template>
-                <template v-else>
-                  <button type="button" class="footer-btn-fallback" @click="openGithub">
-                    GitHub · {{ AUTHOR_PROFILE.githubLabel }}
-                  </button>
-                  <button type="button" class="footer-btn-fallback" @click="togglePhoneReveal">
-                    {{ contactBtnLabel }}
-                  </button>
-                </template>
+                <ApplePillButton
+                  :theme="theme"
+                  variant="ghost"
+                  size="sm"
+                  :accent-color="theme === 'dark' ? '#38bdf8' : '#7c3aed'"
+                  @click="togglePhoneReveal"
+                >
+                  {{ contactBtnLabel }}
+                </ApplePillButton>
               </div>
 
               <Transition name="phone-drawer">
@@ -244,7 +183,7 @@ const phoneBtnSpec = computed(() =>
                 </div>
               </Transition>
             </div>
-          </BorderGlow>
+          </div>
         </div>
       </footer>
     </div>
@@ -253,12 +192,13 @@ const phoneBtnSpec = computed(() =>
 
 <style scoped>
 .home-showcase {
-  /* 100% 不透明实色基座，确保下滑后完全挡住首屏 fixed 的 AeroShards 背景 */
-  --apple-bg: #07060c;
-  --apple-surface: #0e0e14;
-  --apple-surface-elevated: #16161f;
-  --apple-hairline: rgba(255, 255, 255, 0.09);
-  --apple-hairline-strong: rgba(255, 255, 255, 0.18);
+  /* Apple 官网级深空曜黑 / 廊白双主题基座，100% 不透明以完全遮挡首屏固定画布 */
+  --apple-bg: #050507;
+  --apple-surface: #0c0c11;
+  --apple-surface-elevated: #14141d;
+  --apple-hairline: rgba(255, 255, 255, 0.08);
+  --apple-hairline-strong: rgba(255, 255, 255, 0.17);
+  --apple-specular: rgba(255, 255, 255, 0.12);
   --apple-ink: #f5f5f7;
   --apple-sub: #a1a1aa;
   --apple-muted: #71717a;
@@ -266,6 +206,7 @@ const phoneBtnSpec = computed(() =>
   --apple-cta-bg: #f5f5f7;
   --apple-cta-ink: #050507;
   --apple-headline-grad: linear-gradient(180deg, #ffffff 18%, #a1a1aa 100%);
+  --apple-card-shadow: 0 24px 54px -28px rgba(0, 0, 0, 0.85);
 
   width: calc(100% + 40px);
   margin-left: -20px;
@@ -281,18 +222,40 @@ const phoneBtnSpec = computed(() =>
 }
 
 .home-showcase[data-showcase-theme='light'] {
-  --apple-bg: #f6f6fa;
+  --apple-bg: #f5f5f7;
   --apple-surface: #ffffff;
   --apple-surface-elevated: #ffffff;
-  --apple-hairline: rgba(0, 0, 0, 0.08);
-  --apple-hairline-strong: rgba(0, 0, 0, 0.16);
+  --apple-hairline: rgba(0, 0, 0, 0.07);
+  --apple-hairline-strong: rgba(0, 0, 0, 0.14);
+  --apple-specular: rgba(255, 255, 255, 0.96);
   --apple-ink: #1d1d1f;
-  --apple-sub: #52525b;
-  --apple-muted: #71717a;
+  --apple-sub: #515154;
+  --apple-muted: #6e6e73;
   --apple-accent: #6d28d9;
   --apple-cta-bg: #1d1d1f;
   --apple-cta-ink: #ffffff;
   --apple-headline-grad: linear-gradient(180deg, #1d1d1f 25%, #424245 100%);
+  --apple-card-shadow: 0 22px 48px -28px rgba(15, 23, 42, 0.18);
+}
+
+.scroll-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 108;
+  pointer-events: none;
+}
+
+.scroll-progress-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: 0% 50%;
+  transform: scale3d(0, 1, 1);
+  opacity: 0;
+  background: linear-gradient(90deg, #a855f7 0%, #38bdf8 52%, #818cf8 100%);
+  transition: opacity 0.25s ease;
 }
 
 .scroll-cue-wrap {
@@ -320,7 +283,7 @@ const phoneBtnSpec = computed(() =>
   font-weight: 500;
   letter-spacing: 0.16em;
   cursor: pointer;
-  opacity: 0.78;
+  opacity: 0.8;
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
@@ -347,12 +310,12 @@ const phoneBtnSpec = computed(() =>
 
 .cinema-curtain {
   width: 100%;
-  height: 112px;
+  height: 120px;
   pointer-events: none;
   background: linear-gradient(
     180deg,
     transparent 0%,
-    color-mix(in srgb, var(--apple-bg) 82%, transparent) 62%,
+    color-mix(in srgb, var(--apple-bg) 78%, transparent) 58%,
     var(--apple-bg) 100%
   );
 }
@@ -369,12 +332,16 @@ const phoneBtnSpec = computed(() =>
   position: fixed;
   right: 26px;
   top: 50%;
-  transform: translateY(-50%);
+  transform: translate3d(14px, -50%, 0);
+  opacity: 0;
+  pointer-events: none;
   z-index: 40;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 12px;
+  padding: 12px 8px;
+  border-radius: 999px;
 }
 
 .rail-item {
@@ -395,33 +362,41 @@ const phoneBtnSpec = computed(() =>
   height: 2px;
   border-radius: 999px;
   background: var(--apple-muted);
-  opacity: 0.45;
-  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, background 0.25s ease;
+  opacity: 0.42;
+  transition:
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.25s ease,
+    background-color 0.25s ease;
 }
 
 .rail-item:hover .rail-tick,
 .rail-item.is-active .rail-tick {
-  width: 26px;
+  width: 28px;
   opacity: 1;
   background: var(--apple-ink);
+}
+
+.rail-item.is-active .rail-tick {
+  background: linear-gradient(90deg, var(--apple-accent), var(--apple-ink));
 }
 
 .rail-label {
   position: absolute;
   right: calc(100% + 10px);
   white-space: nowrap;
-  padding: 4px 10px;
-  border-radius: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.04em;
   background: var(--apple-surface-elevated);
   color: var(--apple-ink);
   border: 1px solid var(--apple-hairline-strong);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.4);
   opacity: 0;
   transform: translateX(6px);
   pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .rail-item:hover .rail-label,
@@ -433,9 +408,10 @@ const phoneBtnSpec = computed(() =>
 /* ========== 页面最底部页脚 ========== */
 .site-footer {
   width: 100%;
+  position: relative;
   border-top: 1px solid var(--apple-hairline);
   background-color: var(--apple-bg);
-  padding: 36px 28px 52px;
+  padding: 40px 28px 56px;
   box-sizing: border-box;
 }
 
@@ -444,12 +420,24 @@ const phoneBtnSpec = computed(() =>
   margin: 0 auto;
 }
 
-:deep(.footer-glow-bar) {
+.footer-surface {
+  position: relative;
   width: 100%;
+  border-radius: 24px;
+  background: var(--apple-surface);
+  border: 1px solid var(--apple-hairline-strong);
+  box-shadow:
+    inset 0 1px 0 var(--apple-specular),
+    var(--apple-card-shadow);
+  transition: border-color 0.28s ease;
+}
+
+.footer-surface:hover {
+  border-color: color-mix(in srgb, var(--apple-accent) 42%, var(--apple-hairline-strong));
 }
 
 .site-footer__inner {
-  padding: 20px 28px;
+  padding: 22px 30px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -496,21 +484,8 @@ const phoneBtnSpec = computed(() =>
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  min-height: 40px;
-}
-
-.footer-btn-fallback {
-  appearance: none;
-  border: 1px solid var(--apple-hairline-strong);
-  background: var(--apple-surface-elevated);
-  color: var(--apple-ink);
-  border-radius: 999px;
-  padding: 10px 22px;
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 500;
-  cursor: pointer;
+  gap: 14px;
+  min-height: 38px;
 }
 
 .footer-phone-row {
@@ -614,7 +589,8 @@ const phoneBtnSpec = computed(() =>
   }
   .scroll-cue,
   .rail-tick,
-  .rail-label {
+  .rail-label,
+  .footer-surface {
     transition: none;
   }
 }

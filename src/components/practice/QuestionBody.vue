@@ -5,7 +5,9 @@ import {
   TYPE_BLANK, TYPE_ESSAY, TYPE_JUDGE, TYPE_MULTI, TYPE_SINGLE, blankSlots,
   type AnswerValue,
 } from '../../api/practice/answer'
+import { difficultyText } from '../../api/practice/study'
 import type { Question } from '../../api/practice/types'
+import { resolveChoiceLayout } from './choiceLayout'
 
 const props = defineProps<{ question: Question; modelValue: AnswerValue }>()
 const emit = defineEmits<{ 'update:modelValue': [value: AnswerValue] }>()
@@ -17,8 +19,7 @@ const multiSelected = computed<string[]>(() =>
 
 /**
  * 填空的两条分支只由 blankSlots 决定：数得出槽数 → N 个输入框；数不出来 → 一个 textarea
- * （上送的是"按行切出来的 string[]"）。blankList 为空就是"该走 textarea"的信号，
- * 所以它只从 blankSlots 取，不看 modelValue 的长度。
+ * （上送的是"按行切出来的 string[]"）。
  */
 const slotCount = computed<string[] | null>(() => blankSlots(props.question.title))
 
@@ -31,6 +32,9 @@ const freeformText = computed(() =>
   Array.isArray(props.modelValue) ? props.modelValue.join('\n') : '')
 
 const essayText = computed(() => (typeof props.modelValue === 'string' ? props.modelValue : ''))
+
+const diffLabel = computed(() => difficultyText(props.question.difficulty))
+const choiceLayout = computed(() => resolveChoiceLayout(props.question.options))
 
 function setSingle(value: string): void {
   emit('update:modelValue', value)
@@ -53,26 +57,41 @@ function setFreeform(value: string): void {
   emit('update:modelValue', value.split('\n'))
 }
 
-const JUDGE_OPTIONS = [{ value: true, label: '对' }, { value: false, label: '错' }] as const
+const JUDGE_OPTIONS = [
+  { value: true, label: '正确', mark: '✓', tone: 'true' },
+  { value: false, label: '错误', mark: '✕', tone: 'false' },
+] as const
 </script>
 
 <template>
   <div class="qbody">
-    <p class="qhead">
-      <span class="qtype">{{ question.typeName }}</span>
-      <span v-if="question.index !== null" class="qmeta">第 {{ question.index }} 题</span>
-      <span v-if="question.difficulty !== null" class="qmeta">难度 {{ question.difficulty }}</span>
-      <span v-for="t in question.tags" :key="t" class="qtag">{{ t }}</span>
-    </p>
+    <header class="qhead">
+      <div class="qhead-left">
+        <span class="qtype">{{ question.typeName }}</span>
+        <span v-if="question.index !== null" class="qindex">#{{ String(question.index).padStart(2, '0') }}</span>
+        <span
+          v-if="diffLabel"
+          class="qdiff"
+          :class="`qdiff--${question.difficulty}`"
+        >
+          {{ diffLabel }}
+        </span>
+      </div>
 
-    <p class="qtitle">{{ question.title }}</p>
+      <div v-if="question.tags.length" class="qtags">
+        <span v-for="t in question.tags" :key="t" class="qtag">{{ t }}</span>
+      </div>
+    </header>
 
-    <!-- 1 单选：纵向全宽选项卡，支持长题干选项自然换行，零横向溢出 -->
+    <div class="qtitle">{{ question.title }}</div>
+
+    <!-- 1 单选：按选项视觉宽度自适应紧凑 2 列 / 等宽 2 列 / 单列卡片 -->
     <div
       v-if="question.type === TYPE_SINGLE"
       role="radiogroup"
       aria-label="选择一个选项"
-      class="single-opts"
+      class="choice-list"
+      :class="`choice-list--${choiceLayout}`"
     >
       <button
         v-for="o in question.options"
@@ -80,137 +99,469 @@ const JUDGE_OPTIONS = [{ value: true, label: '对' }, { value: false, label: '�
         type="button"
         role="radio"
         :aria-checked="selectedKey === o.optionKey"
-        class="single-opt"
-        :class="{ 'single-opt--on': selectedKey === o.optionKey }"
+        class="choice-card"
+        :class="{ 'choice-card--on': selectedKey === o.optionKey }"
         @click="setSingle(o.optionKey)"
       >
-        <span class="opt-key">{{ o.optionKey }}</span>
-        <span class="opt-text">{{ o.content }}</span>
+        <span class="choice-key">{{ o.optionKey }}</span>
+        <span class="choice-text">{{ o.content }}</span>
+        <span v-if="selectedKey === o.optionKey" class="choice-check" aria-hidden="true">✓</span>
       </button>
     </div>
 
-    <!-- 2 多选 -->
-    <ul v-else-if="question.type === TYPE_MULTI" class="opts">
-      <li v-for="o in question.options" :key="o.optionKey">
-        <label class="opt">
-          <input
-              type="checkbox"
-              :checked="multiSelected.includes(o.optionKey)"
-              @change="toggleOption(o.optionKey)"
-          />
-          <span>{{ o.optionKey }}. {{ o.content }}</span>
-        </label>
-      </li>
-    </ul>
-
-    <!-- 3 判断 -->
-    <div v-else-if="question.type === TYPE_JUDGE" class="judge">
+    <!-- 2 多选：与单选一致的自适应网格（多选支持勾选多个） -->
+    <div
+      v-else-if="question.type === TYPE_MULTI"
+      role="group"
+      aria-label="选择多个选项"
+      class="choice-list"
+      :class="`choice-list--${choiceLayout}`"
+    >
       <button
-          v-for="opt in JUDGE_OPTIONS"
-          :key="opt.label"
-          class="chip"
-          :class="{ 'chip--on': modelValue === opt.value }"
-          type="button"
-          @click="emit('update:modelValue', opt.value)"
-      >{{ opt.label }}</button>
+        v-for="o in question.options"
+        :key="o.optionKey"
+        type="button"
+        role="checkbox"
+        :aria-checked="multiSelected.includes(o.optionKey)"
+        class="choice-card"
+        :class="{ 'choice-card--on': multiSelected.includes(o.optionKey) }"
+        @click="toggleOption(o.optionKey)"
+      >
+        <span class="choice-key choice-key--square">{{ o.optionKey }}</span>
+        <span class="choice-text">{{ o.content }}</span>
+        <span
+          class="choice-box"
+          :class="{ 'choice-box--on': multiSelected.includes(o.optionKey) }"
+          aria-hidden="true"
+        >
+          {{ multiSelected.includes(o.optionKey) ? '✓' : '' }}
+        </span>
+      </button>
+    </div>
+
+    <!-- 3 判断：双大卡片 -->
+    <div v-else-if="question.type === TYPE_JUDGE" class="judge-grid">
+      <button
+        v-for="opt in JUDGE_OPTIONS"
+        :key="opt.label"
+        class="judge-card"
+        :class="[`judge-card--${opt.tone}`, { 'judge-card--on': modelValue === opt.value }]"
+        type="button"
+        @click="emit('update:modelValue', opt.value)"
+      >
+        <span class="judge-mark" aria-hidden="true">{{ opt.mark }}</span>
+        <span class="judge-label">{{ opt.label }}</span>
+      </button>
     </div>
 
     <!-- 4 填空 -->
     <div v-else-if="question.type === TYPE_BLANK" class="blanks">
       <template v-if="blankList.length > 0">
-        <label v-for="(slot, i) in blankList" :key="i" class="blank">
+        <label v-for="(slot, i) in blankList" :key="i" class="blank-row">
           <span class="blank-no">第 {{ i + 1 }} 空</span>
           <input
-              :value="slot"
-              type="text"
-              @input="setBlank(i, ($event.target as HTMLInputElement).value)"
+            :value="slot"
+            type="text"
+            class="blank-input"
+            placeholder="请输入该空答案…"
+            @input="setBlank(i, ($event.target as HTMLInputElement).value)"
           />
         </label>
       </template>
       <textarea
-          v-else
-          class="essay"
-          rows="4"
-          placeholder="多个空按行分隔"
-          :value="freeformText"
-          @input="setFreeform(($event.target as HTMLTextAreaElement).value)"
+        v-else
+        class="essay"
+        rows="5"
+        placeholder="多个填空请按行分隔输入…"
+        :value="freeformText"
+        @input="setFreeform(($event.target as HTMLTextAreaElement).value)"
       />
     </div>
 
     <!-- 5 简答 -->
     <textarea
-        v-else-if="question.type === TYPE_ESSAY"
-        class="essay"
-        rows="5"
-        placeholder="作答后点击提交，之后自行判断是否答对"
-        :value="essayText"
-        @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
+      v-else-if="question.type === TYPE_ESSAY"
+      class="essay"
+      rows="6"
+      placeholder="在此整理你的解题思路与核心要点，提交后可对照标准解析自评…"
+      :value="essayText"
+      @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
     />
 
-    <!-- 未知题型：明确说出来，不渲染一张空表单骗人往下点 -->
-    <p v-else class="unknown">这道题的题型（{{ question.type }}）还不支持作答。</p>
+    <!-- 未知题型 -->
+    <p v-else class="unknown">这道题的题型（{{ question.type }}）暂不支持作答。</p>
   </div>
 </template>
 
 <style scoped>
-.qbody { display: flex; flex-direction: column; gap: 16px; }
-.qhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 12px; color: var(--text-muted); }
+.qbody {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.qhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qhead-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .qtype {
-  padding: 3px 10px; border-radius: 999px;
-  background: var(--p-accent-soft); color: var(--p-accent); font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--p-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--p-accent) 32%, transparent);
+  color: var(--p-accent);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
+
+.qindex {
+  font-size: 13px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--p-surface-2);
+  border: 1px solid var(--p-border);
+}
+
+.qdiff {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qdiff--1 {
+  background: rgba(34, 197, 94, 0.12);
+  color: var(--p-correct);
+}
+
+.qdiff--2 {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--p-pending);
+}
+
+.qdiff--3 {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--p-wrong);
+}
+
+.qtags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .qtag {
-  padding: 2px 8px; border-radius: 999px;
-  background: var(--p-surface-2); border: 1px solid var(--p-border); color: var(--text-muted);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--p-surface-2);
+  border: 1px solid var(--p-border);
+  font-size: 12px;
+  color: var(--text-muted);
 }
-.qtitle { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.75; color: var(--text-primary); white-space: pre-wrap; }
-.single-opts { display: flex; flex-direction: column; gap: 10px; }
-.single-opt {
-  width: 100%; display: flex; align-items: flex-start; gap: 12px;
-  padding: 12px 14px; border-radius: 12px; text-align: left;
-  border: 1px solid var(--p-border); background: var(--p-surface-2);
-  color: var(--text-primary); font: inherit; line-height: 1.55; cursor: pointer;
-  transition: border-color 150ms ease, background-color 150ms ease, transform 140ms ease;
+
+.qtitle {
+  margin: 0;
+  font-size: 18.5px;
+  font-weight: 600;
+  line-height: 1.82;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
-.single-opt:hover { border-color: var(--p-border-strong); background: var(--p-surface-hover); }
-.single-opt--on {
-  border-color: var(--p-accent); background: var(--p-accent-soft);
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.opt-key {
-  flex: none; width: 24px; height: 24px; border-radius: 999px;
-  display: grid; place-items: center; font-size: 12px; font-weight: 700;
-  border: 1px solid var(--p-border-strong); color: var(--text-secondary);
+
+.choice-list--compact-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 320px));
+  gap: 12px 14px;
 }
-.single-opt--on .opt-key {
-  background: var(--p-accent); border-color: var(--p-accent); color: #052e16;
+
+.choice-list--wide-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
 }
-.opt-text { flex: 1; min-width: 0; word-break: break-word; }
-.opts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
-.opt {
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
-  padding: 11px 14px; border-radius: 12px;
-  border: 1px solid var(--p-border); background: var(--p-surface-2);
-  transition: border-color 150ms ease, background-color 150ms ease;
+
+.choice-list--compact-2 .choice-card {
+  align-items: center;
+  padding: 14px 16px;
 }
-.opt:hover { border-color: var(--p-border-strong); background: var(--p-surface-hover); }
-.opt input { width: 16px; height: 16px; accent-color: var(--p-accent); }
-.judge { display: flex; gap: 10px; }
-.chip {
-  min-width: 84px; padding: 9px 18px; border: 1px solid var(--p-border); border-radius: 999px;
-  background: var(--p-surface-2); color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer;
-  transition: border-color 150ms ease, background-color 150ms ease;
+
+.choice-list--compact-2 .choice-key,
+.choice-list--compact-2 .choice-check,
+.choice-list--compact-2 .choice-box {
+  margin-top: 0;
 }
-.chip--on { border-color: var(--p-accent); background: var(--p-accent-soft); color: var(--p-accent); }
-.blanks { display: flex; flex-direction: column; gap: 10px; }
-.blank { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
-.blank input {
-  flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--p-border);
-  border-radius: 10px; background: var(--p-surface-2); color: var(--text-primary); font: inherit;
+
+.choice-list--wide-2 .choice-card {
+  height: 100%;
 }
+
+.choice-card {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 18px;
+  border-radius: 15px;
+  text-align: left;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15.5px;
+  line-height: 1.65;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 150ms ease, box-shadow 160ms ease;
+}
+
+.choice-card:hover {
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-hover);
+  transform: translateY(-1px);
+}
+
+.choice-card--on {
+  border-color: var(--p-accent);
+  background: color-mix(in srgb, var(--p-accent) 11%, var(--p-surface-2));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p-accent) 30%, transparent);
+}
+
+.choice-key {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: var(--text-secondary);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.choice-key--square {
+  border-radius: 8px;
+}
+
+.choice-card--on .choice-key {
+  background: var(--p-accent);
+  border-color: var(--p-accent);
+  color: #052e16;
+}
+
+.choice-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.choice-check {
+  flex: none;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--p-accent);
+  margin-top: 2px;
+}
+
+.choice-box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 3px;
+  border-radius: 6px;
+  border: 1.5px solid var(--p-border-strong);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: transparent;
+  transition: all 150ms ease;
+}
+
+.choice-box--on {
+  border-color: var(--p-accent);
+  background: var(--p-accent);
+  color: #052e16;
+}
+
+.judge-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: 14px;
+}
+
+.judge-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px 20px;
+  border-radius: 15px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 160ms ease;
+}
+
+.judge-card:hover {
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-hover);
+  transform: translateY(-1px);
+}
+
+.judge-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  border: 1px solid var(--p-border-strong);
+}
+
+.judge-card--true.judge-card--on {
+  border-color: var(--p-correct);
+  background: rgba(34, 197, 94, 0.13);
+  color: var(--p-correct);
+}
+
+.judge-card--true.judge-card--on .judge-mark {
+  background: var(--p-correct);
+  border-color: var(--p-correct);
+  color: #052e16;
+}
+
+.judge-card--false.judge-card--on {
+  border-color: var(--p-wrong);
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--p-wrong);
+}
+
+.judge-card--false.judge-card--on .judge-mark {
+  background: var(--p-wrong);
+  border-color: var(--p-wrong);
+  color: #ffffff;
+}
+
+.blanks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.blank-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.blank-no {
+  flex: none;
+  min-width: 64px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.blank-input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 15px;
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  background: var(--p-surface-2);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.blank-input::placeholder,
+.essay::placeholder {
+  color: var(--text-muted);
+  opacity: 0.82;
+}
+
+.blank-input:focus,
+.essay:focus {
+  border-color: var(--p-accent);
+  box-shadow: 0 0 0 3px var(--p-accent-soft);
+}
+
 .essay {
-  width: 100%; padding: 12px 14px; border: 1px solid var(--p-border); border-radius: 12px;
-  background: var(--p-surface-2); color: var(--text-primary); font: inherit; line-height: 1.6;
-  resize: vertical; box-sizing: border-box;
+  width: 100%;
+  min-height: 152px;
+  padding: 14px 16px;
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  background: var(--p-surface-2);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.7;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-.unknown { color: var(--p-wrong); font-size: 13px; }
+
+.unknown {
+  color: var(--p-wrong);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .qtitle {
+    font-size: 16.5px;
+  }
+  .choice-list--wide-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .choice-list--compact-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .choice-card {
+    padding: 13px 14px;
+    font-size: 14.5px;
+  }
+  .judge-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .choice-list--compact-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

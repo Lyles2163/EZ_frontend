@@ -8,12 +8,11 @@ import { AuthError, BizError, HttpError } from '../request'
  */
 const FIXED: Record<number, string> = {
   40100: '登录状态异常，请重新登录',
-  40300: '无权操作该作答',
   40400: '内容可能已更新，请刷新重试',
 }
 
 /** 一模多义的码：后端中文 msg 才带得出具体原因，直接展示 */
-const SHOW_BACKEND_MESSAGE = new Set([40000, 40900])
+const SHOW_BACKEND_MESSAGE = new Set([40000, 40300, 40900])
 
 export function errorText(err: unknown): string | null {
   // 401/403 由 request.ts 触发清令牌跳登录，页面再挂一条错误条就是错内容

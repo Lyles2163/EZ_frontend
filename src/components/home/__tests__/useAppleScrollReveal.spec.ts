@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  computeAppleMotionStyle,
+  computeElementMetrics,
+  computeHeroExitProgress,
+  computeScrollTravel,
   computeSectionReveal,
+  computeSectionScrubProgress,
   computeStaggeredReveal,
   computeViewportEnvelopeReveal,
+  resolveScrollStepIndex,
 } from '../useAppleScrollReveal'
 
 describe('computeSectionReveal & computeViewportEnvelopeReveal — 双向随滚动懒显影与复原曲线', () => {
@@ -50,5 +56,119 @@ describe('computeStaggeredReveal — 子元素分阶段错峰浮现与同步回�
 
     expect(computeStaggeredReveal(0, 0, 3)).toBe(0)
     expect(computeStaggeredReveal(1, 2, 3)).toBe(1)
+  })
+})
+
+describe('Apple 级连续视差与双向编排曲线', () => {
+  const vh = 900
+
+  it('computeScrollTravel 在元素穿越视口时从 -1 单调递增到 +1，且中线处严格为 0', () => {
+    const below = computeScrollTravel(950, 400, vh)
+    const entering = computeScrollTravel(650, 400, vh)
+    const centered = computeScrollTravel(250, 400, vh)
+    const leaving = computeScrollTravel(-150, 400, vh)
+    const above = computeScrollTravel(-450, 400, vh)
+
+    expect(below).toBe(-1)
+    expect(entering).toBeLessThan(0)
+    expect(centered).toBe(0)
+    expect(leaving).toBeGreaterThan(0)
+    expect(above).toBe(1)
+  })
+
+  it('computeHeroExitProgress 随下滑平滑递增，回到顶部严格归零', () => {
+    expect(computeHeroExitProgress(0, vh)).toBe(0)
+    const mid = computeHeroExitProgress(320, vh)
+    expect(mid).toBeGreaterThan(0)
+    expect(mid).toBeLessThan(1)
+    expect(computeHeroExitProgress(900, vh)).toBe(1)
+  })
+
+  it('computeElementMetrics 支持 center 中心触发模式与 footer 底部可达阈值', () => {
+    // 刚露头在屏幕底部下方（elTop=780, h=460 -> anchorY=1010 > 0.96*900=864）时尚未开始发牌
+    const farBelow = computeElementMetrics(780, 460, vh, 'center')
+    expect(farBelow.enter).toBe(0)
+
+    // 滚动推进到屏幕下半区时从容展开（不再前段瞬间弹开）
+    const halfwayToCenter = computeElementMetrics(360, 460, vh, 'center')
+    expect(halfwayToCenter.enter).toBeGreaterThan(0.2)
+    expect(halfwayToCenter.enter).toBeLessThan(0.8)
+
+    // 元素中心抵达中上黄金视区（elTop=90, h=460 -> anchorY=320 <= 0.36*vh=324）时完全落定为 1
+    const centered = computeElementMetrics(90, 460, vh, 'center')
+    expect(centered.enter).toBe(1)
+    expect(centered.presence).toBe(1)
+
+    const footerAtBottom = computeElementMetrics(680, 140, vh, true)
+    expect(footerAtBottom.enter).toBe(1)
+    expect(footerAtBottom.presence).toBe(1)
+  })
+
+  it('computeAppleMotionStyle 为三卡卡堆发牌、双栏视差、垂落挂牌与分割线生成纯 GPU transform/opacity 样式', () => {
+    const start = { enter: 0, presence: 0, travel: -0.6 }
+    const mid = { enter: 0.5, presence: 0.5, travel: -0.25 }
+    const fullCenter = { enter: 1, presence: 1, travel: 0 }
+
+    // 卡堆初始态：左卡向正中右移叠放（+380 - 14 = +366px），右卡向正中左移叠放（-380 + 14 = -366px），底座隐藏
+    const leftStacked = computeAppleMotionStyle('card', start, 0, 3, 380)
+    const centerStacked = computeAppleMotionStyle('card', start, 1, 3, 0)
+    const rightStacked = computeAppleMotionStyle('card', start, 2, 3, -380)
+    expect(leftStacked.transform).toContain('translate3d(366.00px,')
+    expect(centerStacked.transform).toContain('translate3d(0.00px,')
+    expect(rightStacked.transform).toContain('translate3d(-366.00px,')
+    expect(leftStacked.dockOpacity).toBe(0)
+    expect(centerStacked.opacity).toBeGreaterThan(leftStacked.opacity)
+
+    const leftCard = computeAppleMotionStyle('card', mid, 0, 3, 380)
+    const centerCard = computeAppleMotionStyle('card', mid, 1, 3, 0)
+    const rightCard = computeAppleMotionStyle('card', mid, 2, 3, -380)
+
+    // 抽牌中段：中央主卡领先定锚，左右卡带对称 3D 旋转并从中央向两侧展开
+    expect(centerCard.opacity).toBeGreaterThan(leftCard.opacity)
+    expect(leftCard.transform).toContain('rotateY(')
+    expect(rightCard.transform).toContain('rotateY(-')
+
+    // 居中发牌落定态：三张卡全部归零至自身列槽位，底座完全显影
+    const leftDone = computeAppleMotionStyle('card', fullCenter, 0, 3, 380)
+    const centerDone = computeAppleMotionStyle('card', fullCenter, 1, 3, 0)
+    expect(leftDone.transform).toContain('translate3d(0.00px,')
+    expect(leftDone.dockOpacity).toBe(1)
+    expect(centerDone.opacity).toBe(1)
+    expect(centerDone.dockOpacity).toBe(1)
+
+    // 双栏分镜在进入过程中左右呈对称收敛位移
+    const splitL = computeAppleMotionStyle('split-left', mid)
+    const splitR = computeAppleMotionStyle('split-right', mid)
+    expect(splitL.transform).toContain('translate3d(-')
+    expect(splitR.transform).toContain('translate3d(')
+
+    // 垂落挂牌从上方负 Y 位移入画
+    const dropStart = computeAppleMotionStyle('stage-drop', { enter: 0, presence: 0, travel: -0.5 })
+    expect(dropStart.transform).toContain('translate3d(0, -')
+
+    // 分割线仅用 scale3d 零重排展开
+    const divider = computeAppleMotionStyle('divider', fullCenter)
+    expect(divider.transform).toBe('scale3d(1.0000, 1, 1)')
+    expect(divider.opacity).toBe(1)
+
+    // 重型 stage 容器避免父级 3D perspective 拖垮内部 WebGL 重光栅化
+    const stageStyle = computeAppleMotionStyle('stage', mid)
+    expect(stageStyle.transform).not.toContain('perspective(')
+  })
+
+  it('computeSectionScrubProgress 与 resolveScrollStepIndex 支持双向连续步进与回卷', () => {
+    const start = computeSectionScrubProgress(560, 1000, vh)
+    const middle = computeSectionScrubProgress(-80, 1000, vh)
+    const end = computeSectionScrubProgress(-720, 1000, vh)
+
+    expect(start).toBe(0)
+    expect(middle).toBeGreaterThan(0.3)
+    expect(middle).toBeLessThan(0.8)
+    expect(end).toBe(1)
+
+    expect(resolveScrollStepIndex(0, 4)).toBe(0)
+    expect(resolveScrollStepIndex(0.3, 4)).toBe(1)
+    expect(resolveScrollStepIndex(0.62, 4)).toBe(2)
+    expect(resolveScrollStepIndex(1, 4)).toBe(3)
   })
 })

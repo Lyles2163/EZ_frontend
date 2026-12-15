@@ -135,10 +135,13 @@ Object.assign(PetSprite.prototype, {
     this.el.style.left = this.margin.l + 'px';
     this.el.style.top = this.margin.t + 'px';
     this.el.style.setProperty('--pet-size', this.size + 'px');
-    // 字号（配置 font）：按本宠物尺寸算好最终 px 注入，气泡与提示的 CSS 读这两个变量
+    // 字号（配置 font）：按本宠物尺寸算好最终 px 注入，气泡与提示的 CSS 读这两个变量；
+    // 浏览器缩小模式下保留最低清晰可读字号下限，确保气泡文案依旧清秀易读。
     const fontPx = S.resolveFontPx(this.font, this.size);
-    this.el.style.setProperty('--dsh-pet-font-bubble', fontPx.bubble + 'px');
-    this.el.style.setProperty('--dsh-pet-font-tip', fontPx.tip + 'px');
+    const bubblePx = IS_BROWSER_MODE ? Math.max(12.5, fontPx.bubble) : fontPx.bubble;
+    const tipPx = IS_BROWSER_MODE ? Math.max(11, fontPx.tip) : fontPx.tip;
+    this.el.style.setProperty('--dsh-pet-font-bubble', bubblePx + 'px');
+    this.el.style.setProperty('--dsh-pet-font-tip', tipPx + 'px');
     const stage = document.createElement('div');
     stage.className = 'pet-stage';
     stage.style.transform = 'translateY(' + this.bottomPad + 'px)';

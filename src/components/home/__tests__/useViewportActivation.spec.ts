@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { pickActiveSectionId } from '../useViewportActivation'
+import { pickActiveSectionId, shouldDrainMountQueue } from '../useViewportActivation'
+
+describe('shouldDrainMountQueue — 滚动空闲分帧挂载判定', () => {
+  it('活跃滚动手势中拒绝触发重型 WebGL 编译挂载，空闲且队列非空时放行', () => {
+    expect(shouldDrainMountQueue(true, 3)).toBe(false)
+    expect(shouldDrainMountQueue(true, 0)).toBe(false)
+    expect(shouldDrainMountQueue(false, 0)).toBe(false)
+    expect(shouldDrainMountQueue(false, 2)).toBe(true)
+  })
+})
 
 describe('pickActiveSectionId — 滚动章节高亮判定', () => {
   const orderedIds = ['act-intro', 'act-cards', 'act-coach', 'act-workflow', 'act-finale']

@@ -187,8 +187,10 @@ export function usePracticeManage() {
         await createMySubject(payload)
         notice.value = '个人科目已创建'
       } else {
-        await updateMySubject(id, payload)
-        notice.value = '个人科目已更新'
+        const updated = await updateMySubject(id, payload)
+        notice.value = updated.shareReset
+          ? '个人科目已更新；因内容变更，共享状态已退回「仅自己可见」，如需继续共享请重新提交审核'
+          : '个人科目已更新'
       }
       await Promise.all([loadSubjects(), reloadPublicSubjects()])
       return true

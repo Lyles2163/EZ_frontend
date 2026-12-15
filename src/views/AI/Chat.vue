@@ -1,23 +1,153 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref, watch } from 'vue'
+import { Attachment01Icon, File02Icon } from '@hugeicons/core-free-icons'
+import type { IconArray } from '@hugeicons/vue'
+import {
+  AI_IMPORT_MAX_QUESTION_PRESETS,
+  fetchAiImportSubjects,
+  validateAiImportFile,
+  type PersonalSubjectOption,
+} from '../../api/aiQuestionImport'
 import MessageItem from '../../components/AI/MessageItem.vue'
 import PromptBar from '../../components/AI/PromptBar.vue'
-import type { PromptBarSendDetail } from '../../components/AI/PromptBar.vue'
+import type { PromptBarSendDetail, PromptBarSource } from '../../components/AI/PromptBar.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import CrystalizedBall from '../../components/vuebits/CrystalizedBall.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import { useChat } from '../../composables/useChat'
+import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
 
 const theme = useTheme()
 const chat = useChat()
+const { reload: reloadPracticeSubjects } = useSubjects()
 
 // useChat 返回的是「装着 ref 的普通对象」：模板里只有顶层 ref 会自动解构，
 // chat.messages 是嵌套属性，所以一次性解构出来用，避免 .value 与不解构混写。
 const { catalog, catalogError, messages, sending, errorText, useRag } = chat
 
 const scroller = ref<HTMLElement | null>(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const isDraggingFile = ref(false)
+let dragDepth = 0
+
+// ---- 输入框附带文件（支持拖入或点击 + 上传，AI 直接分析并经 MCP 入库） ----
+const pendingFile = ref<File | null>(null)
+const fileMode = ref<'bank' | 'chat'>('bank')
+const fileWarning = ref('')
+const personalSubjects = ref<PersonalSubjectOption[]>([])
+const targetSubjectValue = ref<string>('new')
+const customSubjectName = ref('')
+const targetMaxQuestions = ref<number>(0)
+
+const promptSources: PromptBarSource[] = [
+  {
+    key: 'file-bank',
+    name: '上传文件 · AI 分析入个人题库',
+    description: '支持 PDF / Word / MD / TXT，自动经 MCP 存入数据库',
+    icon: File02Icon as IconArray,
+    attach: true,
+  },
+  {
+    key: 'file-chat',
+    name: '上传文件 · 读取内容自由对话',
+    description: '提取文档正文注入本轮对话进行答疑与总结',
+    icon: Attachment01Icon as IconArray,
+    attach: true,
+  },
+]
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function fileExtBadge(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 && dot < name.length - 1 ? name.slice(dot + 1).toUpperCase() : 'FILE'
+}
+
+async function loadPersonalSubjects(): Promise<void> {
+  try {
+    const resp = await fetchAiImportSubjects()
+    personalSubjects.value = resp.subjects
+  } catch {
+    // 刷题服务离线时静默保留新建模式
+  }
+}
+
+function stageFile(file: File | null, preferredMode?: 'bank' | 'chat'): void {
+  fileWarning.value = ''
+  if (!file) return
+  const err = validateAiImportFile(file)
+  if (err) {
+    fileWarning.value = err
+    return
+  }
+  pendingFile.value = file
+  if (preferredMode) fileMode.value = preferredMode
+  if (!customSubjectName.value.trim()) {
+    const dot = file.name.lastIndexOf('.')
+    customSubjectName.value = (dot > 0 ? file.name.slice(0, dot) : file.name).slice(0, 48)
+  }
+  if (!personalSubjects.value.length) {
+    void loadPersonalSubjects()
+  }
+}
+
+function clearPendingFile(): void {
+  pendingFile.value = null
+  fileWarning.value = ''
+  customSubjectName.value = ''
+}
+
+function triggerFilePicker(mode: 'bank' | 'chat' = 'bank'): void {
+  fileMode.value = mode
+  fileInputRef.value?.click()
+}
+
+function onFileInputChange(e: Event): void {
+  const input = e.target as HTMLInputElement
+  stageFile(input.files?.[0] ?? null)
+  input.value = ''
+}
+
+function hasDraggedFiles(e: DragEvent): boolean {
+  const types = e.dataTransfer?.types
+  if (!types) return false
+  return Array.from(types).includes('Files')
+}
+
+function onDragEnter(e: DragEvent): void {
+  if (!hasDraggedFiles(e)) return
+  e.preventDefault()
+  dragDepth += 1
+  isDraggingFile.value = true
+}
+
+function onDragOver(e: DragEvent): void {
+  if (!hasDraggedFiles(e)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  isDraggingFile.value = true
+}
+
+function onDragLeave(e: DragEvent): void {
+  if (!hasDraggedFiles(e)) return
+  e.preventDefault()
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) isDraggingFile.value = false
+}
+
+function onDropFile(e: DragEvent): void {
+  e.preventDefault()
+  dragDepth = 0
+  isDraggingFile.value = false
+  const file = e.dataTransfer?.files?.[0] ?? null
+  if (file) stageFile(file, 'bank')
+}
 
 const promptColors = computed(() =>
   theme.value === 'light'
@@ -75,7 +205,38 @@ const scrollToEnd = (): void => {
   })
 }
 
+const promptPlaceholder = computed(() => {
+  if (!pendingFile.value) return '问点什么（可直接拖入文件或点 + 上传，让 AI 分析入个人题库）'
+  return fileMode.value === 'bank'
+    ? '输入出题要求（如：生成 15 道单选和判断），或直接回车由 AI 自动分析入库…'
+    : '输入你想围绕这份文档提问的内容，或直接回车总结重点…'
+})
+
 const send = async (text: string, detail: PromptBarSendDetail): Promise<void> => {
+  if (pendingFile.value) {
+    const fileToProcess = pendingFile.value
+    const modeToRun = fileMode.value
+    const sid = targetSubjectValue.value === 'new' ? null : Number(targetSubjectValue.value)
+    const subjectNameToUse = customSubjectName.value.trim()
+    const maxQ = targetMaxQuestions.value
+    clearPendingFile()
+
+    const committed = await chat.sendWithFile({
+      file: fileToProcess,
+      prompt: text,
+      mode: modeToRun,
+      modelKey: detail.model?.key,
+      effort: detail.effort,
+      targetSubjectId: Number.isFinite(sid) ? sid : null,
+      newSubjectName: subjectNameToUse || undefined,
+      maxQuestions: maxQ,
+    })
+    scrollToEnd()
+    if (committed) {
+      void Promise.allSettled([loadPersonalSubjects(), reloadPracticeSubjects()])
+    }
+    return
+  }
   await chat.send(text, detail.model?.key, detail.effort)
   scrollToEnd()
 }
@@ -85,7 +246,10 @@ const sendStarter = async (prompt: string): Promise<void> => {
   await send(prompt, { attachments: [] })
 }
 
-const attach = (): string[] => []
+const attach = (sourceKey?: string): string[] => {
+  triggerFilePicker(sourceKey === 'file-chat' ? 'chat' : 'bank')
+  return []
+}
 const dictate = (): string => ''
 
 type StarterSpec = {
@@ -161,11 +325,35 @@ watch(
 // 会话列表归 Layout.vue（它挂在侧边栏里），这里只负责目录
 onMounted(() => {
   void chat.loadCatalog()
+  void loadPersonalSubjects()
 })
 </script>
 
 <template>
-  <section class="chat-page">
+  <section
+    class="chat-page"
+    @dragenter="onDragEnter"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDropFile"
+  >
+    <input
+      ref="fileInputRef"
+      type="file"
+      class="sr-file-input"
+      accept=".pdf,.docx,.doc,.md,.markdown,.txt,.csv,.json"
+      @change="onFileInputChange"
+    />
+
+    <!-- 全局文件拖入遮罩 -->
+    <div v-if="isDraggingFile" class="drop-overlay" aria-hidden="true">
+      <div class="drop-overlay-card">
+        <div class="drop-overlay-icon">✦</div>
+        <div class="drop-overlay-title">松开鼠标，立即将文件放入 AI 输入框</div>
+        <div class="drop-overlay-sub">支持 PDF / Word (.docx/.doc) / Markdown / TXT / CSV / JSON · AI 自动分析并经 MCP 写入个人题库</div>
+      </div>
+    </div>
+
     <div class="chat-main">
       <!-- ===================== 空态欢迎舞台 ===================== -->
       <div v-if="!hasMessages" class="chat-hero">
@@ -245,28 +433,111 @@ onMounted(() => {
         </div>
       </div>
 
-      <p v-if="errorText || catalogError" class="chat-error" role="alert">
-        {{ errorText || catalogError }}
+      <p v-if="fileWarning || errorText || catalogError" class="chat-error" role="alert">
+        {{ fileWarning || errorText || catalogError }}
       </p>
 
       <!-- ===================== 底部复合输入坞 ===================== -->
       <div class="prompt-wrap">
         <div class="composer-bar">
-          <label class="rag-toggle" :data-on="useRag ? '' : undefined">
-            <input v-model="useRag" class="rag-input" type="checkbox" />
-            <span class="rag-switch" aria-hidden="true">
-              <span class="rag-thumb" />
-            </span>
-            <span class="rag-label">知识库增强（RAG）</span>
-            <span class="rag-state">{{ useRag ? '已开启' : '未开启' }}</span>
-          </label>
+          <div class="composer-left-tools">
+            <label class="rag-toggle" :data-on="useRag ? '' : undefined">
+              <input v-model="useRag" class="rag-input" type="checkbox" />
+              <span class="rag-switch" aria-hidden="true">
+                <span class="rag-thumb" />
+              </span>
+              <span class="rag-label">知识库增强（RAG）</span>
+              <span class="rag-state">{{ useRag ? '已开启' : '未开启' }}</span>
+            </label>
+
+            <button
+              type="button"
+              class="upload-quick-btn"
+              :disabled="sending"
+              title="上传或直接拖入文档，让 AI 自动分析并写入个人题库"
+              @click="triggerFilePicker('bank')"
+            >
+              <span aria-hidden="true">📎</span>
+              <span>上传文件入题库</span>
+            </button>
+          </div>
 
           <span class="composer-status" :data-busy="sending ? '' : undefined">
             <span class="status-dot" aria-hidden="true" />
-            <template v-if="sending">正在推理生成…</template>
+            <template v-if="sending">正在分析处理中…</template>
             <template v-else-if="barModels.length">可用模型 {{ barModels.length }} 个</template>
             <template v-else>正在同步模型目录…</template>
           </span>
+        </div>
+
+        <!-- 已附带文件预览与入库目标条 -->
+        <div v-if="pendingFile" class="file-dock">
+          <div class="file-dock-top">
+            <span class="file-ext">{{ fileExtBadge(pendingFile.name) }}</span>
+            <div class="file-meta">
+              <span class="file-name">{{ pendingFile.name }}</span>
+              <span class="file-size">{{ formatFileSize(pendingFile.size) }}</span>
+            </div>
+
+            <div class="file-mode-switch" role="group" aria-label="文件处理方式">
+              <button
+                type="button"
+                class="fm-btn"
+                :class="{ 'fm-btn--on': fileMode === 'bank' }"
+                @click="fileMode = 'bank'"
+              >
+                ✦ AI 分析入个人题库
+              </button>
+              <button
+                type="button"
+                class="fm-btn"
+                :class="{ 'fm-btn--on': fileMode === 'chat' }"
+                @click="fileMode = 'chat'"
+              >
+                仅解析内容对话
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="file-remove"
+              title="移除附件"
+              aria-label="移除附件"
+              @click="clearPendingFile"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div v-if="fileMode === 'bank'" class="file-dock-options">
+            <label class="dock-field">
+              <span>存入科目</span>
+              <select v-model="targetSubjectValue" class="dock-select">
+                <option value="new">+ 自动新建个人科目</option>
+                <option v-for="s in personalSubjects" :key="s.id" :value="String(s.id)">
+                  {{ s.name }}（{{ s.questionCount }} 题）
+                </option>
+              </select>
+            </label>
+
+            <input
+              v-if="targetSubjectValue === 'new'"
+              v-model="customSubjectName"
+              type="text"
+              class="dock-input"
+              placeholder="新个人科目名称（可留空由 AI 命名）"
+              maxlength="64"
+            />
+
+            <label class="dock-field dock-field--qty">
+              <span>题量</span>
+              <select v-model.number="targetMaxQuestions" class="dock-select">
+                <option v-for="opt in AI_IMPORT_MAX_QUESTION_PRESETS" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </label>
+          </div>
         </div>
 
         <BorderGlow
@@ -280,9 +551,10 @@ onMounted(() => {
           class-name="prompt-glow"
         >
           <PromptBar
-            placeholder="问点什么"
+            :placeholder="promptPlaceholder"
             :busy="sending"
-            :sources="[]"
+            :has-external-attachments="Boolean(pendingFile)"
+            :sources="promptSources"
             :commands="[]"
             :models="barModels"
             :default-model="defaultModel"
@@ -313,9 +585,62 @@ onMounted(() => {
 
 <style scoped>
 .chat-page {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+.sr-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 10px 14px;
+  z-index: 30;
+  border-radius: 24px;
+  border: 2px dashed var(--ai-accent);
+  background: color-mix(in srgb, var(--ai-surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.drop-overlay-card {
+  text-align: center;
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.drop-overlay-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--ai-accent-soft);
+  color: var(--ai-accent);
+  font-size: 24px;
+  display: grid;
+  place-items: center;
+}
+
+.drop-overlay-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.drop-overlay-sub {
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .chat-main {
@@ -562,6 +887,180 @@ onMounted(() => {
   gap: 10px;
   padding: 0 4px;
   flex-wrap: wrap;
+}
+
+.composer-left-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upload-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ai-accent) 32%, var(--border));
+  background: var(--sb-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.upload-quick-btn:hover:not(:disabled) {
+  border-color: var(--ai-accent);
+  background: var(--ai-accent-soft);
+  transform: translateY(-1px);
+}
+
+.upload-quick-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.file-dock {
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--ai-accent) 36%, var(--border));
+  background: var(--sb-bg);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.file-dock-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.file-ext {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--ai-accent-soft);
+  color: var(--ai-accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.file-meta {
+  flex: 1;
+  min-width: 120px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.file-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-size {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.file-mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--ai-surface-2);
+  gap: 2px;
+}
+
+.fm-btn {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.fm-btn--on {
+  background: var(--ai-accent);
+  color: #ffffff;
+}
+
+.file-remove {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.file-remove:hover {
+  color: var(--p-error-fg);
+  border-color: var(--p-error-fg);
+}
+
+.file-dock-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.dock-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dock-select,
+.dock-input {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--ai-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.dock-input {
+  flex: 1;
+  min-width: 170px;
+}
+
+.dock-select:focus,
+.dock-input:focus {
+  border-color: var(--ai-accent);
 }
 
 .rag-toggle {

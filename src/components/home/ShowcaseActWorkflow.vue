@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import ShinyText from '../text/ShinyText.vue'
-import Antigravity from '../vuebits/Antigravity.vue'
-import BorderGlow from '../vuebits/BorderGlow.vue'
-import ElasticMesh from '../vuebits/ElasticMesh.vue'
 import ElectricLogo from '../vuebits/ElectricLogo.vue'
 import type { Theme } from '../../composables/useTheme'
 import {
@@ -23,10 +19,10 @@ const props = defineProps<{
 const router = useRouter()
 const act = SHOWCASE_ACTS[3]!
 const sectionRef = ref<HTMLElement | null>(null)
-const { mounted, revealed } = useLazyMount(sectionRef, {
-  preMountMargin: '420px 0px',
-  resetMargin: '1100px 0px',
-  resetOnExit: true,
+const { mountStage, revealed } = useLazyMount(sectionRef, {
+  preMountMargin: '780px 0px',
+  resetOnExit: false,
+  staggerCount: 1,
 })
 useAppleScrollReveal(sectionRef, WORKFLOW_STEPS.length)
 
@@ -44,14 +40,6 @@ const electricColor = computed(() =>
 const electricGlow = computed(() =>
   props.theme === 'dark' ? activeStep.value.glowDark : activeStep.value.glowLight,
 )
-
-const shinyHead = computed(() =>
-  props.theme === 'dark'
-    ? { color: '#d4d4d8', shineColor: '#ffffff' }
-    : { color: '#27272a', shineColor: electricGlow.value },
-)
-
-const STEP_HSL = ['272 88 74', '188 86 62', '172 78 60', '234 86 74']
 
 const selectStep = (idx: number) => {
   activeStepIndex.value = idx
@@ -87,161 +75,105 @@ onBeforeUnmount(() => {
     @mouseenter="isPaused = true"
     @mouseleave="isPaused = false"
   >
-    <!-- 章节专属 Antigravity 球形磁吸粒子场背景 -->
-    <div class="section-ambient-bg" aria-hidden="true">
-      <Antigravity
-        v-if="mounted"
-        :count="100"
-        :magnet-radius="8.5"
-        :ring-radius="10.8"
-        :wave-speed="0.38"
-        :wave-amplitude="0.8"
-        :particle-size="1.25"
-        particle-shape="sphere"
-        color-mode="radial"
-        :colors="[electricGlow, '#c084fc', '#38bdf8']"
-        :light-mode="palette.antigravity.lightMode"
-        :opacity="theme === 'dark' ? 0.36 : 0.28"
-        :max-device-pixel-ratio="1.25"
-        :interactive="true"
-        :click-burst="true"
-        :auto-animate="true"
-      />
+    <!-- 极简工作室主题光晕：随当前阶段自然流转色相 -->
+    <div class="stage-ambient-layer" aria-hidden="true">
+      <div class="stage-ambient-orb stage-ambient-orb--workflow" data-apple-motion="ambient" />
     </div>
+
+    <div class="act-hairline" data-apple-motion="divider" aria-hidden="true" />
 
     <div class="act-foreground">
       <header class="apple-header">
-        <p class="apple-eyebrow">
-          <ShinyText
-            :text="act.eyebrow"
-            :color="electricGlow"
-            shine-color="#ffffff"
-            :speed="2.8"
-            :spread="110"
-          />
+        <p class="apple-eyebrow" data-apple-motion="eyebrow" data-apple-trigger="center">
+          {{ act.eyebrow }}
         </p>
-        <h2 class="apple-headline">
-          <ShinyText
-            :text="act.title"
-            :color="shinyHead.color"
-            :shine-color="shinyHead.shineColor"
-            :speed="3.4"
-            :spread="108"
-          />
+        <h2 class="apple-headline" data-apple-motion="headline" data-apple-trigger="center">
+          {{ act.title }}
         </h2>
-        <p class="apple-lead">{{ act.subtitle }}</p>
+        <p class="apple-lead" data-apple-motion="lead" data-apple-trigger="center">
+          {{ act.subtitle }}
+        </p>
       </header>
 
-      <!-- ElasticMesh 3D 液态金属弹性铭牌：按住拖拽拉伸或戳击凹陷，松手即刻阻尼回弹复原 -->
-      <div class="elastic-banner">
-        <div class="elastic-canvas-box">
-          <ElasticMesh
-            v-if="mounted"
-            text="EZ · LOOP"
-            material="chrome"
-            :color="electricGlow"
-            :theme="theme"
-            :inflate="0.72"
-            :stiffness="0.52"
-            :wobble="0.58"
-            :grab-radius="0.16"
-            :stretch="1"
-            :press="0.85"
-            :shadow="0.36"
-            :intro="true"
-          />
-        </div>
-        <p class="elastic-whisper">按住拖拽或轻戳上方液态金属字形，松开鼠标体验弹性回弹复原</p>
-      </div>
-
       <div class="workflow-split">
-        <!-- 左侧 BorderGlow 锥形边缘追光步骤卡 -->
-        <div class="timeline-stack">
+        <!-- 左侧：苹果级无框极简纵轴导轨（移至视口中央时自左下方逐项大幅滑入） -->
+        <div class="timeline-rail">
           <div
             v-for="(step, idx) in WORKFLOW_STEPS"
             :key="step.id"
             class="timeline-cell"
-            :style="{ '--item-p': `var(--sr-${idx}, 1)` }"
+            data-apple-motion="step"
+            data-apple-trigger="center"
+            :data-apple-index="idx"
+            :data-apple-total="WORKFLOW_STEPS.length"
+            :style="{ '--cell-glow': theme === 'dark' ? step.glowDark : step.glowLight }"
           >
-            <BorderGlow
-              class-name="timeline-glow-card"
-              :background-color="
-                idx === activeStepIndex
-                  ? theme === 'dark'
-                    ? '#14131d'
-                    : '#ffffff'
-                  : theme === 'dark'
-                    ? '#0c0c12'
-                    : '#f5f5f7'
-              "
-              :border-radius="20"
-              :glow-radius="32"
-              :glow-color="STEP_HSL[idx] ?? '272 88 74'"
-              :colors="[step.glowDark, '#c084fc', '#38bdf8']"
-              :glow-intensity="idx === activeStepIndex ? 1.0 : 0.78"
-              :fill-opacity="0.3"
-              :animated="mounted && idx === activeStepIndex"
+            <div
+              role="button"
+              tabindex="0"
+              class="timeline-item"
+              :class="{ 'is-active': idx === activeStepIndex }"
+              @mouseenter="selectStep(idx)"
+              @click="selectStep(idx)"
+              @keydown.enter.prevent="selectStep(idx)"
+              @keydown.space.prevent="selectStep(idx)"
             >
-              <div
-                role="button"
-                tabindex="0"
-                class="timeline-item"
-                :class="{ 'is-active': idx === activeStepIndex }"
-                @click="selectStep(idx)"
-                @keydown.enter.prevent="selectStep(idx)"
-                @keydown.space.prevent="selectStep(idx)"
-              >
-                <div class="timeline-item__top">
-                  <span class="timeline-no">{{ step.stepNo }}</span>
-                  <button
-                    type="button"
-                    class="apple-chevron-link"
-                    @click.stop="router.push(step.route)"
-                  >
-                    <span>{{ step.ctaLabel }}</span>
-                    <span class="chevron" aria-hidden="true">›</span>
-                  </button>
-                </div>
-                <h3 class="timeline-title">{{ step.title }}</h3>
-                <p class="timeline-desc">{{ step.description }}</p>
+              <span class="timeline-spine-glow" aria-hidden="true" />
+              <div class="timeline-item__top">
+                <span class="timeline-no">{{ step.stepNo }}</span>
+                <button
+                  type="button"
+                  class="apple-chevron-link"
+                  @click.stop="router.push(step.route)"
+                >
+                  <span>{{ step.ctaLabel }}</span>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </button>
               </div>
-            </BorderGlow>
+              <h3 class="timeline-title">{{ step.title }}</h3>
+              <p class="timeline-desc">{{ step.description }}</p>
+            </div>
           </div>
         </div>
 
-        <!-- 右侧开放式电光形态舞台 -->
-        <div class="electric-theatre">
-          <div class="electric-aura" aria-hidden="true" />
-
+        <!-- 右侧：美术馆级开放电光形态舞台（移至视口中央时自右下方大幅汇聚） -->
+        <div class="electric-theatre" data-apple-motion="split-right" data-apple-trigger="center">
           <div class="electric-canvas-wrap">
+            <div class="electric-orbit" aria-hidden="true" />
+            <div class="electric-aura" aria-hidden="true" />
             <ElectricLogo
-              v-if="mounted"
+              v-if="mountStage >= 1"
               :src="activeLogoSrc"
               :color="electricColor"
               :glow-color="electricGlow"
               :theme="palette.electric.theme"
-              :scale="0.66"
-              :intensity="1.06"
-              :glow="0.96"
-              :thickness="1.55"
-              :strands="4"
+              :scale="0.64"
+              :intensity="0.92"
+              :glow="0.78"
+              :thickness="1.35"
+              :strands="3"
               :arcs="1"
-              :speed="2.3"
+              :speed="2.1"
               :interactive="true"
             />
           </div>
 
           <div class="electric-meta">
-            <div class="electric-progress" aria-hidden="true">
-              <span
+            <div class="electric-progress" role="tablist" aria-label="切换学习阶段">
+              <button
                 v-for="(step, idx) in WORKFLOW_STEPS"
                 :key="step.id"
+                type="button"
+                role="tab"
+                :aria-selected="idx === activeStepIndex"
+                :aria-label="`${step.stepNo} ${step.title}`"
                 class="progress-bar"
                 :class="{ 'is-on': idx === activeStepIndex }"
+                @click="selectStep(idx)"
               />
             </div>
             <span class="electric-whisper">
-              {{ activeStep.stepNo }} · {{ activeStep.title }}（轻点画布可激发电弧）
+              0{{ activeStepIndex + 1 }} / 0{{ WORKFLOW_STEPS.length }} · {{ activeStep.title }}（轻点画布激发电弧）
             </span>
           </div>
         </div>
@@ -254,145 +186,189 @@ onBeforeUnmount(() => {
 .apple-act {
   width: 100%;
   position: relative;
-  padding: 136px 28px 160px;
+  padding: 148px 28px 168px;
   scroll-margin-top: 96px;
   box-sizing: border-box;
-  border-top: 1px solid var(--apple-hairline);
-  overflow: hidden;
-  contain: layout paint;
+  overflow-x: clip;
+  contain: layout style;
 }
 
-.section-ambient-bg {
+.apple-act[data-motion-active='true'] [data-apple-motion] {
+  will-change: transform, opacity;
+}
+
+.stage-ambient-layer {
   position: absolute;
   inset: 0;
   z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.stage-ambient-orb {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  width: min(1120px, 126vw);
+  height: 660px;
+  margin-left: calc(min(1120px, 126vw) * -0.5);
+  border-radius: 50%;
+}
+
+.stage-ambient-orb--workflow {
+  background: radial-gradient(
+    ellipse 46% 52% at 72% 54%,
+    color-mix(in srgb, var(--step-glow) 16%, transparent) 0%,
+    transparent 68%
+  );
+  transition: background 0.55s ease;
+}
+
+:global([data-showcase-theme='light']) .stage-ambient-orb--workflow {
+  background: radial-gradient(
+    ellipse 46% 52% at 72% 54%,
+    color-mix(in srgb, var(--step-glow) 9.5%, transparent) 0%,
+    transparent 68%
+  );
+}
+
+.act-hairline {
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  z-index: 1;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--apple-hairline-strong) 22%,
+    color-mix(in srgb, var(--step-glow) 52%, var(--apple-hairline-strong)) 50%,
+    var(--apple-hairline-strong) 78%,
+    transparent 100%
+  );
 }
 
 .act-foreground {
   position: relative;
   z-index: 1;
-  max-width: 1140px;
+  max-width: 1120px;
   margin: 0 auto;
-  pointer-events: none;
-}
-
-.apple-header,
-.elastic-banner,
-.workflow-split {
-  pointer-events: auto;
 }
 
 .apple-header {
-  max-width: 780px;
-  margin: 0 auto 36px;
+  max-width: 760px;
+  margin: 0 auto 84px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
 }
 
 .apple-eyebrow {
   margin: 0;
   font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
-  opacity: var(--sr-head, 1);
-  transform: translate3d(0, calc((1 - var(--sr-head, 1)) * 26px), 0);
-  will-change: transform, opacity;
+  color: var(--step-glow);
+  transition: color 0.4s ease;
 }
 
 .apple-headline {
   margin: 0;
-  font-size: clamp(32px, 4.8vw, 54px);
+  font-size: clamp(32px, 4.6vw, 54px);
   font-weight: 700;
   line-height: 1.14;
-  letter-spacing: -0.035em;
-  opacity: var(--sr-head, 1);
-  transform: translate3d(0, calc((1 - var(--sr-head, 1)) * 42px), 0)
-    scale(calc(0.965 + 0.035 * var(--sr-head, 1)));
-  will-change: transform, opacity;
+  letter-spacing: -0.038em;
+  background: var(--apple-headline-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .apple-lead {
   margin: 0;
-  max-width: 640px;
-  font-size: clamp(16px, 2vw, 19px);
-  line-height: 1.65;
+  max-width: 600px;
+  font-size: clamp(15.5px, 1.8vw, 18.5px);
+  line-height: 1.68;
   letter-spacing: -0.01em;
   color: var(--apple-sub);
-  opacity: var(--sr-sub, 1);
-  transform: translate3d(0, calc((1 - var(--sr-sub, 1)) * 34px), 0);
-  will-change: transform, opacity;
-}
-
-.elastic-banner {
-  margin: 0 auto 52px;
-  max-width: 760px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  opacity: var(--sr-stage, 1);
-  transform: translate3d(0, calc((1 - var(--sr-stage, 1)) * 44px), 0)
-    scale(calc(0.94 + 0.06 * var(--sr-stage, 1)));
-  will-change: transform, opacity;
-}
-
-.elastic-canvas-box {
-  width: 100%;
-  height: clamp(128px, 17vw, 176px);
-  cursor: grab;
-}
-
-.elastic-canvas-box:active {
-  cursor: grabbing;
-}
-
-.elastic-whisper {
-  margin: 0;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: var(--apple-muted);
-  text-align: center;
 }
 
 .workflow-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.96fr);
-  gap: 56px;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  gap: clamp(36px, 5.5vw, 84px);
   align-items: center;
 }
 
-.timeline-stack {
+/* ========== 左侧：极简纵轴导轨，零厚重卡片框 ========== */
+.timeline-rail {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  border-left: 1px solid var(--apple-hairline);
 }
 
 .timeline-cell {
-  opacity: var(--item-p, 1);
-  transform: translate3d(0, calc((1 - var(--item-p, 1)) * 38px), 0);
-  will-change: transform, opacity;
+  border-bottom: 1px solid var(--apple-hairline);
 }
 
-:deep(.timeline-glow-card) {
-  width: 100%;
+.timeline-cell:last-child {
+  border-bottom: none;
 }
 
 .timeline-item {
-  padding: 20px 22px;
+  position: relative;
+  padding: 24px 12px 24px 28px;
   cursor: pointer;
   outline: none;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 0.28s ease;
 }
 
 .timeline-item:hover {
-  transform: translateX(4px);
+  background: color-mix(in srgb, var(--apple-ink) 2.2%, transparent);
+}
+
+.timeline-item.is-active {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--cell-glow) 7.5%, transparent) 0%,
+    transparent 74%
+  );
+}
+
+.timeline-item:focus-visible {
+  outline: 2px solid var(--cell-glow);
+  outline-offset: -2px;
+}
+
+.timeline-spine-glow {
+  position: absolute;
+  left: -1.5px;
+  top: 18px;
+  bottom: 18px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--cell-glow);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--cell-glow) 65%, transparent);
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition:
+    opacity 0.28s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.timeline-item.is-active .timeline-spine-glow {
+  opacity: 1;
+  transform: scaleY(1);
 }
 
 .timeline-item__top {
@@ -405,22 +381,24 @@ onBeforeUnmount(() => {
 .timeline-no {
   font-size: 11.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.16em;
   color: var(--apple-muted);
   transition: color 0.28s ease;
 }
 
 .timeline-item.is-active .timeline-no {
-  color: var(--step-glow);
+  color: var(--cell-glow);
 }
 
 .timeline-title {
   margin: 0;
-  font-size: 18.5px;
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
   color: var(--apple-sub);
-  transition: color 0.25s ease;
+  transition: color 0.26s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .timeline-item:hover .timeline-title,
@@ -428,12 +406,16 @@ onBeforeUnmount(() => {
   color: var(--apple-ink);
 }
 
+.timeline-item.is-active .timeline-title {
+  transform: translateX(2px);
+}
+
 .timeline-desc {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.8px;
   line-height: 1.68;
   color: var(--apple-muted);
-  transition: color 0.25s ease;
+  transition: color 0.26s ease;
 }
 
 .timeline-item.is-active .timeline-desc {
@@ -449,16 +431,20 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--step-glow);
+  color: var(--cell-glow);
   cursor: pointer;
-  opacity: 0.85;
-  transition: opacity 0.2s ease, color 0.35s ease;
+  opacity: 0.65;
+  transition: opacity 0.22s ease, color 0.35s ease;
+}
+
+.timeline-item.is-active .apple-chevron-link,
+.apple-chevron-link:hover {
+  opacity: 1;
 }
 
 .apple-chevron-link:hover {
-  opacity: 1;
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -473,72 +459,94 @@ onBeforeUnmount(() => {
   transform: translateX(3px);
 }
 
+/* ========== 右侧：极简轨道电光舞台 ========== */
 .electric-theatre {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  opacity: var(--sr-stage, 1);
-  transform: translate3d(0, calc((1 - var(--sr-stage, 1)) * 56px), 0)
-    scale(calc(0.92 + 0.08 * var(--sr-stage, 1)));
-  will-change: transform, opacity;
-}
-
-.electric-aura {
-  position: absolute;
-  inset: 12%;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--step-glow) 18%, transparent) 0%,
-    transparent 70%
-  );
-  pointer-events: none;
-  transition: background 0.4s ease;
+  gap: 24px;
 }
 
 .electric-canvas-wrap {
   width: 100%;
-  height: clamp(320px, 36vw, 420px);
+  max-width: 420px;
+  height: clamp(310px, 35vw, 410px);
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.electric-orbit {
+  position: absolute;
+  width: 82%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--step-glow) 20%, var(--apple-hairline));
+  pointer-events: none;
+  transition: border-color 0.45s ease;
+}
+
+.electric-aura {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--step-glow) 15%, transparent) 0%,
+    transparent 68%
+  );
+  pointer-events: none;
+  transition: background 0.45s ease;
 }
 
 .electric-meta {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .electric-progress {
   display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 
 .progress-bar {
+  appearance: none;
+  border: none;
+  padding: 0;
   width: 22px;
-  height: 2px;
+  height: 2.5px;
   border-radius: 999px;
   background: var(--apple-hairline-strong);
-  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+  cursor: pointer;
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+}
+
+.progress-bar:hover {
+  background: var(--apple-sub);
 }
 
 .progress-bar.is-on {
-  width: 40px;
+  width: 44px;
   background: var(--step-glow);
 }
 
 .electric-whisper {
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
   color: var(--apple-muted);
   text-align: center;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 820px) {
   .workflow-split {
     grid-template-columns: 1fr;
-    gap: 32px;
+    gap: 40px;
   }
   .electric-theatre {
     order: -1;
@@ -547,13 +555,13 @@ onBeforeUnmount(() => {
 
 @media (max-width: 767px) {
   .apple-act {
-    padding: 88px 20px 108px;
+    padding: 96px 20px 116px;
   }
   .apple-header {
-    margin-bottom: 28px;
+    margin-bottom: 48px;
   }
   .timeline-item {
-    padding: 18px;
+    padding: 18px 8px 18px 20px;
   }
 }
 </style>

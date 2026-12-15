@@ -5,7 +5,9 @@ import {
   OJ_LANGUAGES,
   acceptRatePercent,
   formatBytesLimit,
+  isTemplateCompatibleWithLanguage,
   isTerminal,
+  ojLanguageLabel,
   parseOjProblem,
   parseOjProblemList,
   parseOjSubmission,
@@ -186,8 +188,8 @@ describe('OJ 统计与限制的展示格式化', () => {
 })
 
 describe('OJ_LANGUAGES', () => {
-  it('语言码与后端 JudgeLanguage 保持一致', () => {
-    expect(OJ_LANGUAGES.map(l => l.code)).toEqual(['java', 'python3', 'cpp'])
+  it('语言码仅保留 Python 3 与 C 语言，与后端 JudgeLanguage 保持一致', () => {
+    expect(OJ_LANGUAGES.map(l => l.code)).toEqual(['python3', 'c'])
   })
 
   it('每个模板都非空：切语言不能把编辑器清成空串', () => {
@@ -196,8 +198,20 @@ describe('OJ_LANGUAGES', () => {
     }
   })
 
-  it('Java 模板的类名必须是 Main：判题器按 Main.java 编译', () => {
-    const java = OJ_LANGUAGES.find(l => l.code === 'java')
-    expect(java?.starter).toContain('public class Main')
+  it('C 语言模板包含 stdio.h 与 main 函数，Python 模板包含 stdin 读取', () => {
+    const py = OJ_LANGUAGES.find(l => l.code === 'python3')
+    const c = OJ_LANGUAGES.find(l => l.code === 'c')
+    expect(py?.starter).toContain('sys.stdin')
+    expect(c?.starter).toContain('#include <stdio.h>')
+    expect(c?.starter).toContain('int main')
+  })
+
+  it('自动拒绝历史 Java/C++ 模板并准确匹配 Python/C 模板', () => {
+    expect(isTemplateCompatibleWithLanguage('public class Main {}', 'python3')).toBe(false)
+    expect(isTemplateCompatibleWithLanguage('#include <iostream>\nstd::cin >> a;', 'c')).toBe(false)
+    expect(isTemplateCompatibleWithLanguage('import sys\nprint(1)', 'python3')).toBe(true)
+    expect(isTemplateCompatibleWithLanguage('#include <stdio.h>\nint main(){return 0;}', 'c')).toBe(true)
+    expect(ojLanguageLabel('python3')).toBe('Python 3')
+    expect(ojLanguageLabel('c')).toBe('C 语言')
   })
 })

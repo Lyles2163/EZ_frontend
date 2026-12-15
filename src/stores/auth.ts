@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { login as loginApi, logout as logoutApi, toMillis, type CredentialForm } from '../api/auth'
 import { setTokenGetter } from '../api/request'
+import { decodeJwtClaims } from '../api/user'
 
 const AUTH_KEY = 'ez-auth'
 
@@ -101,6 +102,12 @@ export const useAuthStore = defineStore('auth', () => {
   const remember = ref<boolean>(restored.remember)
 
   const isLoggedIn = computed(() => !!token.value && exp.value > Date.now())
+  const roleId = computed(() => (isLoggedIn.value ? decodeJwtClaims(token.value).roleId : null))
+  const isAdmin = computed(() => {
+    const raw = roleId.value?.trim().toUpperCase()
+    if (!raw) return false
+    return raw.includes('ADMIN') || raw === '0'
+  })
 
   setTokenGetter(() => token.value)
 
@@ -147,5 +154,5 @@ export const useAuthStore = defineStore('auth', () => {
     clear()
   }
 
-  return { token, userName, exp, remember, isLoggedIn, login, logout, clear }
+  return { token, userName, exp, remember, isLoggedIn, roleId, isAdmin, login, logout, clear }
 })

@@ -33,6 +33,11 @@ export interface DrillCardCell {
 
 interface RawCell { index: number; questionId: number; answerStatus: number; favorited: boolean }
 
+const CARD_PAGE_SIZE = clampPageSize(100)
+const CARD_FETCH_CONCURRENCY = 4
+/** 单科答题卡安全上限（100 页 = 10,000 题），避免异常响应导致死循环 */
+const MAX_CARD_PAGES = 100
+
 /**
  * 三个独立的 seq guard，不是一个。
  * 进页面时 loadCard 与 open 是**并发**的两条请求，共用一个 guard 的话后发的那条
@@ -43,6 +48,8 @@ export function useDrill(getSubjectId: () => number | null) {
   const mode = computed<1 | 3>(() => (target.value.kind === 'mode' ? target.value.mode : 1))
 
   const rawCells = ref<RawCell[]>([])
+  const cardTotal = ref(0)
+  const cardLoading = ref(false)
   const question = ref<Question | null>(null)
   const answerStatus = ref<number | null>(null)
   const pendingRecordId = ref<number | null>(null)
@@ -62,6 +69,7 @@ export function useDrill(getSubjectId: () => number | null) {
   const flowGuard = createSeqGuard()
   const favGuard = createSeqGuard()
   let startAt = Date.now()
+  let loadedCardSubjectId: number | null = null
 
   const cardCells = computed<DrillCardCell[]>(() =>
     rawCells.value.map(c => ({ index: c.index, questionId: c.questionId, state: cardState(c.answerStatus) })))
@@ -108,20 +116,75 @@ export function useDrill(getSubjectId: () => number | null) {
       c.questionId === questionId ? { ...c, answerStatus: back[state] } : c)
   }
 
+  function toRawCells(list: ReadonlyArray<{ index: number; questionId: number; answerStatus: number; favorited: boolean }>): RawCell[] {
+    return list.map(item => ({
+      index: item.index,
+      questionId: item.questionId,
+      answerStatus: item.answerStatus,
+      favorited: item.favorited,
+    }))
+  }
+
+  function syncCurrentFavorited(): void {
+    const qid = question.value?.questionId
+    if (qid == null) return
+    const matched = rawCells.value.find(c => c.questionId === qid)
+    if (matched) favorited.value = matched.favorited
+  }
+
+  function mergeCellsPreservingExisting(incoming: RawCell[]): void {
+    if (incoming.length === 0) return
+    const existingIds = new Set(rawCells.value.map(c => c.questionId))
+    const appended = incoming.filter(c => !existingIds.has(c.questionId))
+    if (appended.length > 0) {
+      rawCells.value = [...rawCells.value, ...appended]
+    }
+  }
+
   async function loadCard(): Promise<void> {
     const subjectId = getSubjectId()
     if (subjectId === null) { error.value = '请先选择一个科目'; return }
     const mine = cardGuard.next()
+    const switchedSubject = loadedCardSubjectId !== subjectId
+    if (switchedSubject) {
+      rawCells.value = []
+      cardTotal.value = 0
+    }
+    cardLoading.value = true
     try {
-      const vo = await fetchQuestionPage({ subjectId, pageNum: 1, pageSize: clampPageSize(100) })
+      const firstVo = await fetchQuestionPage({ subjectId, pageNum: 1, pageSize: CARD_PAGE_SIZE })
       if (!cardGuard.isCurrent(mine)) return
-      const page = normalizePage(vo)
-      rawCells.value = page.list.map(item => ({
-        index: item.index, questionId: item.questionId,
-        answerStatus: item.answerStatus, favorited: item.favorited,
-      }))
+      const firstPage = normalizePage(firstVo)
+      loadedCardSubjectId = subjectId
+      cardTotal.value = firstPage.total
+      rawCells.value = toRawCells(firstPage.list)
+      syncCurrentFavorited()
+
+      const totalPages = Math.min(firstPage.pages, MAX_CARD_PAGES)
+      if (totalPages <= 1) return
+
+      for (let start = 2; start <= totalPages; start += CARD_FETCH_CONCURRENCY) {
+        const pageNums: number[] = []
+        for (let p = start; p < start + CARD_FETCH_CONCURRENCY && p <= totalPages; p++) {
+          pageNums.push(p)
+        }
+        const batchVos = await Promise.all(
+          pageNums.map(pageNum => fetchQuestionPage({ subjectId, pageNum, pageSize: CARD_PAGE_SIZE })),
+        )
+        if (!cardGuard.isCurrent(mine)) return
+        const batchCells: RawCell[] = []
+        for (const vo of batchVos) {
+          const page = normalizePage(vo)
+          if (page.total > cardTotal.value) cardTotal.value = page.total
+          batchCells.push(...toRawCells(page.list))
+        }
+        mergeCellsPreservingExisting(batchCells)
+        syncCurrentFavorited()
+      }
     } catch (err) {
       if (cardGuard.isCurrent(mine)) error.value = errorText(err)
+    } finally {
+      if (cardGuard.isCurrent(mine)) cardLoading.value = false
     }
   }
 
@@ -244,7 +307,7 @@ export function useDrill(getSubjectId: () => number | null) {
   }
 
   return {
-    target, mode, cardCells, question, answerStatus, model, result, revealed, judgedTip,
+    target, mode, cardCells, cardTotal, cardLoading, question, answerStatus, model, result, revealed, judgedTip,
     finished, loading, busy, judging, error, stat, favorited, canJudge, showAnswer,
     currentId, pendingRecordId, loadCard, open, submit, judge, toggleFav,
   }

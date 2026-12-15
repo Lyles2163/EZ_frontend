@@ -2,11 +2,290 @@
 <html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="UTF-8">
-    <link rel="icon" href="/favicon.ico">
+    <link rel="icon" type="image/png" href="/favicon.png">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/favicon.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EZ-Up</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('ez-app-theme');
+          if (saved === 'light' || saved === 'dark') {
+            document.documentElement.setAttribute('data-theme', saved);
+          }
+        } catch (e) {}
+        window.__EZ_BOOT_AT__ = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        // 极端弱网或脚本异常 8.5s 兜底释放，防止永久遮挡页面
+        window.setTimeout(function () {
+          var el = document.getElementById('ez-boot-splash');
+          if (!el || el.classList.contains('is-leaving')) return;
+          el.classList.add('is-leaving');
+          window.setTimeout(function () {
+            el.remove();
+            var st = document.getElementById('ez-boot-splash-style');
+            if (st) st.remove();
+          }, 360);
+        }, 8500);
+      })();
+    </script>
+    <style id="ez-boot-splash-style">
+      #ez-boot-splash {
+        --boot-bg: #09090b;
+        --boot-text: #fafafa;
+        --boot-muted: #71717a;
+        --boot-border: rgba(255, 255, 255, 0.11);
+        --boot-border-strong: rgba(255, 255, 255, 0.24);
+        --boot-accent: #a855f7;
+        --boot-grid: rgba(255, 255, 255, 0.04);
+        position: fixed;
+        inset: 0;
+        z-index: 20000;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background-color: var(--boot-bg);
+        color: var(--boot-text);
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, 'PingFang SC', sans-serif;
+        opacity: 1;
+        transition: opacity 340ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      html[data-theme='light'] #ez-boot-splash {
+        --boot-bg: #f4f4f5;
+        --boot-text: #18181b;
+        --boot-muted: #71717a;
+        --boot-border: rgba(0, 0, 0, 0.09);
+        --boot-border-strong: rgba(0, 0, 0, 0.20);
+        --boot-accent: #7c3aed;
+        --boot-grid: rgba(0, 0, 0, 0.045);
+      }
+
+      #ez-boot-splash.is-leaving {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #ez-boot-splash .ez-boot-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(to right, var(--boot-grid) 1px, transparent 1px),
+          linear-gradient(to bottom, var(--boot-grid) 1px, transparent 1px);
+        background-size: 56px 56px;
+        -webkit-mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.58) 0%, transparent 72%);
+        mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.58) 0%, transparent 72%);
+        pointer-events: none;
+      }
+
+      #ez-boot-splash .ez-boot-aura {
+        position: absolute;
+        width: min(460px, 86vw);
+        height: min(460px, 86vw);
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(168, 85, 247, 0.24) 0%, rgba(168, 85, 247, 0.05) 42%, transparent 70%);
+        filter: blur(22px);
+        animation: ez-boot-halo 2.8s ease-in-out infinite;
+        pointer-events: none;
+      }
+
+      html[data-theme='light'] #ez-boot-splash .ez-boot-aura {
+        background: radial-gradient(circle, rgba(124, 58, 237, 0.16) 0%, rgba(124, 58, 237, 0.04) 44%, transparent 70%);
+      }
+
+      #ez-boot-splash .ez-boot-stack {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 15px;
+        transform: scale(1) translateY(0);
+        transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease;
+      }
+
+      #ez-boot-splash.is-leaving .ez-boot-stack {
+        transform: scale(1.035) translateY(-5px);
+        opacity: 0;
+      }
+
+      #ez-boot-splash .ez-boot-svg {
+        display: block;
+        overflow: visible;
+      }
+
+      #ez-boot-splash .ez-boot-outer {
+        transform-origin: 40px 40px;
+        animation: ez-boot-ccw 14s linear infinite;
+      }
+
+      #ez-boot-splash .ez-boot-arc {
+        transform-origin: 40px 40px;
+        animation:
+          ez-boot-orbit 850ms cubic-bezier(0.65, 0, 0.35, 1) 1 forwards,
+          ez-boot-cruise 1050ms cubic-bezier(0.55, 0.08, 0.45, 0.92) 850ms infinite;
+      }
+
+      #ez-boot-splash .ez-boot-core {
+        transform-origin: 40px 40px;
+        animation: ez-boot-breathe 850ms ease-in-out infinite;
+      }
+
+      #ez-boot-splash .ez-boot-eyebrow {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.24em;
+        color: var(--boot-accent);
+      }
+
+      #ez-boot-splash .ez-boot-wordmark {
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: 0.24em;
+        padding-left: 0.24em;
+        line-height: 1.1;
+        background: linear-gradient(112deg, var(--boot-text) 30%, var(--boot-accent) 49%, var(--boot-text) 68%);
+        background-size: 240% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: ez-boot-shine 850ms cubic-bezier(0.4, 0, 0.2, 1) 1 forwards;
+      }
+
+      #ez-boot-splash .ez-boot-track {
+        position: relative;
+        width: 168px;
+        height: 1.5px;
+        border-radius: 999px;
+        background: var(--boot-border);
+        overflow: hidden;
+      }
+
+      #ez-boot-splash .ez-boot-fill {
+        position: absolute;
+        inset: 0;
+        transform-origin: left center;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--boot-accent) 0%, var(--boot-text) 100%);
+        animation: ez-boot-fill 850ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+      }
+
+      #ez-boot-splash.is-leaving .ez-boot-fill {
+        transform: scaleX(1);
+      }
+
+      #ez-boot-splash .ez-boot-caption {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        letter-spacing: 0.18em;
+        color: var(--boot-muted);
+      }
+
+      #ez-boot-splash .ez-boot-corner {
+        position: absolute;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        letter-spacing: 0.18em;
+        color: var(--boot-muted);
+        opacity: 0.45;
+        pointer-events: none;
+      }
+
+      #ez-boot-splash .ez-boot-corner--tl { top: 24px; left: 28px; }
+      #ez-boot-splash .ez-boot-corner--br { bottom: 22px; right: 28px; }
+
+      @keyframes ez-boot-orbit {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes ez-boot-cruise {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes ez-boot-ccw {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+
+      @keyframes ez-boot-breathe {
+        0%, 100% { transform: scale(0.92); opacity: 0.82; }
+        55% { transform: scale(1.07); opacity: 1; }
+      }
+
+      @keyframes ez-boot-halo {
+        0%, 100% { transform: scale(0.94); opacity: 0.55; }
+        50% { transform: scale(1.08); opacity: 0.9; }
+      }
+
+      @keyframes ez-boot-shine {
+        0% { background-position: 135% 0; }
+        100% { background-position: -35% 0; }
+      }
+
+      @keyframes ez-boot-fill {
+        0% { transform: scaleX(0.04); }
+        100% { transform: scaleX(0.96); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #ez-boot-splash .ez-boot-outer,
+        #ez-boot-splash .ez-boot-arc,
+        #ez-boot-splash .ez-boot-core,
+        #ez-boot-splash .ez-boot-aura,
+        #ez-boot-splash .ez-boot-wordmark,
+        #ez-boot-splash .ez-boot-fill {
+          animation: none !important;
+        }
+        #ez-boot-splash .ez-boot-fill {
+          transform: scaleX(1);
+        }
+      }
+
+      @media (max-width: 640px) {
+        #ez-boot-splash .ez-boot-corner {
+          display: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="ez-boot-splash" role="status" aria-live="polite" aria-label="正在加载 EZ-Up">
+      <div class="ez-boot-grid" aria-hidden="true"></div>
+      <div class="ez-boot-aura" aria-hidden="true"></div>
+      <div class="ez-boot-corner ez-boot-corner--tl" aria-hidden="true">◈ EZ-UP // CORE</div>
+      <div class="ez-boot-corner ez-boot-corner--br" aria-hidden="true">刷题 · AI · 圈子</div>
+
+      <div class="ez-boot-stack">
+        <svg class="ez-boot-svg" width="84" height="84" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="ezBootArcGrad" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="var(--boot-accent)" stop-opacity="0" />
+              <stop offset="55%" stop-color="var(--boot-accent)" stop-opacity="0.92" />
+              <stop offset="100%" stop-color="var(--boot-text)" stop-opacity="1" />
+            </linearGradient>
+          </defs>
+          <circle class="ez-boot-outer" cx="40" cy="40" r="35" stroke="var(--boot-border-strong)" stroke-width="1" stroke-dasharray="2 6" />
+          <circle cx="40" cy="40" r="27" stroke="var(--boot-border)" stroke-width="1" />
+          <circle class="ez-boot-arc" cx="40" cy="40" r="27" stroke="url(#ezBootArcGrad)" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="60 110" />
+          <g class="ez-boot-core">
+            <polygon points="40,21 55,40 40,59 25,40" fill="rgba(168, 85, 247, 0.16)" stroke="var(--boot-accent)" stroke-width="1.25" />
+            <polygon points="40,28 49,40 40,52 31,40" fill="rgba(250, 250, 250, 0.12)" stroke="var(--boot-text)" stroke-width="0.9" stroke-opacity="0.72" />
+            <circle cx="40" cy="40" r="2.3" fill="var(--boot-text)" />
+          </g>
+        </svg>
+
+        <span class="ez-boot-eyebrow">SYSTEM INITIALIZING // 01</span>
+        <div class="ez-boot-wordmark">EZ-UP</div>
+        <div class="ez-boot-track" aria-hidden="true">
+          <div class="ez-boot-fill"></div>
+        </div>
+        <span class="ez-boot-caption">PREPARING WORKSPACE</span>
+      </div>
+    </div>
+
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

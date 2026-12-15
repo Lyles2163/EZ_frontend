@@ -973,7 +973,10 @@ onMounted(() => {
     return card instanceof HTMLElement ? cardRefs.indexOf(card) : -1;
   };
 
+  let scrollSettleTimer = 0;
+
   const onPointerMove = (event: PointerEvent) => {
+    if (!visible) return;
     pointer.x = event.clientX;
     pointer.y = event.clientY;
     pointer.inside = true;
@@ -1034,7 +1037,12 @@ onMounted(() => {
 
   const onScroll = () => {
     dirty = true;
-    wake();
+    if (!visible || !pointer.inside) return;
+    if (scrollSettleTimer) window.clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = window.setTimeout(() => {
+      scrollSettleTimer = 0;
+      if (visible && pointer.inside) wake();
+    }, 140);
   };
 
   const resizeObserver = new ResizeObserver(() => {
@@ -1131,6 +1139,7 @@ onMounted(() => {
     cancelAnimationFrame(raf);
     window.clearTimeout(settleTimer);
     window.clearTimeout(introTimer);
+    window.clearTimeout(scrollSettleTimer);
     gate?.disconnect();
     visibility.disconnect();
     resizeObserver.disconnect();

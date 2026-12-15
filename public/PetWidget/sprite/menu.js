@@ -30,8 +30,9 @@ Object.assign(PetSprite.prototype, {
             action: 'open-site',
             hint: OPEN_SHORTCUT_HINT,
           },
-          // 独立模式无余额接口，浏览器嵌入下改接 EZ-Up 后端「今日学习统计」
+          // 独立模式无余额接口，浏览器嵌入下改接 EZ-Up 后端「今日学习统计」与「学习计划」
           { label: '今日学习统计', action: 'study-stats' },
+          { label: '学习计划', action: 'study-plan' },
           { label: '待办事项', action: 'todo', hint: S.TODO_HOTKEY_HINT },
           { label: '碎碎念', action: 'whisper' },
           { label: '对话', action: 'chat', hint: S.CHAT_HOTKEY_HINT },
@@ -134,6 +135,10 @@ Object.assign(PetSprite.prototype, {
     }
     if (leaf.action === 'study-stats') {
       if (IS_BROWSER_MODE) postInputState({ action: 'study-stats' });
+      return;
+    }
+    if (leaf.action === 'study-plan') {
+      if (IS_BROWSER_MODE) postInputState({ action: 'study-plan' });
       return;
     }
     if (leaf.action === 'show-balance') {

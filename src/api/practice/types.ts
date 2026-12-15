@@ -20,6 +20,9 @@ export interface SubjectItem {
   id: number; name: string; subjectKey: string; icon: string; description: string;
   ownerId?: number;
   personal?: boolean;
+  shared?: boolean;
+  authorName?: string | null;
+  shareStatus?: string | null;
   questionCount: number; myTotal: number; myCorrect: number;
   /** 0~1 的比值，两位小数；没答过题时 0 */
   myAccuracy: number;
@@ -42,6 +45,13 @@ export interface Question {
 export interface QuestionItem {
   index: number; questionId: number; type: number; difficulty: number | null;
   tags: string[]; answerStatus: number; favorited: boolean;
+}
+
+/** 背题/翻卡模式的完整题目视图（包含标准答案与解析） */
+export interface StudyQuestion {
+  index: number; questionId: number; subjectId: number; type: number; typeName: string;
+  title: string; options: QuestionOption[]; answerJson: string; analysis: string;
+  difficulty: number | null; tags: string[]; answerStatus: number; favorited: boolean;
 }
 
 export interface QuestionCurrent {
@@ -178,6 +188,9 @@ export function parseSubjectList(data: unknown): SubjectItem[] {
       description: optStr(o, 'description', where) ?? '',
       ownerId: optNum(o, 'ownerId', where) ?? 1,
       personal: optBool(o, 'personal', where) ?? false,
+      shared: optBool(o, 'shared', where) ?? false,
+      authorName: optStr(o, 'authorName', where),
+      shareStatus: optStr(o, 'shareStatus', where),
       questionCount: needNum(o, 'questionCount', where), myTotal: needNum(o, 'myTotal', where),
       myCorrect: needNum(o, 'myCorrect', where), myAccuracy: needNum(o, 'myAccuracy', where),
       lastAnswerAt: optNum(o, 'lastAnswerAt', where),
@@ -214,6 +227,37 @@ export function parseQuestionPage(data: unknown): PageVO<QuestionItem> {
       type: needNum(o, 'type', where), difficulty: optNum(o, 'difficulty', where),
       tags: needStringArray(o, 'tags', where),
       answerStatus: needNum(o, 'answerStatus', where), favorited: needBool(o, 'favorited', where),
+    }
+  })
+  return assemble(page, list)
+}
+
+export function parseStudyQuestionPage(data: unknown): PageVO<StudyQuestion> {
+  const where = 'GET /practice/question/study'
+  const page = parsePage(data, where)
+  const list = page.rawList.map(raw => {
+    const o = asObject(raw, where)
+    const options = needArray(o, 'options', where).map(optRaw => {
+      const item = asObject(optRaw, `${where}.options`)
+      return {
+        optionKey: needStr(item, 'optionKey', `${where}.options`),
+        content: needStr(item, 'content', `${where}.options`),
+      }
+    })
+    return {
+      index: needNum(o, 'index', where),
+      questionId: needNum(o, 'questionId', where),
+      subjectId: needNum(o, 'subjectId', where),
+      type: needNum(o, 'type', where),
+      typeName: needStr(o, 'typeName', where),
+      title: needStr(o, 'title', where),
+      options,
+      answerJson: optStr(o, 'answerJson', where) ?? '',
+      analysis: optStr(o, 'analysis', where) ?? '',
+      difficulty: optNum(o, 'difficulty', where),
+      tags: needStringArray(o, 'tags', where),
+      answerStatus: needNum(o, 'answerStatus', where),
+      favorited: needBool(o, 'favorited', where),
     }
   })
   return assemble(page, list)

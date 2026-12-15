@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AeroShards from '../../components/background/AeroShards.vue'
 import LineSidebar from '../../components/bar/LineSidebar.vue'
 import SpecularButton from '../../components/button/SpecularButton.vue'
+import SubpageLoadingOverlay from '../../components/common/SubpageLoadingOverlay.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import ConversationList from '../../components/AI/ConversationList.vue'
@@ -30,6 +31,7 @@ const ICONS: Record<string, string> = {
   image: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-3.6-3.6a2 2 0 0 0-2.8 0L6 21"/></svg>',
   plug: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>',
   database: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>',
+  fileBank: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>',
   circle: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
   help: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.7 1c0 2-3 2.5-3 4"/><path d="M12 17h.01"/></svg>',
   gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
@@ -41,7 +43,8 @@ const navItems: NavItem[] = [
   { key: 'chat',     label: 'New chat',              icon: 'plus',     to: '/ai' },
   { key: 'images',   label: 'Images',                icon: 'image',    to: '/ai/images' },
   { key: 'plugins',  label: 'Plugins',               icon: 'plug',     to: '/ai/plugins' },
-  { key: 'rag',      label: 'RAG',                   icon: 'database', to: '/ai/rag' },
+  { key: 'rag',             label: 'RAG',                   icon: 'database', to: '/ai/rag' },
+  { key: 'question-import', label: '智能导题',               icon: 'fileBank', to: '/ai/question-import' },
   { key: 'plans',    label: 'See plans and pricing', icon: 'circle',   external: true },
   { key: 'help',     label: 'Help',                  icon: 'help',     external: true },
   { key: 'settings', label: 'Settings',              icon: 'gear',     to: '/ai/settings' }
@@ -325,8 +328,15 @@ const loginSpecular = computed(() => {
     <!-- ===================== 主区域 ===================== -->
     <main class="main">
       <div class="page-area">
-        <RouterView />
+        <RouterView v-slot="{ Component, route: subRoute }">
+          <Transition name="ez-subpage" mode="out-in">
+            <div v-if="Component" :key="subRoute.path" class="subpage-stage">
+              <component :is="Component" />
+            </div>
+          </Transition>
+        </RouterView>
       </div>
+      <SubpageLoadingOverlay :accent="sidebarPalette.accent" />
     </main>
   </div>
 </template>
@@ -683,6 +693,40 @@ const loginSpecular = computed(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.subpage-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ez-subpage-enter-active {
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ez-subpage-leave-active {
+  transition: opacity 130ms ease;
+}
+
+.ez-subpage-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.ez-subpage-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ez-subpage-enter-active,
+  .ez-subpage-leave-active {
+    transition-duration: 80ms;
+  }
+  .ez-subpage-enter-from {
+    transform: none;
+  }
 }
 
 /* ===================== 小屏 ===================== */

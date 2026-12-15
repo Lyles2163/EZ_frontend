@@ -5,7 +5,8 @@
  * 校验风格与 ./types.ts 一致：泛型只是编译期断言，真正兜底的是这里的运行时检查。
  */
 import { HttpError, request } from '../request'
-import { asObject, needArray, needNum, needStr, optNum, optStr } from './types'
+import { buildQuery } from './http'
+import { asObject, needArray, needNum, needStr, optBool, optNum, optStr } from './types'
 
 /** 后端 oj_submission.status 的全部取值；PENDING/RUNNING 之外都是终态 */
 export const OJ_STATUSES = ['PENDING', 'RUNNING', 'AC', 'WA', 'TLE', 'MLE', 'CE', 'RE', 'SE'] as const
@@ -46,52 +47,81 @@ export const OJ_STATUS_TONE: Record<string, 'idle' | 'correct' | 'wrong' | 'pend
 }
 
 export interface OjLanguageOption {
-  code: string
+  code: 'python3' | 'c'
   label: string
-  /** 切语言时贴进编辑器的起步模板，避免用户从空白的 "class Main" 开始猜类名 */
+  shortLabel: string
+  compilerHint: string
+  /** 切语言时贴进编辑器的起步模板 */
   starter: string
 }
 
 /**
- * 判题器按文件名 + 编译命令识别语言（后端 JudgeLanguage），
- * 所以这里每个模板都必须是「Main.java / main.py / main.cpp」这一套约定的形状。
+ * 当前 OJ 仅开放 Python 3 与 C 语言（后端 JudgeLanguage 同口径，已移除 Java 与 C++）。
  */
 export const OJ_LANGUAGES: OjLanguageOption[] = [
   {
-    code: 'java',
-    label: 'Java 17',
-    starter: `import java.util.Scanner;
-
-public class Main {
-    public static void main(String[] args) {
-        Scanner in = new Scanner(System.in);
-        // 从标准输入读，向标准输出打印
-    }
-}
-`,
-  },
-  {
     code: 'python3',
-    label: 'Python 3.11',
+    label: 'Python 3',
+    shortLabel: 'Python',
+    compilerHint: 'Python 3.11',
     starter: `import sys
 
-data = sys.stdin.read().split()
-# 从标准输入读，向标准输出打印
+
+def solve() -> None:
+    data = sys.stdin.read().split()
+    # TODO: 解析标准输入并打印输出结果
+
+
+if __name__ == "__main__":
+    solve()
 `,
   },
   {
-    code: 'cpp',
-    label: 'C++17',
-    starter: `#include <iostream>
+    code: 'c',
+    label: 'C 语言',
+    shortLabel: 'C11',
+    compilerHint: 'GCC 13 · -std=c11',
+    starter: `#include <stdio.h>
 
-int main() {
-    long long a = 0;
-    // 从标准输入读，向标准输出打印
+int main(void) {
+    /* TODO: 使用 scanf 读入标准输入，printf 输出结果 */
     return 0;
 }
 `,
   },
 ]
+
+export function ojLanguageLabel(code: string | null | undefined): string {
+  if (!code) return 'Python 3'
+  const lower = code.trim().toLowerCase()
+  if (lower === 'python3' || lower === 'python' || lower === 'py') return 'Python 3'
+  if (lower === 'c' || lower === 'c11') return 'C 语言'
+  return code
+}
+
+/** 兜底过滤可能残留的 Java / C++ 模板，并判断后端模板是否与当前所选语言匹配 */
+export function isTemplateCompatibleWithLanguage(
+  templateCode: string | null | undefined,
+  languageCode: string,
+): boolean {
+  if (!templateCode || !templateCode.trim()) return false
+  const lower = templateCode.toLowerCase()
+  if (
+    lower.includes('public class ') ||
+    lower.includes('import java.') ||
+    lower.includes('system.out.') ||
+    lower.includes('#include <iostream>') ||
+    lower.includes('using namespace std') ||
+    lower.includes('std::cin') ||
+    lower.includes('std::cout')
+  ) {
+    return false
+  }
+  const looksLikeC = lower.includes('#include') || lower.includes('int main')
+  if (languageCode === 'c') return looksLikeC
+  if (languageCode === 'python3') return !looksLikeC
+  return false
+}
 
 export interface OjProblemItem {
   id: number
@@ -105,6 +135,11 @@ export interface OjProblemItem {
   acceptedCount: number
   /** 0~1，两位小数。等于 acceptedCount / submitCount，提交数为 0 时是 0 */
   acceptRate: number
+  ownerId?: number | null
+  authorName?: string | null
+  personal?: boolean
+  shared?: boolean
+  shareStatus?: string | null
 }
 
 export interface OjSample {
@@ -130,6 +165,11 @@ export interface OjProblem {
   acceptRate: number
   /** 后端只下发 is_sample=1 的用例，隐藏用例不会出现在这里 */
   samples: OjSample[]
+  ownerId?: number | null
+  authorName?: string | null
+  personal?: boolean
+  shared?: boolean
+  shareStatus?: string | null
 }
 
 export const OJ_DIFFICULTY_TEXT: Record<number, string> = { 1: '简单', 2: '中等', 3: '困难' }
@@ -149,6 +189,7 @@ export function formatBytesLimit(bytes: number): string {
 
 export interface OjSubmission {
   id: number
+  language: string | null
   status: string
   score: number
   total: number
@@ -187,6 +228,11 @@ function parseProblemItem(raw: unknown, where: string): OjProblemItem {
     submitCount: optNum(o, 'submitCount', where) ?? 0,
     acceptedCount: optNum(o, 'acceptedCount', where) ?? 0,
     acceptRate: optNum(o, 'acceptRate', where) ?? 0,
+    ownerId: optNum(o, 'ownerId', where),
+    authorName: optStr(o, 'authorName', where),
+    personal: optBool(o, 'personal', where) ?? false,
+    shared: optBool(o, 'shared', where) ?? false,
+    shareStatus: optStr(o, 'shareStatus', where),
   }
 }
 
@@ -224,6 +270,11 @@ export function parseOjProblem(data: unknown): OjProblem {
         expectedOutput: needStr(s, 'expectedOutput', `${where}.samples`),
       }
     }),
+    ownerId: optNum(o, 'ownerId', where),
+    authorName: optStr(o, 'authorName', where),
+    personal: optBool(o, 'personal', where) ?? false,
+    shared: optBool(o, 'shared', where) ?? false,
+    shareStatus: optStr(o, 'shareStatus', where),
   }
 }
 
@@ -237,6 +288,7 @@ export function parseOjSubmission(data: unknown): OjSubmission {
   const o = asObject(data, where)
   return {
     id: needNum(o, 'id', where),
+    language: optStr(o, 'language', where),
     status: needStr(o, 'status', where),
     score: optNum(o, 'score', where) ?? 0,
     total: optNum(o, 'total', where) ?? 0,
@@ -246,8 +298,17 @@ export function parseOjSubmission(data: unknown): OjSubmission {
   }
 }
 
-export async function fetchOjProblems(): Promise<OjProblemItem[]> {
-  return parseOjProblemList(await request<unknown>('/practice/oj/problems'))
+export function parseOjSubmissionList(data: unknown): OjSubmission[] {
+  const where = 'GET /practice/oj/problem/{id}/submissions'
+  if (!Array.isArray(data)) {
+    badShape(where, `期望数组，实得 ${describeValue(data)}`)
+  }
+  return (data as unknown[]).map(raw => parseOjSubmission(raw))
+}
+
+export async function fetchOjProblems(scope?: 'all' | 'public' | 'mine'): Promise<OjProblemItem[]> {
+  const query = scope && scope !== 'all' ? buildQuery({ scope }) : ''
+  return parseOjProblemList(await request<unknown>(`/practice/oj/problems${query}`))
 }
 
 export async function fetchOjProblem(id: number): Promise<OjProblem> {
@@ -260,4 +321,10 @@ export async function submitOjSolution(form: OjSubmitForm): Promise<{ submission
 
 export async function fetchOjSubmission(id: number): Promise<OjSubmission> {
   return parseOjSubmission(await request<unknown>(`/practice/oj/submission/${id}`))
+}
+
+export async function fetchMyOjSubmissions(problemId: number, limit = 20): Promise<OjSubmission[]> {
+  return parseOjSubmissionList(
+    await request<unknown>(`/practice/oj/problem/${problemId}/submissions?limit=${limit}`),
+  )
 }

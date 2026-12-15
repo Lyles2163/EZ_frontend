@@ -9,6 +9,7 @@ import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import ActivityHeatmap from '../../components/user/ActivityHeatmap.vue'
 import FocusDistributionCard from '../../components/user/FocusDistributionCard.vue'
+import StudyPlanPanel from '../../components/user/StudyPlanPanel.vue'
 import UserLanyardDrawer from '../../components/user/UserLanyardDrawer.vue'
 import UserProfileEditModal from '../../components/user/UserProfileEditModal.vue'
 import {
@@ -23,6 +24,8 @@ import {
 import { useTheme } from '../../composables/useTheme'
 import { syncUserAvatar } from '../../composables/useUserAvatar'
 import { useAuthStore } from '../../stores/auth'
+import { useStudyPlanStore } from '../../stores/studyPlan'
+import { computeRemainingMs, formatCountdownClock } from '../../stores/studyPlanEngine'
 import { fetchSubjects } from '../../api/practice/subject'
 import type { SubjectItem } from '../../api/practice/types'
 import { HttpError } from '../../api/request'
@@ -38,7 +41,24 @@ import {
 
 const router = useRouter()
 const auth = useAuthStore()
+const studyPlanStore = useStudyPlanStore()
 const theme = useTheme()
+
+const heroPlanButtonText = computed(() => {
+  const nearest = studyPlanStore.runningPlans[0]
+  if (!nearest) return '制定计划'
+  if (nearest.status === 'due') return '计划已到点'
+  return `计划 · ${formatCountdownClock(computeRemainingMs(nearest.endAt, studyPlanStore.nowMs))}`
+})
+
+function openPlanModalFromHero(): void {
+  const nearest = studyPlanStore.runningPlans[0]
+  if (nearest) {
+    studyPlanStore.openModal({ planId: nearest.id, tab: 'workspace' })
+  } else {
+    studyPlanStore.openModal({ createNew: true })
+  }
+}
 
 const showLanyard = ref(false)
 const showEditModal = ref(false)
@@ -394,7 +414,7 @@ onBeforeUnmount(() => {
         :density="0.58"
         :glow="0.46"
         :bloom="0.3"
-        :paused="showLanyard || showEditModal"
+        :paused="showLanyard || showEditModal || studyPlanStore.modalOpen || Boolean(studyPlanStore.activeReminderPlan)"
       />
     </div>
     <div class="user-bg-scrim" aria-hidden="true" />
@@ -587,6 +607,35 @@ onBeforeUnmount(() => {
                   <span>修改信息</span>
                 </span>
               </SpecularButton>
+
+              <SpecularButton
+                size="md"
+                :radius="999"
+                :tint="secondaryBtnStyle.tint"
+                :tint-opacity="0.96"
+                :blur="4"
+                :text-color="secondaryBtnStyle.textColor"
+                :line-color="secondaryBtnStyle.lineColor"
+                :base-color="secondaryBtnStyle.baseColor"
+                :intensity="0.88"
+                :shine-size="12"
+                :shine-fade="38"
+                :thickness="1"
+                :speed="0.4"
+                follow-mouse
+                :proximity="220"
+                :auto-animate="false"
+                @click="openPlanModalFromHero()"
+              >
+                <span class="action-inner">
+                  <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="13" r="8" />
+                    <path d="M12 9v4l2.5 1.5" />
+                    <path d="M9 2h6" />
+                  </svg>
+                  <span>{{ heroPlanButtonText }}</span>
+                </span>
+              </SpecularButton>
             </div>
           </div>
 
@@ -649,6 +698,9 @@ onBeforeUnmount(() => {
 
       <!-- ============ 3.5 专注时长分布饼图统计（日 / 周 / 月 / 自定义） ============ -->
       <FocusDistributionCard :theme="theme" @updated="handleSelectYear(selectedYear)" />
+
+      <!-- ============ 3.8 学习计划概览与复盘归档（弹窗编辑 + 可拖动浮窗 + 桌宠联动） ============ -->
+      <StudyPlanPanel :theme="theme" />
 
       <!-- ============ 4. 下半区非对称双栏：科目掌握进度 + 账号与快捷中枢 ============ -->
       <div class="lower-grid">

@@ -26,8 +26,42 @@ import {
   type StreamPayload
 } from '../api/chat'
 import type { ErrorPayload, MetaPayload, RagCitation, UsagePayload } from '../api/sse'
+import {
+  AI_QUESTION_TYPE_OPTIONS,
+  cancelQuestionImportJob,
+  createQuestionImportJob,
+  parseFileTextForChat,
+  streamQuestionImportJob,
+  type CommitQuestionsResponse,
+  type ExtractedQuestion,
+  type ImportJobDoneEvent,
+} from '../api/aiQuestionImport'
+import { formatStudyAnswer } from '../api/practice/study'
 
 export type ChatTurnStatus = 'streaming' | 'done' | 'failed' | 'truncated' | 'superseded'
+
+/** 对话中通过文件识别 + MCP 写入个人题库后的结构化回执 */
+export interface ChatImportReceipt {
+  via: string
+  mcpToolName: string | null
+  batchId: number | null
+  subjectId: number
+  subjectName: string
+  savedCount: number
+  failedCount: number
+  fileName: string
+}
+
+export interface SendWithFileOptions {
+  file: File
+  prompt: string
+  mode: 'bank' | 'chat'
+  modelKey?: string
+  effort?: string
+  targetSubjectId?: number | null
+  newSubjectName?: string
+  maxQuestions?: number
+}
 
 /** 一条消息在 UI 里的完整形状：历史行与流式中的行共用同一个类型，模板里就不用分两套分支。 */
 export interface ChatTurn {
@@ -50,6 +84,8 @@ export interface ChatTurn {
   clientMsgId?: string
   /** RAG 检索到的引用资料，正文开始前由 sources 帧注入 */
   citations: RagCitation[]
+  /** 文件分析并经刷题 MCP 写入个人题库后的回执卡片 */
+  importReceipt?: ChatImportReceipt
 }
 
 /** 后端 ChatStreamService 实际会往 done 帧里塞这几个串（AiMessage.STOP_*） */
@@ -71,6 +107,8 @@ function createChat() {
 
   let turn: ChatTurn | null = null
   let controller: AbortController | null = null
+  let activeImportJobId: string | null = null
+  let importAbortController: AbortController | null = null
   /** 重试要复用这一份（含原 clientMsgId）；新一轮发送才换值 */
   let lastPayload: StreamPayload | null = null
 
@@ -242,6 +280,232 @@ function createChat() {
     await run(lastPayload)
   }
 
+  /**
+   * 携带上传/拖入文件的对话发送：
+   * - mode === 'bank'：直接调用 AI 识别文档 → 规范化题目 → 通过刷题模块 MCP 写入个人题库，并在聊天流中呈现实时思考进度与入库操作卡；
+   * - mode === 'chat'：先解析文档正文，再注入普通对话流与当前模型自由问答（支持工具的模型仍可随时调用 MCP 存题）。
+   */
+  const sendWithFile = async (opts: SendWithFileOptions): Promise<CommitQuestionsResponse | null> => {
+    if (sending.value) return null
+    const chosenModelKey = opts.modelKey ?? activeModelKey()
+    const trimmedPrompt = opts.prompt.trim()
+
+    if (opts.mode === 'chat') {
+      sending.value = true
+      errorText.value = ''
+      try {
+        const parsed = await parseFileTextForChat(opts.file)
+        const docClip = parsed.text.length > 14000 ? `${parsed.text.slice(0, 14000)}\n...(已截断)` : parsed.text
+        const userIntent = trimmedPrompt || '请帮我梳理这份文档的核心知识点与重点内容。'
+        const composed = `📎 已上传文件：《${parsed.fileName}》（共 ${parsed.extractedChars} 字）\n\n${userIntent}\n\n---\n【文档正文内容】\n${docClip}`
+        sending.value = false
+        await send(composed, chosenModelKey, opts.effort)
+        return null
+      } catch (err) {
+        sending.value = false
+        const msg = messageOf(err)
+        errorText.value = msg
+        emitChatError(msg)
+        return null
+      }
+    }
+
+    // ---- mode === 'bank': AI 文档解析 + 刷题 MCP 入个人题库 ----
+    sending.value = true
+    errorText.value = ''
+    emitChatThinking()
+
+    const startedAt = Date.now()
+    const opKey = newClientMsgId()
+    const userDisplay = `📎 **${opts.file.name}**\n${trimmedPrompt || '请帮我分析这份文件的内容，提取高质量练习题并通过刷题 MCP 存入我的个人题库。'}`
+
+    messages.value.push({
+      key: `u-file-${opKey}`,
+      role: 'user',
+      content: userDisplay,
+      status: 'done',
+      stopReason: null,
+      usage: null,
+      steps: [],
+      thinkingOpen: false,
+      elapsed: null,
+      settled: true,
+      failed: false,
+      retryable: false,
+      fromHistory: false,
+      citations: [],
+    })
+
+    const modelName =
+      catalog.value?.models.find(m => m.key === chosenModelKey)?.name ?? chosenModelKey ?? '默认模型'
+    const assistantTurn: ChatTurn = {
+      key: `a-file-${opKey}`,
+      role: 'assistant',
+      content: '',
+      status: 'streaming',
+      stopReason: null,
+      usage: null,
+      steps: [`正在读取上传文件《${opts.file.name}》并提取正文…`],
+      thinkingOpen: true,
+      elapsed: null,
+      settled: false,
+      failed: false,
+      retryable: false,
+      fromHistory: false,
+      citations: [],
+    }
+    messages.value.push(assistantTurn)
+    const liveTurn = messages.value[messages.value.length - 1]
+
+    try {
+      liveTurn.steps.push(`正在切分文档语义片段，并准备调用模型「${modelName}」并发识别…`)
+      const created = await createQuestionImportJob({
+        file: opts.file,
+        modelKey: chosenModelKey,
+        maxQuestions: opts.maxQuestions ?? 0,
+        instruction: trimmedPrompt || undefined,
+        autoCommit: true,
+        subjectId: opts.targetSubjectId ?? null,
+        newSubjectName: opts.targetSubjectId == null ? (opts.newSubjectName?.trim() || undefined) : undefined,
+      })
+      activeImportJobId = created.jobId
+      importAbortController = new AbortController()
+
+      liveTurn.steps.push(
+        `文档共 ${created.originalChars} 字，已切分为 ${created.totalChunks} 个片段，正在并发提取并边抽边经刷题 MCP 入库…`,
+      )
+      const progressStepIdx = liveTurn.steps.length
+      liveTurn.steps.push(`分片进度：0 / ${created.totalChunks} 片 · 已提取 0 题 · 已安全入库 0 题`)
+
+      const previewSamples: ExtractedQuestion[] = []
+      let streamError: string | null = null
+      let doneEvent: ImportJobDoneEvent | null = null
+
+      await streamQuestionImportJob(
+        created.jobId,
+        {
+          onChunkDone(e) {
+            const dedupeSuffix = e.dedupedCount > 0 ? `（已去重 ${e.dedupedCount} 题）` : ''
+            liveTurn.steps[progressStepIdx] =
+              `分片进度：已完成 ${e.completedChunks} / ${e.totalChunks} 片 · 已提取 ${e.extractedCount} 题${dedupeSuffix} · 已安全入库 ${e.savedCount} 题`
+            if (previewSamples.length < 12 && e.newQuestions?.length) {
+              for (const q of e.newQuestions) {
+                if (previewSamples.length >= 12) break
+                previewSamples.push(q)
+              }
+            }
+          },
+          onChunkFailed(e) {
+            liveTurn.steps[progressStepIdx] =
+              `分片进度：已完成 ${e.completedChunks} / ${e.totalChunks} 片（${e.failedChunks} 片降级跳过）· 已提取 ${e.extractedCount} 题 · 已安全入库 ${e.savedCount} 题`
+          },
+          onDone(e) {
+            doneEvent = e
+          },
+          onError(msg) {
+            streamError = msg
+          },
+        },
+        importAbortController.signal,
+      )
+
+      if (streamError) {
+        throw new Error(streamError)
+      }
+      if (!doneEvent) {
+        throw new Error('分片识别连接意外中断，请检查个人题库确认已入库部分')
+      }
+
+      const finalEv: ImportJobDoneEvent = doneEvent
+      const committed: CommitQuestionsResponse | null = finalEv.subjectId != null && finalEv.totalSaved > 0
+        ? {
+            via: finalEv.via || 'mcp',
+            mcpToolName: finalEv.mcpToolName,
+            batchId: finalEv.batchId,
+            subjectId: finalEv.subjectId,
+            subjectName: finalEv.subjectName || finalEv.suggestedSubjectName,
+            totalRequested: finalEv.totalExtracted,
+            savedCount: finalEv.totalSaved,
+            failedCount: Math.max(0, finalEv.totalExtracted - finalEv.totalSaved),
+            questionIds: [],
+            errors: finalEv.warnings ?? [],
+          }
+        : null
+
+      const channelText = finalEv.via === 'mcp'
+        ? `刷题模块 MCP 工具（\`${finalEv.mcpToolName || 'importPersonalQuestions'}\`）`
+        : '刷题模块个人题库接口（兼容回落）'
+
+      if (!committed) {
+        liveTurn.steps.push(
+          finalEv.status === 'CANCELLED'
+            ? '■ 已停止识别，本次尚未产生入库题目。'
+            : '⚠ 未能从文档中写入有效题目。',
+        )
+        liveTurn.thinkingOpen = false
+        liveTurn.elapsed = (Date.now() - startedAt) / 1000
+        liveTurn.status = finalEv.status === 'CANCELLED' ? 'truncated' : 'done'
+        liveTurn.settled = true
+        liveTurn.content = finalEv.status === 'CANCELLED'
+          ? `已手动停止对 **《${finalEv.fileName}》** 的识别任务。`
+          : `未能从 **《${finalEv.fileName}》** 提取并保存有效题目，请确认文档正文或更换模型后重试。`
+        emitChatDone()
+        return null
+      }
+
+      const statusNote = finalEv.status === 'CANCELLED'
+        ? '（已手动停止，已完成分片全部保留）'
+        : finalEv.status === 'PARTIAL'
+          ? `（${finalEv.failedChunks} 个分片降级跳过）`
+          : ''
+      liveTurn.steps.push(
+        `✓ 入库完成${statusNote}：共识别 ${finalEv.totalExtracted} 题${finalEv.dedupedCount > 0 ? `（去重 ${finalEv.dedupedCount} 题）` : ''}，成功写入 ${committed.savedCount} 道题到个人科目「${committed.subjectName}」。`,
+      )
+      liveTurn.thinkingOpen = false
+      liveTurn.elapsed = (Date.now() - startedAt) / 1000
+      liveTurn.status = finalEv.status === 'CANCELLED' ? 'truncated' : 'done'
+      liveTurn.settled = true
+      liveTurn.content = buildImportMarkdownSummary(
+        finalEv.fileName,
+        previewSamples,
+        committed,
+        channelText,
+        finalEv.warnings ?? [],
+        finalEv.totalExtracted,
+        finalEv.dedupedCount,
+        statusNote,
+      )
+      liveTurn.importReceipt = {
+        via: committed.via,
+        mcpToolName: committed.mcpToolName,
+        batchId: committed.batchId,
+        subjectId: committed.subjectId,
+        subjectName: committed.subjectName,
+        savedCount: committed.savedCount,
+        failedCount: committed.failedCount,
+        fileName: finalEv.fileName,
+      }
+      emitChatDone()
+      return committed
+    } catch (err) {
+      const msg = messageOf(err)
+      liveTurn.steps.push(`✕ 处理中断：${msg}`)
+      liveTurn.thinkingOpen = false
+      liveTurn.elapsed = (Date.now() - startedAt) / 1000
+      liveTurn.failed = true
+      liveTurn.settled = true
+      liveTurn.status = 'failed'
+      liveTurn.content = `抱歉，未能完成文件分析与入库：**${msg}**\n\n请确认文件内包含可提取的文本内容，或尝试切换模型后重试。`
+      errorText.value = msg
+      emitChatError(msg)
+      return null
+    } finally {
+      activeImportJobId = null
+      importAbortController = null
+      sending.value = false
+    }
+  }
+
   /** 重新生成：不带 content，后端按 regenerate 复用上个问题并把旧答案置 superseded。 */
   const regenerate = async (): Promise<void> => {
     if (sending.value || activeId.value == null || !lastPayload) return
@@ -266,6 +530,13 @@ function createChat() {
   }
 
   const stop = (): void => {
+    if (activeImportJobId) {
+      const jobId = activeImportJobId
+      void cancelQuestionImportJob(jobId).catch(() => {
+        importAbortController?.abort()
+      })
+      return
+    }
     // 两段式：先本地冻结（用户立刻看到停住了），再异步通知后端。
     // 反过来等 /stop 返回，卡的是网关一个往返，用户 perceive 到的是「停止按钮没反应」。
     if (turn && !turn.settled) {
@@ -485,6 +756,7 @@ function createChat() {
     startConversation,
     newConversation,
     send,
+    sendWithFile,
     stop,
     regenerate,
     retry
@@ -536,6 +808,40 @@ function toTurn(item: ChatMessage): ChatTurn {
 
 function messageOf(err: unknown): string {
   return err instanceof Error && err.message ? err.message : '请求失败，请稍后重试'
+}
+
+function buildImportMarkdownSummary(
+  fileName: string,
+  questions: ExtractedQuestion[],
+  committed: CommitQuestionsResponse,
+  channelText: string,
+  warnings: string[],
+  totalExtracted = questions.length,
+  dedupedCount = 0,
+  statusNote = '',
+): string {
+  const dedupeText = dedupedCount > 0 ? `（自动去重 ${dedupedCount} 题）` : ''
+  const lines: string[] = [
+    `已完成文件 **《${fileName}》** 的分片识别与建库${statusNote}，已通过 ${channelText} 成功写入 **${committed.savedCount} 道题**${dedupeText} 到个人科目 **「${committed.subjectName}」**。`,
+    '',
+    '### 本次入库题目预览',
+  ]
+  const preview = questions.slice(0, 12)
+  preview.forEach((q, idx) => {
+    const typeName = AI_QUESTION_TYPE_OPTIONS.find(t => t.value === q.type)?.label ?? '题目'
+    const formatted = formatStudyAnswer(q)
+    const answerText = q.type === 5 ? (formatted.details[0] || formatted.headline) : formatted.headline
+    lines.push(`${idx + 1}. **[${typeName}]** ${q.title}`)
+    lines.push(`   - **标准答案**：\`${answerText}\`${q.analysis ? ` · **解析**：${q.analysis}` : ''}`)
+  })
+  const remaining = Math.max(0, Math.max(totalExtracted, committed.savedCount) - preview.length)
+  if (remaining > 0) {
+    lines.push('', `> 其余 ${remaining} 道题已全部安全落库，可在下方一键进入背题翻卡或个人题库查看。`)
+  }
+  if (warnings.length) {
+    lines.push('', `> 规范化提示：${warnings.slice(0, 3).join('；')}`)
+  }
+  return lines.join('\n')
 }
 
 function isAbort(err: unknown): boolean {

@@ -1,6 +1,53 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
+} from 'vue-router'
 import { setUnauthorizedHandler } from '../api/request'
+import {
+  classifyNavigation,
+  resolveTopLevelGroup,
+  type TopLevelGroup,
+} from '../composables/routeTransitionMeta'
+import { routeTransition } from '../composables/useRouteTransition'
 import { resolveRedirect, useAuthStore } from '../stores/auth'
+
+const loadHome = () => import('../views/Home.vue')
+const loadLogin = () => import('../views/Login.vue')
+const loadUser = () => import('../views/User/Index.vue')
+const loadPracticeLayout = () => import('../views/Practice/Layout.vue')
+const loadPracticeSubject = () => import('../views/Practice/Subject.vue')
+const loadAiLayout = () => import('../views/AI/Layout.vue')
+const loadAiChat = () => import('../views/AI/Chat.vue')
+const loadCommunity = () => import('../views/Community/Index.vue')
+const loadMessageWall = () => import('../views/MessageWall/Index.vue')
+
+const TOP_MODULE_LOADERS: Record<TopLevelGroup, Array<() => Promise<unknown>>> = {
+  home: [loadHome],
+  login: [loadLogin],
+  user: [loadUser],
+  practice: [loadPracticeLayout, loadPracticeSubject],
+  ai: [loadAiLayout, loadAiChat],
+  community: [loadCommunity],
+  'message-wall': [loadMessageWall],
+}
+
+const prefetchedGroups = new Set<TopLevelGroup>()
+
+/** 导航悬停/聚焦时的静默意图预加载：每个顶层模块仅触发一次，吞掉瞬时网络错误 */
+export function prefetchTopModule(path: string): void {
+  const group = resolveTopLevelGroup(path)
+  if (prefetchedGroups.has(group)) return
+  prefetchedGroups.add(group)
+
+  const loaders = TOP_MODULE_LOADERS[group]
+  for (const load of loaders) {
+    void load().catch(() => {
+      prefetchedGroups.delete(group)
+    })
+  }
+}
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -8,24 +55,24 @@ const router = createRouter({
     {
       path: '/',
       name: 'home',
-      component: () => import('../views/Home.vue'),
+      component: loadHome,
       meta: { title: '首页' }
     },
     {
       path: '/login',
       name: 'login',
-      component: () => import('../views/Login.vue'),
+      component: loadLogin,
       meta: { title: '登录' }
     },
     {
       path: '/user',
       name: 'user',
-      component: () => import('../views/User/Index.vue'),
+      component: loadUser,
       meta: { title: '用户模块', requiresAuth: true }
     },
     {
       path: '/practice',
-      component: () => import('../views/Practice/Layout.vue'),
+      component: loadPracticeLayout,
       // 练习侧 9 个接口全部要身份（无令牌直连回 40100，经网关回 HTTP 401），
       // 未登录进来只会是一屏错误条，不如挡在登录页
       meta: { title: '刷题模块', requiresAuth: true },
@@ -34,7 +81,7 @@ const router = createRouter({
         {
           path: 'subject',
           name: 'practice-subject',
-          component: () => import('../views/Practice/Subject.vue'),
+          component: loadPracticeSubject,
         },
         {
           path: 'drill',
@@ -73,30 +120,36 @@ const router = createRouter({
           name: 'practice-oj-problem',
           component: () => import('../views/Practice/OjProblem.vue'),
         },
+        {
+          path: 'review',
+          name: 'practice-review',
+          component: () => import('../views/Practice/ShareReview.vue'),
+        },
       ],
     },
     {
       path: '/ai',
-      component: () => import('../views/AI/Layout.vue'),
+      component: loadAiLayout,
       meta: { title: 'AI模块', requiresAuth: true },
       children: [
-        { path: '', name: 'ai-chat', component: () => import('../views/AI/Chat.vue') },
+        { path: '', name: 'ai-chat', component: loadAiChat },
         { path: 'images', name: 'ai-images', component: () => import('../views/AI/Images.vue') },
         { path: 'plugins', name: 'ai-plugins', component: () => import('../views/AI/Plugins.vue') },
         { path: 'rag', name: 'ai-rag', component: () => import('../views/AI/Rag.vue') },
+        { path: 'question-import', name: 'ai-question-import', component: () => import('../views/AI/QuestionImport.vue') },
         { path: 'settings', name: 'ai-settings', component: () => import('../views/AI/Settings.vue') }
       ]
     },
     {
       path: '/community',
       name: 'community',
-      component: () => import('../views/Community/Index.vue'),
+      component: loadCommunity,
       meta: { title: '圈子模块', requiresAuth: true }
     },
     {
       path: '/message-wall',
       name: 'message-wall',
-      component: () => import('../views/MessageWall/Index.vue'),
+      component: loadMessageWall,
       meta: { title: '留言墙', requiresAuth: true }
     }
   ]
@@ -112,6 +165,45 @@ router.beforeEach((to) => {
   }
   if (to.path === '/login' && auth.isLoggedIn) {
     return { path: resolveRedirect(to.query.redirect) }
+  }
+})
+
+// 路由切换加载状态机：紧跟在鉴权守卫之后，重定向后才会命中目标模块，避免错误模块闪烁
+let currentNavToken: number | null = null
+
+router.beforeEach((to, from) => {
+  const kind = classifyNavigation(
+    { path: from.path, fullPath: from.fullPath, matchedCount: from.matched.length },
+    { path: to.path, fullPath: to.fullPath, matchedCount: to.matched.length },
+  )
+
+  if (kind === 'top-level') {
+    currentNavToken = routeTransition.beginTopLevel(to.path)
+  } else if (kind === 'subpage') {
+    currentNavToken = routeTransition.beginSubpage(to.path)
+  }
+})
+
+router.afterEach((_to, _from, failure) => {
+  const token = currentNavToken
+  if (token === null) return
+
+  // 被后续更新的导航取消时，新导航已经接管状态机，不可提前释放
+  if (isNavigationFailure(failure, NavigationFailureType.cancelled)) return
+
+  currentNavToken = null
+  if (failure) {
+    routeTransition.failNavigation(token)
+  } else {
+    routeTransition.completeNavigation(token)
+  }
+})
+
+router.onError(() => {
+  if (currentNavToken !== null) {
+    const token = currentNavToken
+    currentNavToken = null
+    routeTransition.failNavigation(token)
   }
 })
 

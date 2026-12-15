@@ -12,7 +12,6 @@ import {
   type CompletionSource,
 } from '@codemirror/autocomplete'
 import { indentUnit } from '@codemirror/language'
-import { java } from '@codemirror/lang-java'
 import { python } from '@codemirror/lang-python'
 import { cpp } from '@codemirror/lang-cpp'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -20,48 +19,26 @@ import type { Theme } from '../../composables/useTheme'
 
 const props = withDefaults(defineProps<{
   modelValue: string
-  /** 与后端 JudgeLanguage 的 code 一致：java / python3 / cpp */
+  /** 与后端 JudgeLanguage 的 code 一致：python3 / c */
   language: string
   theme?: Theme
   disabled?: boolean
+  fontSize?: number
 }>(), {
   theme: 'light',
   disabled: false,
+  fontSize: 14,
 })
 
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  submit: []
+}>()
 
 const host = ref<HTMLElement | null>(null)
 let view: EditorView | null = null
 
 const keyword = (label: string): Completion => ({ label, type: 'keyword' })
-
-const JAVA: Completion[] = [
-  ...['public', 'private', 'protected', 'static', 'final', 'class', 'interface',
-    'extends', 'implements', 'new', 'return', 'if', 'else', 'for', 'while',
-    'switch', 'case', 'break', 'continue', 'try', 'catch', 'finally', 'throw',
-    'package', 'import', 'instanceof', 'this', 'super'].map(keyword),
-  ...['int', 'long', 'double', 'float', 'char', 'boolean', 'byte', 'short', 'void'].map(
-    label => ({ label, type: 'type' })),
-  { label: 'String', type: 'class', detail: 'java.lang' },
-  { label: 'StringBuilder', type: 'class', detail: 'java.lang' },
-  { label: 'Scanner', type: 'class', detail: 'java.util' },
-  { label: 'ArrayList', type: 'class', detail: 'java.util' },
-  { label: 'HashMap', type: 'class', detail: 'java.util' },
-  { label: 'Arrays', type: 'class', detail: 'java.util' },
-  { label: 'Collections', type: 'class', detail: 'java.util' },
-  { label: 'System.out.println', type: 'method', apply: 'System.out.println()', detail: '打印并换行' },
-  { label: 'System.out.print', type: 'method', apply: 'System.out.print()', detail: '打印' },
-  { label: 'nextInt', type: 'method', detail: 'Scanner 读整数' },
-  { label: 'nextLong', type: 'method', detail: 'Scanner 读长整数' },
-  { label: 'nextLine', type: 'method', detail: 'Scanner 读一行' },
-  { label: 'hasNext', type: 'method', detail: 'Scanner 是否还有输入' },
-  { label: 'Integer.parseInt', type: 'method', apply: 'Integer.parseInt()', detail: '字符串转整数' },
-  { label: 'Math.max', type: 'method', apply: 'Math.max()', detail: '取较大值' },
-  { label: 'Math.min', type: 'method', apply: 'Math.min()', detail: '取较小值' },
-  { label: 'Arrays.sort', type: 'method', apply: 'Arrays.sort()', detail: '数组排序' },
-  { label: 'main', type: 'method', apply: 'main', detail: '程序入口' },
-]
 
 const PYTHON: Completion[] = [
   ...['def', 'class', 'return', 'if', 'elif', 'else', 'for', 'while', 'in', 'not',
@@ -70,58 +47,69 @@ const PYTHON: Completion[] = [
     'True', 'False', 'None'].map(keyword),
   ...['print', 'input', 'len', 'range', 'enumerate', 'zip', 'sorted', 'reversed',
     'sum', 'min', 'max', 'abs', 'map', 'filter', 'int', 'float', 'str', 'list',
-    'dict', 'set', 'tuple', 'any', 'all'].map(label => ({ label, type: 'function' })),
+    'dict', 'set', 'tuple', 'any', 'all', 'pow', 'divmod'].map(label => ({ label, type: 'function' })),
   { label: 'sys.stdin.read', type: 'method', apply: 'sys.stdin.read()', detail: '读全部输入' },
   { label: 'sys.stdin.readline', type: 'method', apply: 'sys.stdin.readline()', detail: '读一行' },
   { label: 'sys.stdout.write', type: 'method', apply: 'sys.stdout.write()', detail: '不换行输出' },
+  { label: 'collections.deque', type: 'class', detail: '双端队列' },
+  { label: 'collections.Counter', type: 'class', detail: '计数器' },
+  { label: 'heapq.heappush', type: 'function', detail: '小根堆入堆' },
+  { label: 'heapq.heappop', type: 'function', detail: '小根堆出堆' },
+  { label: 'bisect_left', type: 'function', detail: '二分查找下界' },
   { label: 'split', type: 'method', detail: '字符串分割' },
   { label: 'strip', type: 'method', detail: '去首尾空白' },
-  { label: 'join', type: 'method', detail: '拼接' },
+  { label: 'join', type: 'method', detail: '拼接字符串' },
   { label: 'append', type: 'method', detail: '列表追加' },
 ]
 
-const CPP: Completion[] = [
-  ...['include', 'define', 'using', 'namespace', 'class', 'struct', 'public',
-    'private', 'protected', 'const', 'constexpr', 'static', 'return', 'if', 'else',
-    'for', 'while', 'do', 'switch', 'case', 'break', 'continue', 'auto',
-    'template', 'typename', 'nullptr', 'true', 'false'].map(keyword),
-  ...['int', 'long', 'long long', 'double', 'float', 'char', 'bool', 'void',
-    'unsigned', 'size_t'].map(label => ({ label, type: 'type' })),
-  { label: 'std::string', type: 'class', detail: '#include <string>' },
-  { label: 'std::vector', type: 'class', detail: '#include <vector>' },
-  { label: 'std::map', type: 'class', detail: '#include <map>' },
-  { label: 'std::set', type: 'class', detail: '#include <set>' },
-  { label: 'std::cout', type: 'variable', apply: 'std::cout << ', detail: '标准输出' },
-  { label: 'std::cin', type: 'variable', apply: 'std::cin >> ', detail: '标准输入' },
-  { label: 'std::endl', type: 'variable', detail: '换行并刷新' },
-  { label: 'std::sort', type: 'function', apply: 'std::sort()', detail: '排序' },
-  { label: 'std::max', type: 'function', apply: 'std::max()', detail: '取较大值' },
-  { label: 'std::min', type: 'function', apply: 'std::min()', detail: '取较小值' },
-  { label: '#include <iostream>', type: 'keyword', detail: '输入输出' },
-  { label: '#include <vector>', type: 'keyword', detail: '动态数组' },
-  { label: '#include <algorithm>', type: 'keyword', detail: 'sort / max / min' },
+const C_LANG: Completion[] = [
+  ...['include', 'define', 'const', 'static', 'extern', 'struct', 'union', 'enum',
+    'typedef', 'sizeof', 'return', 'if', 'else', 'for', 'while', 'do', 'switch',
+    'case', 'default', 'break', 'continue', 'NULL'].map(keyword),
+  ...['int', 'long', 'long long', 'short', 'unsigned', 'signed', 'double', 'float',
+    'char', 'void', 'size_t', 'bool'].map(label => ({ label, type: 'type' })),
+  { label: '#include <stdio.h>', type: 'keyword', detail: '标准输入输出' },
+  { label: '#include <stdlib.h>', type: 'keyword', detail: 'malloc / qsort / abs' },
+  { label: '#include <string.h>', type: 'keyword', detail: 'strlen / memset / memcpy' },
+  { label: '#include <math.h>', type: 'keyword', detail: 'sqrt / pow / fabs（已链接 -lm）' },
+  { label: '#include <stdbool.h>', type: 'keyword', detail: 'bool / true / false' },
+  { label: '#include <limits.h>', type: 'keyword', detail: 'INT_MAX / LLONG_MAX' },
+  { label: 'scanf', type: 'function', apply: 'scanf("%d", &)', detail: '格式化输入' },
+  { label: 'printf', type: 'function', apply: 'printf("%d\\n", )', detail: '格式化输出' },
+  { label: 'fgets', type: 'function', apply: 'fgets(buf, sizeof(buf), stdin)', detail: '安全读一行' },
+  { label: 'puts', type: 'function', apply: 'puts()', detail: '输出字符串并换行' },
+  { label: 'getchar', type: 'function', apply: 'getchar()', detail: '读取单个字符' },
+  { label: 'putchar', type: 'function', apply: 'putchar()', detail: '输出单个字符' },
+  { label: 'malloc', type: 'function', apply: 'malloc()', detail: '动态分配内存' },
+  { label: 'calloc', type: 'function', apply: 'calloc()', detail: '分配并清零内存' },
+  { label: 'free', type: 'function', apply: 'free()', detail: '释放内存' },
+  { label: 'qsort', type: 'function', apply: 'qsort()', detail: '快速排序' },
+  { label: 'memset', type: 'function', apply: 'memset()', detail: '按字节填充内存' },
+  { label: 'memcpy', type: 'function', apply: 'memcpy()', detail: '复制内存块' },
+  { label: 'strlen', type: 'function', apply: 'strlen()', detail: '字符串长度' },
+  { label: 'strcmp', type: 'function', apply: 'strcmp()', detail: '字符串比较' },
 ]
 
-const SYNTAX: Record<string, () => Extension> = { java, python3: python, cpp }
-const COMPLETIONS: Record<string, Completion[]> = { java: JAVA, python3: PYTHON, cpp: CPP }
+// CodeMirror 6 的 @codemirror/lang-cpp 官方同时承载 C/C++ 语法树，这里只开放 python3 与 c
+const SYNTAX: Record<string, () => Extension> = { python3: python, c: cpp }
+const COMPLETIONS: Record<string, Completion[]> = { python3: PYTHON, c: C_LANG }
 
-/* 三个可热切换的配置：语言+补全、可编辑性、明暗主题。
-   用 Compartment 而不是重建 EditorView，切换时不会丢掉光标位置与撤销历史。 */
 const languageBox = new Compartment()
 const editableBox = new Compartment()
 const themeBox = new Compartment()
+const fontBox = new Compartment()
 
 function completionSourceFor(language: string): CompletionSource {
-  const options = COMPLETIONS[language] ?? JAVA
+  const options = COMPLETIONS[language] ?? PYTHON
   return (context): CompletionResult | null => {
-    const word = context.matchBefore(/[\w:.#]+/)
+    const word = context.matchBefore(/[\w.#]+/)
     if (!word || (word.from === word.to && !context.explicit)) return null
-    return { from: word.from, options, validFor: /^[\w:.#]*$/ }
+    return { from: word.from, options, validFor: /^[\w.#]*$/ }
   }
 }
 
 function languageExtension(language: string): Extension {
-  const syntax = SYNTAX[language] ?? java
+  const syntax = SYNTAX[language] ?? python
   return [
     syntax(),
     autocompletion({
@@ -133,32 +121,68 @@ function languageExtension(language: string): Extension {
 }
 
 function themeExtension(theme: Theme): Extension {
-  return theme === 'dark' ? oneDark : []
+  if (theme === 'dark') {
+    return [
+      oneDark,
+      EditorView.theme({
+        '&': { backgroundColor: '#111827' },
+        '.cm-gutters': {
+          backgroundColor: '#111827',
+          borderRight: '1px solid rgba(148, 163, 184, 0.16)',
+          color: '#64748b',
+        },
+        '.cm-activeLine': { backgroundColor: 'rgba(52, 211, 153, 0.07)' },
+        '.cm-activeLineGutter': { backgroundColor: 'rgba(52, 211, 153, 0.10)', color: '#cbd5e1' },
+      }),
+    ]
+  }
+  return EditorView.theme({
+    '&': { backgroundColor: '#fbfcfe', color: '#0f172a' },
+    '.cm-gutters': {
+      backgroundColor: '#f4f7fb',
+      borderRight: '1px solid rgba(15, 23, 42, 0.08)',
+      color: '#94a3b8',
+    },
+    '.cm-activeLine': { backgroundColor: 'rgba(5, 150, 105, 0.05)' },
+    '.cm-activeLineGutter': { backgroundColor: 'rgba(5, 150, 105, 0.08)', color: '#334155' },
+  })
+}
+
+function fontExtension(size: number): Extension {
+  return EditorView.theme({
+    '&': { height: '100%' },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': {
+      fontFamily: "ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Consolas, monospace",
+      fontSize: `${size}px`,
+      lineHeight: '1.72',
+    },
+    '.cm-content': { padding: '12px 0' },
+  })
 }
 
 function extensions(): Extension[] {
   return [
-    // 必须排在 basicSetup 前面：CodeMirror 按键位顺序取第一个返回 true 的绑定。
-    // 补全面板打开时 Tab 接受补全（acceptCompletion 返回 true），
-    // 没打开时它返回 false，落到 indentWithTab 插入缩进 —— 一个键两种行为。
-    keymap.of([{ key: 'Tab', run: acceptCompletion }, indentWithTab]),
+    keymap.of([
+      {
+        key: 'Mod-Enter',
+        run: () => {
+          emit('submit')
+          return true
+        },
+      },
+      { key: 'Tab', run: acceptCompletion },
+      indentWithTab,
+    ]),
     basicSetup,
     indentUnit.of('    '),
     languageBox.of(languageExtension(props.language)),
     editableBox.of(EditorView.editable.of(!props.disabled)),
     themeBox.of(themeExtension(props.theme)),
+    fontBox.of(fontExtension(props.fontSize)),
     EditorView.updateListener.of(update => {
       if (!update.docChanged) return
       emit('update:modelValue', update.state.doc.toString())
-    }),
-    EditorView.theme({
-      '&': { height: '100%' },
-      '&.cm-focused': { outline: 'none' },
-      '.cm-scroller': {
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-        fontSize: '13px',
-        lineHeight: '1.7',
-      },
     }),
   ]
 }
@@ -172,12 +196,6 @@ function createEditor(): void {
   })
 }
 
-/**
- * 外部改值（换语言贴模板 / 换题）时整篇替换。
- * 判"是不是自己发出去的回声"只靠内容相等，不用"刚改过"这类标志位：
- * 标志位一旦与 Vue 的异步 watcher 时序错开，就会把一次真实的换模板吞掉，
- * 表现出来正是"切了语言但代码没变"。
- */
 watch(() => props.modelValue, next => {
   if (!view) return
   if (next === view.state.doc.toString()) return
@@ -196,30 +214,56 @@ watch(() => props.language, next => {
   view?.dispatch({ effects: languageBox.reconfigure(languageExtension(next)) })
 })
 
+watch(() => props.fontSize, next => {
+  view?.dispatch({ effects: fontBox.reconfigure(fontExtension(next)) })
+})
+
 onMounted(createEditor)
 onBeforeUnmount(() => view?.destroy())
 </script>
 
 <template>
   <div
-      ref="host"
-      class="code-editor"
-      :class="{ 'code-editor--disabled': disabled }"
+    ref="host"
+    class="code-editor"
+    :class="{ 'code-editor--disabled': disabled }"
   />
 </template>
 
 <style scoped>
 .code-editor {
-  flex: 1; min-height: 320px; overflow: hidden;
-  border: 1px solid var(--glass-border); border-radius: 10px;
-  background: var(--bg-base);
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  background: var(--p-surface-2);
 }
-.code-editor--disabled { opacity: 0.65; pointer-events: none; }
-.code-editor :deep(.cm-editor) { height: 100%; min-height: 320px; }
-.code-editor :deep(.cm-scroller) { max-height: 52vh; }
-.code-editor :deep(.cm-tooltip-autocomplete) { border-radius: 8px; overflow: hidden; }
+
+.code-editor--disabled {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.code-editor :deep(.cm-editor) {
+  height: 100%;
+  min-height: 360px;
+}
+
+.code-editor :deep(.cm-scroller) {
+  overflow: auto;
+}
+
+.code-editor :deep(.cm-tooltip-autocomplete) {
+  border-radius: 10px;
+  overflow: hidden;
+}
 
 @media (max-width: 1023px) {
-  .code-editor, .code-editor :deep(.cm-editor) { min-height: 240px; }
+  .code-editor,
+  .code-editor :deep(.cm-editor) {
+    min-height: 300px;
+  }
 }
 </style>

@@ -3,6 +3,14 @@ import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 
 export type Theme = 'light' | 'dark'
 
+export const THEME_TOGGLE_EVENT = 'ez:toggle-theme'
+
+/** 触发全局亮/暗主题切换（由 App.vue 监听并保持 localStorage 与 data-theme 单一数据源同步） */
+export function requestThemeToggle(): void {
+    if (typeof window === 'undefined') return
+    window.dispatchEvent(new CustomEvent(THEME_TOGGLE_EVENT))
+}
+
 /**
  * 读取全局主题（由 App.vue 挂在 <html data-theme> 上），
  * 并通过 MutationObserver 保持同步。只读，不改。

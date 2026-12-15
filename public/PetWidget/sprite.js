@@ -42,9 +42,11 @@ const playClickSound = () => {
 class PetSprite {
   constructor(pet) {
     this.pet = pet; // 这只宠物的配置段（拍平后的成品实例，条目级字段已吹入）
-    // 页面级缩放（主进程对窗口 setZoomFactor）统一放大整窗：pet.size 即 CSS 像素基准，
-    // 不再手工乘 CONFIG.scale；跨进程交换由 constants.js 的 toScreen/toLocal 收口。
-    this.size = pet.size;
+    // 页面级缩放（主进程对窗口 setZoomFactor）统一放大整窗：pet.size 即 CSS 像素基准；
+    // 浏览器内嵌模式按 WEB_SIZE_SCALE 等比缩放到精致陪伴尺寸，命中盒/气泡/边界均基于 this.size 自动对齐。
+    this.size = IS_BROWSER_MODE
+      ? Math.max(150, Math.round(pet.size * WEB_SIZE_SCALE))
+      : pet.size;
     this.height = (this.size * 9) / 16;
     this.halfW = this.size / 2;
     this.halfH = this.height / 2;
@@ -259,7 +261,9 @@ class PetSprite {
     const clamped = center.x !== moved.x || center.y !== moved.y;
     // customPos 非空 = 用户摆过的位置，语义是相对视口的比例：视口变了必须重写，否则同一个比例
     // 在新视口里是另一个世界坐标。为空 = 角落模式：没越界就保持「跟主屏角落」，越界才转锁定坐标。
-    if (this.customPos || clamped) {
+    // 浏览器模式下若用户从未手动拖拽（customPos 为空），窗口缩窄再拉宽后应继续贴合设定角落，
+    // 避免被一次临时夹取永久钉死在屏幕中间。
+    if (this.customPos || (clamped && !IS_BROWSER_MODE)) {
       this.customPos = { rx: center.x / VIEW.w, ry: center.y / VIEW.h };
     }
     this.position();

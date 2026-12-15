@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ShinyText from '../text/ShinyText.vue'
-import Antigravity from '../vuebits/Antigravity.vue'
 import Lanyard from '../vuebits/Lanyard.vue'
 import type { Theme } from '../../composables/useTheme'
 import {
   AUTHOR_PROFILE,
   SHOWCASE_ACTS,
-  getShowcaseThemePalette,
 } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
 import { useLazyMount } from './useViewportActivation'
@@ -18,18 +16,17 @@ const props = defineProps<{
 
 const act = SHOWCASE_ACTS[4]!
 const sectionRef = ref<HTMLElement | null>(null)
-const { mounted } = useLazyMount(sectionRef, {
+const { mountStage } = useLazyMount(sectionRef, {
   preMountMargin: '420px 0px',
-  resetMargin: '1100px 0px',
-  resetOnExit: true,
+  resetOnExit: false,
+  staggerCount: 1,
 })
 useAppleScrollReveal(sectionRef, 1)
 
-const palette = computed(() => getShowcaseThemePalette(props.theme))
 const shinyHead = computed(() =>
   props.theme === 'dark'
     ? { color: '#d4d4d8', shineColor: '#ffffff', eyebrow: '#c084fc' }
-    : { color: '#27272a', shineColor: '#7c3aed', eyebrow: '#6d28d9' },
+    : { color: '#1d1d1f', shineColor: '#7c3aed', eyebrow: '#6d28d9' },
 )
 
 const frontBadgeUrl = ref<string>('')
@@ -38,6 +35,45 @@ let cachedPortrait: HTMLImageElement | null = null
 let portraitRequested = false
 let paintedTheme: Theme | null = null
 let paintedWithPortrait = false
+let paintToken = 0
+const createdObjectUrls: string[] = []
+
+function revokeOldUrl(url: string, delayMs = 0) {
+  if (!url.startsWith('blob:') || typeof URL === 'undefined') return
+  const doRevoke = () => {
+    const idx = createdObjectUrls.indexOf(url)
+    if (idx >= 0) createdObjectUrls.splice(idx, 1)
+    URL.revokeObjectURL(url)
+  }
+  if (delayMs > 0 && typeof window !== 'undefined') {
+    window.setTimeout(doRevoke, delayMs)
+  } else {
+    doRevoke()
+  }
+}
+
+function encodeCanvasAsync(canvas: HTMLCanvasElement): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            const url = URL.createObjectURL(blob)
+            createdObjectUrls.push(url)
+            resolve(url)
+            return
+          }
+          resolve(canvas.toDataURL('image/png'))
+        },
+        'image/webp',
+        0.88,
+      )
+      return
+    }
+    const webp = canvas.toDataURL('image/webp', 0.88)
+    resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png'))
+  })
+}
 
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
@@ -56,27 +92,22 @@ function roundRectPath(
   ctx.closePath()
 }
 
-function encodeCanvas(canvas: HTMLCanvasElement): string {
-  const webp = canvas.toDataURL('image/webp', 0.9)
-  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png')
-}
-
 function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
   if (typeof document === 'undefined') return
   const hasPortrait = Boolean(portrait && portrait.naturalWidth > 0)
   if (paintedTheme === theme && paintedWithPortrait === hasPortrait && frontBadgeUrl.value) return
   paintedTheme = theme
   paintedWithPortrait = hasPortrait
+  const token = ++paintToken
 
   const isDark = theme === 'dark'
-  // 逻辑坐标系仍为 1024×1440，物理像素降采到 720×1012（3D 挂牌上肉眼无损，像素量减半、编码快 ~4 倍）
   const W = 1024
   const H = 1440
-  const PW = 720
-  const PH = 1012
+  const PW = 640
+  const PH = 900
   const font = "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
 
-  // ========== 正面：完整人像工牌（contain 底对齐留顶距，完整展示头发、面部、衬衫与领带） ==========
+  // ========== 正面：完整人像工牌 ==========
   const front = document.createElement('canvas')
   front.width = PW
   front.height = PH
@@ -95,13 +126,11 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     fctx.fillStyle = aura
     fctx.fillRect(0, 0, W, H)
 
-    // 眉标（位于挂扣穿孔槽下方）
     fctx.fillStyle = isDark ? '#c084fc' : '#7c3aed'
     fctx.font = `700 26px ${font}`
     fctx.textAlign = 'center'
     fctx.fillText('EZ-UP · CREATOR PASS', W / 2, 178)
 
-    // 人像视窗 (y=208..1108, 高 900px)
     const px = 72
     const py = 208
     const pw = W - px * 2
@@ -119,19 +148,18 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     fctx.fillRect(px, py, pw, ph)
 
     if (portrait && portrait.naturalWidth > 0) {
-      // 使用 contain 比例并预留顶部 32px 安全净空，保证头顶发丝到领带双肩 100% 完整呈现不裁切
-      const topPad = 32
-      const scale = Math.min(pw / portrait.naturalWidth, (ph - topPad) / portrait.naturalHeight)
+      const pad = 56
+      const scale = Math.min((pw - pad * 2) / portrait.naturalWidth, (ph - pad * 2) / portrait.naturalHeight)
       const dw = portrait.naturalWidth * scale
       const dh = portrait.naturalHeight * scale
-      fctx.drawImage(portrait, px + (pw - dw) / 2, py + ph - dh, dw, dh)
+      fctx.drawImage(portrait, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh)
     }
 
-    const scrim = fctx.createLinearGradient(0, py + ph - 140, 0, py + ph)
+    const scrim = fctx.createLinearGradient(0, py + ph - 96, 0, py + ph)
     scrim.addColorStop(0, 'rgba(0,0,0,0)')
-    scrim.addColorStop(1, isDark ? 'rgba(10,10,16,0.45)' : 'rgba(20,20,28,0.14)')
+    scrim.addColorStop(1, isDark ? 'rgba(10,10,16,0.24)' : 'rgba(20,20,28,0.08)')
     fctx.fillStyle = scrim
-    fctx.fillRect(px, py + ph - 140, pw, 140)
+    fctx.fillRect(px, py + ph - 96, pw, 96)
     fctx.restore()
 
     fctx.strokeStyle = isDark ? 'rgba(255,255,255,0.15)' : 'rgba(24,24,27,0.12)'
@@ -139,7 +167,6 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     roundRectPath(fctx, px, py, pw, ph, 42)
     fctx.stroke()
 
-    // 姓名与学校信息
     fctx.textAlign = 'left'
     fctx.fillStyle = isDark ? '#fafafa' : '#18181b'
     fctx.font = `800 72px ${font}`
@@ -163,7 +190,15 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     fctx.font = `700 26px monospace`
     fctx.fillText('ID // 2163', W - 84, 1354)
 
-    frontBadgeUrl.value = encodeCanvas(front)
+    void encodeCanvasAsync(front).then((url) => {
+      if (token !== paintToken) {
+        revokeOldUrl(url)
+        return
+      }
+      const prev = frontBadgeUrl.value
+      frontBadgeUrl.value = url
+      if (prev) revokeOldUrl(prev, 1500)
+    })
   }
 
   // ========== 背面：开发者通行证 ==========
@@ -216,7 +251,15 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     bctx.fillText('按住拖拽挂牌体验 3D 物理摆动复原', W / 2, 1180)
     bctx.fillText('轻点牌面即可 180° 翻转回人像正面', W / 2, 1232)
 
-    backBadgeUrl.value = encodeCanvas(back)
+    void encodeCanvasAsync(back).then((url) => {
+      if (token !== paintToken) {
+        revokeOldUrl(url)
+        return
+      }
+      const prev = backBadgeUrl.value
+      backBadgeUrl.value = url
+      if (prev) revokeOldUrl(prev, 1500)
+    })
   }
 }
 
@@ -226,6 +269,7 @@ function ensureBadgesReady() {
   portraitRequested = true
   const img = new Image()
   img.crossOrigin = 'anonymous'
+  img.decoding = 'async'
   img.onload = () => {
     cachedPortrait = img
     paintAuthorBadges(img, props.theme)
@@ -233,11 +277,10 @@ function ensureBadgesReady() {
   img.src = AUTHOR_PROFILE.avatarUrl
 }
 
-// 延迟到章节真正接近视口时再绘制高分工牌贴图，避免首页首屏加载阶段阻塞主线程
 watch(
-  mounted,
-  (isMounted) => {
-    if (isMounted) ensureBadgesReady()
+  () => mountStage.value >= 1,
+  (ready) => {
+    if (ready) ensureBadgesReady()
   },
   { immediate: true },
 )
@@ -245,66 +288,54 @@ watch(
 watch(
   () => props.theme,
   (nextTheme) => {
-    if (mounted.value || frontBadgeUrl.value) {
+    if (mountStage.value >= 1 || frontBadgeUrl.value) {
       paintAuthorBadges(cachedPortrait, nextTheme)
     }
   },
 )
+
+onBeforeUnmount(() => {
+  paintToken += 1
+  while (createdObjectUrls.length > 0) {
+    const url = createdObjectUrls.pop()
+    if (url) URL.revokeObjectURL(url)
+  }
+})
 </script>
 
 <template>
   <section :id="act.id" ref="sectionRef" class="apple-act act-finale">
-    <!-- 章节专属 Antigravity 胶囊磁吸粒子场背景 -->
-    <div class="section-ambient-bg" aria-hidden="true">
-      <Antigravity
-        v-if="mounted"
-        :count="115"
-        :magnet-radius="9.5"
-        :ring-radius="11.2"
-        :wave-speed="0.42"
-        :wave-amplitude="0.88"
-        :particle-size="1.4"
-        particle-shape="capsule"
-        color-mode="conic"
-        :colors="palette.antigravity.colors"
-        :light-mode="palette.antigravity.lightMode"
-        :opacity="theme === 'dark' ? 0.46 : 0.36"
-        :max-device-pixel-ratio="1.25"
-        :interactive="true"
-        :click-burst="true"
-        :auto-animate="true"
-      />
-    </div>
+    <div class="act-hairline" data-apple-motion="divider" aria-hidden="true" />
 
     <div class="act-foreground">
       <header class="apple-header">
-        <p class="apple-eyebrow">
+        <p class="apple-eyebrow" data-apple-motion="eyebrow">
           <ShinyText
             :text="act.eyebrow"
             :color="shinyHead.eyebrow"
             shine-color="#ffffff"
-            :speed="2.8"
+            :speed="3.2"
             :spread="110"
           />
         </p>
-        <h2 class="apple-headline">
+        <h2 class="apple-headline" data-apple-motion="headline">
           <ShinyText
             :text="act.title"
             :color="shinyHead.color"
             :shine-color="shinyHead.shineColor"
-            :speed="3.4"
+            :speed="3.8"
             :spread="108"
           />
         </h2>
-        <p class="apple-lead">
+        <p class="apple-lead" data-apple-motion="lead">
           按住拖拽 3D 全息工牌体验真实摆动与回弹复原，轻点牌面可 180° 翻转查看背面；底部页脚可直达 GitHub 或查看联系电话。
         </p>
       </header>
 
-      <!-- 放大舞台尺寸 + 缩短挂绳长度 (strapLength=0.18, size=0.68)，让整张人像工牌完整居中呈现 -->
-      <div class="lanyard-theatre">
+      <!-- 3D 挂牌舞台：顺应悬垂直觉，下滑时自上方垂落入画、上滑时轻盈收回 -->
+      <div class="lanyard-theatre" data-apple-motion="stage-drop">
         <Lanyard
-          v-if="mounted"
+          v-if="mountStage >= 1"
           :front-image="frontBadgeUrl"
           :back-image="backBadgeUrl"
           image-fit="contain"
@@ -315,7 +346,7 @@ watch(
           :strap-color="theme === 'dark' ? '#1c1b29' : '#27272a'"
           :size="0.68"
           :strap-length="0.18"
-          :breeze="0.48"
+          :breeze="0.44"
           :elasticity="0.55"
           :interactive="true"
           :intro="true"
@@ -332,15 +363,31 @@ watch(
   padding: 112px 28px 96px;
   scroll-margin-top: 96px;
   box-sizing: border-box;
-  border-top: 1px solid var(--apple-hairline);
   overflow: hidden;
-  contain: layout paint;
+  contain: layout style paint;
 }
 
-.section-ambient-bg {
+.apple-act[data-motion-active='true'] [data-apple-motion] {
+  will-change: transform, opacity;
+}
+
+.act-hairline {
   position: absolute;
-  inset: 0;
-  z-index: 0;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  z-index: 1;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--apple-hairline-strong) 22%,
+    color-mix(in srgb, var(--apple-accent) 48%, var(--apple-hairline-strong)) 50%,
+    var(--apple-hairline-strong) 78%,
+    transparent 100%
+  );
 }
 
 .act-foreground {
@@ -348,12 +395,6 @@ watch(
   z-index: 1;
   max-width: 1180px;
   margin: 0 auto;
-  pointer-events: none;
-}
-
-.apple-header,
-.lanyard-theatre {
-  pointer-events: auto;
 }
 
 .apple-header {
@@ -372,9 +413,6 @@ watch(
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  opacity: var(--sr-head, 1);
-  transform: translate3d(0, calc((1 - var(--sr-head, 1)) * 26px), 0);
-  will-change: transform, opacity;
 }
 
 .apple-headline {
@@ -383,10 +421,6 @@ watch(
   font-weight: 700;
   line-height: 1.14;
   letter-spacing: -0.035em;
-  opacity: var(--sr-head, 1);
-  transform: translate3d(0, calc((1 - var(--sr-head, 1)) * 42px), 0)
-    scale(calc(0.965 + 0.035 * var(--sr-head, 1)));
-  will-change: transform, opacity;
 }
 
 .apple-lead {
@@ -395,9 +429,6 @@ watch(
   font-size: clamp(15.5px, 1.9vw, 18px);
   line-height: 1.65;
   color: var(--apple-sub);
-  opacity: var(--sr-sub, 1);
-  transform: translate3d(0, calc((1 - var(--sr-sub, 1)) * 34px), 0);
-  will-change: transform, opacity;
 }
 
 .lanyard-theatre {
@@ -406,10 +437,6 @@ watch(
   height: clamp(640px, 78vh, 760px);
   margin: 0 auto;
   cursor: grab;
-  opacity: var(--sr-stage, 1);
-  transform: translate3d(0, calc((1 - var(--sr-stage, 1)) * 52px), 0)
-    scale(calc(0.93 + 0.07 * var(--sr-stage, 1)));
-  will-change: transform, opacity;
 }
 
 .lanyard-theatre:active {
