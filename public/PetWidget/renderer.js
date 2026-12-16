@@ -95,7 +95,14 @@ async function boot() {
     sprites = [new PetSprite(pet)];
     window.__dshPetDebug.configOk = true;
     window.__dshPetDebug.spriteCount = sprites.length;
-    for (const s of sprites) s.playIdle();
+    const startCaptured = IS_BROWSER_MODE && readInitialHidden();
+    for (const s of sprites) {
+      if (startCaptured && typeof s.captureIntoCapsule === 'function') {
+        s.captureIntoCapsule({ immediate: true, silent: true });
+      } else {
+        s.playIdle();
+      }
+    }
     startLoops();
   } catch (e) {
     const msg = '配置加载失败：' + (e && e.message ? String(e.message) : String(e));
@@ -153,6 +160,10 @@ window.addEventListener('resize', () => {
   const prevView = IS_BROWSER_MODE ? { x: VIEW.x, y: VIEW.y, w: VIEW.w, h: VIEW.h } : null;
   const refreshed = IS_BROWSER_MODE && applyDeskGeometry(browserGeometry());
   for (const s of sprites) {
+    if (s.captured || s.capsuleAnimating) {
+      if (typeof s.repositionCapsule === 'function') s.repositionCapsule();
+      continue;
+    }
     if (s.dragState.active || s.throwRef !== null || s.moveRef !== null) continue;
     if (refreshed) s.relayout(prevView);
     else s.position();
@@ -163,6 +174,34 @@ window.addEventListener('resize', () => {
 function browserGeometry() {
   const rect = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   return { hull: rect, areas: [rect], panels: [rect], primaryIndex: 0, topInsetRatio: 0 };
+}
+
+// 接收宿主页（如顶部栏 / AI 设置页）下发的实时桌宠大小与精灵球收放指令，零刷新即时应用
+if (IS_BROWSER_MODE) {
+  window.addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (!d || d.source !== 'ez-host') return;
+    if (d.action === 'set-pet-size' && d.preset) {
+      const resolved = resolveScaleForPreset(d.preset);
+      currentSizePreset = resolved.preset;
+      WEB_SIZE_SCALE = resolved.scale;
+      for (const s of sprites) {
+        if (typeof s.applySizePreset === 'function') {
+          s.applySizePreset(resolved.preset, { silent: true });
+        }
+      }
+      return;
+    }
+    if (d.action === 'set-pet-hidden' && typeof d.hidden === 'boolean') {
+      for (const s of sprites) {
+        if (d.hidden && typeof s.captureIntoCapsule === 'function') {
+          s.captureIntoCapsule({ silent: true });
+        } else if (!d.hidden && typeof s.releaseFromCapsule === 'function') {
+          s.releaseFromCapsule({ silent: true });
+        }
+      }
+    }
+  });
 }
 
 injectAssets();

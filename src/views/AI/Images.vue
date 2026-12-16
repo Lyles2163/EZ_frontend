@@ -15,6 +15,7 @@ import RecordList from '../../components/AI/images/RecordList.vue'
 import ResultGallery from '../../components/AI/images/ResultGallery.vue'
 import { useImageStudio } from '../../composables/useImageStudio'
 import { useTheme } from '../../composables/useTheme'
+import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 
 const studio = useImageStudio()
 const theme = useTheme()
@@ -67,7 +68,18 @@ const onSelect = (id: string) => {
 }
 
 const onGenerate = async () => {
-  await studio.generate()
+  if (studio.generating.value) return
+  if (!studio.form.modelKey || !studio.form.prompt.trim()) {
+    await studio.generate()
+    return
+  }
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-image',
+    title: '灵感画室安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并开始生图',
+  })
+  if (!cfToken) return
+  await studio.generate(cfToken)
   // 失败也切过去：错误文案与重试按钮都在结果区
   tab.value = 'results'
 }

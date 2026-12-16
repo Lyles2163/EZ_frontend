@@ -249,8 +249,16 @@ Object.assign(PetSprite.prototype, {
    */
   inputBusy() {
     // 可点的余额气泡是第四个来源：它长在窗口里、靠窗口级 click 触发，却悬在平时穿透的余量区，
-    // 正需要借 busy + 控件矩形把它圈出来。
-    return this.dragState.active || this.menuOpen || this.chatOpen || this.todoOpen || this.balanceClickable();
+    // 正需要借 busy + 控件矩形把它圈出来。精灵球拖拽与收放动画期间同样保持输入租约不断链。
+    return (
+      this.dragState.active ||
+      Boolean(this.ballDrag && this.ballDrag.active) ||
+      Boolean(this.capsuleAnimating) ||
+      this.menuOpen ||
+      this.chatOpen ||
+      this.todoOpen ||
+      this.balanceClickable()
+    );
   },
 
   /** 余额气泡当前有几页：规则归共享层（与每页内容同源），这里只补「还没有结果」的兜底。 */
@@ -330,15 +338,24 @@ Object.assign(PetSprite.prototype, {
       }
     }
     // 浏览器模式没有主进程按窗口矩形判定「光标在不在身体上」，宿主只能拿命中盒来问：把它一起报出去。
-    // 桌面端不报，免得把身体算进允许点击区而改掉原有穿透行为。
-    if (!window.petBridge && IS_BROWSER_MODE && this.hit) {
-      const hr = this.hit.getBoundingClientRect();
-      if (hr.width > 0 && hr.height > 0) {
-        rects.push({ x: toScreen(hr.x), y: toScreen(hr.y), width: toScreen(hr.width), height: toScreen(hr.height) });
+    // 收入精灵球后改报精灵球矩形，保证精灵球外整页透明穿透、精灵球上可悬停/拖动/双击/右键。
+    if (!window.petBridge && IS_BROWSER_MODE) {
+      if (this.captured) {
+        if (this.ballEl) {
+          const br = this.ballEl.getBoundingClientRect();
+          if (br.width > 0 && br.height > 0) {
+            rects.push({ x: toScreen(br.x), y: toScreen(br.y), width: toScreen(br.width), height: toScreen(br.height) });
+          }
+        }
+      } else if (!this.capsuleAnimating && this.hit) {
+        const hr = this.hit.getBoundingClientRect();
+        if (hr.width > 0 && hr.height > 0) {
+          rects.push({ x: toScreen(hr.x), y: toScreen(hr.y), width: toScreen(hr.width), height: toScreen(hr.height) });
+        }
       }
     }
     this._inputRects = rects;
-    const input = { dragging: this.dragState.active, rects };
+    const input = { dragging: this.dragState.active || Boolean(this.ballDrag && this.ballDrag.active), rects };
     const key = JSON.stringify(input);
     if (key === this._inputRegions) return;
     this._inputRegions = key;
@@ -385,6 +402,29 @@ Object.assign(PetSprite.prototype, {
       this.syncInputRegions(); // 级联菜单按悬停增减面板，及时更新占用区域
       this.setInteractive(true);
       this.setTip(false); // 菜单/弹窗期间提示让位，不跟浮层抢注意力
+      return;
+    }
+    // 精灵球拖拽期间若所有按键已松开，就地收尾防止穿透锁死
+    if (this.ballDrag && this.ballDrag.active) {
+      if (e.buttons === 0) {
+        this.onCapsulePointerUp(e);
+        return;
+      }
+      this.setInteractive(true);
+      return;
+    }
+    // 精灵球休眠或收放动画中：跳过本体命中判定，按精灵球矩形决定可交互态
+    if (this.captured || this.capsuleAnimating) {
+      this.hoverBody = false;
+      this.setTip(false);
+      if (this.captured && this.ballEl) {
+        const br = this.ballEl.getBoundingClientRect();
+        const overBall =
+          e.clientX >= br.left && e.clientX <= br.right && e.clientY >= br.top && e.clientY <= br.bottom;
+        this.setInteractive(overBall);
+      } else {
+        this.setInteractive(false);
+      }
       return;
     }
     const r = this.hitRect;
@@ -485,6 +525,7 @@ Object.assign(PetSprite.prototype, {
 
   /** 悬停快捷键：按住 M 说话、L 开对话、S 截图、Z 切换睡/醒、D 开关待办、1-4 切显示位置。 */
   onHotkey(e) {
+    if (this.isPetDormant && this.isPetDormant()) return;
     // 浏览器模式下语音识别 / 截屏 / 切显示位置不可用，仅保留 L(对话) / D(待办) / Z(睡觉)
     if (!IS_BROWSER_MODE && this.hearHold.onKeyDown(e)) {
       e.preventDefault();

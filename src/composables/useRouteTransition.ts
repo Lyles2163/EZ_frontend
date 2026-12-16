@@ -1,10 +1,14 @@
 // src/composables/useRouteTransition.ts
-import { readonly, ref, type Ref } from 'vue'
+import { computed, readonly, ref, type ComputedRef, type Ref } from 'vue'
 import { resolveModuleMeta, type RouteModuleMeta } from './routeTransitionMeta'
 
 export const ROUTE_TRANSITION_TIMING = {
-  /** 顶层切换基准单周期（含入场 + 完整 360° 星环扫光 + 进度丝走满，满足 ≥0.4s 且自然完整） */
-  VEIL_CYCLE_MS: 560,
+  /** 顶层切换单圈星环动画时长（完整 360° 扫光一圈） */
+  VEIL_SINGLE_CYCLE_MS: 560,
+  /** 顶层切换最少播放的完整动画周期数 */
+  VEIL_MIN_CYCLES: 2,
+  /** 顶层切换最少停留时长（至少完整播放 2 个 360° 星环周期 = 1120ms） */
+  VEIL_CYCLE_MS: 560 * 2,
   /** 慢加载续播完成后，进度补满 100% + 晶核凝光定格的收尾拍 */
   SETTLE_MS: 120,
   /** 幕布轻雾消散退场时长 */
@@ -15,14 +19,20 @@ export const ROUTE_TRANSITION_TIMING = {
   REDUCED_EXIT_MS: 120,
   /** 模块内子页超过该阈值未返回才浮现局部加载遮罩，避免快切闪烁 */
   SUBPAGE_DELAY_MS: 160,
-  /** 子页局部加载遮罩一旦出现，至少停留该时长避免一闪而过 */
-  SUBPAGE_MIN_VISIBLE_MS: 260,
+  /** 子页加载指示器单圈旋转时长 */
+  SUBPAGE_SINGLE_CYCLE_MS: 560,
+  /** 子页局部加载遮罩一旦出现，至少完整播放 2 个旋转周期（1120ms） */
+  SUBPAGE_MIN_VISIBLE_MS: 560 * 2,
   /** 顶部 2px 流光条完成后的收尾淡出时长 */
   BEAM_EXIT_MS: 220,
   /** 极端异常网络兜底释放上限，永不锁屏 */
   MAX_HOLD_MS: 8000,
-  /** 首次进站冷启动开屏的完整单周期时长 */
-  SPLASH_CYCLE_MS: 850,
+  /** 首次进站冷启动开屏单圈动画时长 */
+  SPLASH_SINGLE_CYCLE_MS: 850,
+  /** 冷启动开屏最少播放的完整动画周期数 */
+  SPLASH_MIN_CYCLES: 2,
+  /** 首次进站冷启动开屏最少停留时长（至少完整播放 2 个周期 = 1700ms） */
+  SPLASH_CYCLE_MS: 850 * 2,
   /** 冷启动开屏淡出时长 */
   SPLASH_EXIT_MS: 340,
 } as const
@@ -33,6 +43,7 @@ export interface RouteTransitionDeps {
   now?: () => number
   scheduleFrame?: (cb: () => void) => () => void
   isReducedMotion?: () => boolean
+  hasBootSplash?: () => boolean
 }
 
 export interface BootSplashDismissOptions {
@@ -43,6 +54,9 @@ export interface BootSplashDismissOptions {
 
 export interface RouteTransitionState {
   veilPhase: Readonly<Ref<VeilPhase>>
+  bootSplashPhase: Readonly<Ref<VeilPhase>>
+  /** 仅当全屏过渡幕布、冷启动开屏与子页加载遮罩均未遮挡内容区时为 true，用于触发首屏/切页数字滚动等入场动效 */
+  pageRevealed: ComputedRef<boolean>
   activeModule: Readonly<Ref<RouteModuleMeta>>
   cycleKey: Readonly<Ref<number>>
   cycleDurationMs: Readonly<Ref<number>>
@@ -85,14 +99,22 @@ function defaultReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+function defaultHasBootSplash(): boolean {
+  if (typeof document === 'undefined') return false
+  const el = document.getElementById('ez-boot-splash')
+  return Boolean(el && !el.classList.contains('is-leaving'))
+}
+
 export function createRouteTransitionController(
   deps: RouteTransitionDeps = {},
 ): RouteTransitionController {
   const now = deps.now ?? defaultNow
   const scheduleFrame = deps.scheduleFrame ?? defaultScheduleFrame
   const isReducedMotion = deps.isReducedMotion ?? defaultReducedMotion
+  const hasBootSplash = deps.hasBootSplash ?? defaultHasBootSplash
 
   const veilPhase = ref<VeilPhase>('idle')
+  const bootSplashPhase = ref<VeilPhase>(hasBootSplash() ? 'active' : 'idle')
   const activeModule = ref<RouteModuleMeta>(resolveModuleMeta('/'))
   const cycleKey = ref(0)
   const cycleDurationMs = ref<number>(ROUTE_TRANSITION_TIMING.VEIL_CYCLE_MS)
@@ -102,6 +124,12 @@ export function createRouteTransitionController(
   const beamVisible = ref(false)
   const beamProgress = ref(0)
   const subpageSlowLoading = ref(false)
+  const pageRevealed = computed(
+    () =>
+      veilPhase.value === 'idle' &&
+      bootSplashPhase.value === 'idle' &&
+      !subpageSlowLoading.value,
+  )
 
   let activeToken = 0
   let activeKind: 'none' | 'top-level' | 'subpage' = 'none'
@@ -112,6 +140,8 @@ export function createRouteTransitionController(
 
   const activeTimers = new Set<ReturnType<typeof setTimeout>>()
   const activeFrames = new Set<() => void>()
+  const bootTimers = new Set<ReturnType<typeof setTimeout>>()
+  const bootFrames = new Set<() => void>()
 
   function setTrackedTimeout(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
     const id = setTimeout(() => {
@@ -120,6 +150,34 @@ export function createRouteTransitionController(
     }, Math.max(0, ms))
     activeTimers.add(id)
     return id
+  }
+
+  function setBootTimeout(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
+    const id = setTimeout(() => {
+      bootTimers.delete(id)
+      fn()
+    }, Math.max(0, ms))
+    bootTimers.add(id)
+    return id
+  }
+
+  function clearBootWork(): void {
+    for (const id of bootTimers) clearTimeout(id)
+    bootTimers.clear()
+    for (const cancel of bootFrames) cancel()
+    bootFrames.clear()
+  }
+
+  function runAfterBootDoubleFrame(fn: () => void): void {
+    const cancel1 = scheduleFrame(() => {
+      bootFrames.delete(cancel1)
+      const cancel2 = scheduleFrame(() => {
+        bootFrames.delete(cancel2)
+        fn()
+      })
+      bootFrames.add(cancel2)
+    })
+    bootFrames.add(cancel1)
   }
 
   function clearScheduledWork(): void {
@@ -349,6 +407,7 @@ export function createRouteTransitionController(
   function dismissBootSplash(options: BootSplashDismissOptions): void {
     if (bootDismissed) return
     bootDismissed = true
+    bootSplashPhase.value = 'active'
 
     const cycleMs = isReducedMotion()
       ? ROUTE_TRANSITION_TIMING.REDUCED_CYCLE_MS
@@ -357,13 +416,15 @@ export function createRouteTransitionController(
       ? ROUTE_TRANSITION_TIMING.REDUCED_EXIT_MS
       : ROUTE_TRANSITION_TIMING.SPLASH_EXIT_MS
 
-    runAfterDoubleFrame(() => {
+    runAfterBootDoubleFrame(() => {
       const elapsed = Math.max(0, now() - options.bootStartedAt)
       const remain = Math.max(0, cycleMs - elapsed)
 
-      setTrackedTimeout(() => {
+      setBootTimeout(() => {
+        bootSplashPhase.value = 'leaving'
         options.onLeave()
-        setTrackedTimeout(() => {
+        setBootTimeout(() => {
+          bootSplashPhase.value = 'idle'
           options.onRemove()
         }, exitMs)
       }, remain)
@@ -373,7 +434,9 @@ export function createRouteTransitionController(
   function dispose(): void {
     activeToken += 1
     clearScheduledWork()
+    clearBootWork()
     veilPhase.value = 'idle'
+    bootSplashPhase.value = 'idle'
     beamVisible.value = false
     beamProgress.value = 0
     slowMode.value = false
@@ -386,6 +449,8 @@ export function createRouteTransitionController(
   return {
     state: {
       veilPhase: readonly(veilPhase),
+      bootSplashPhase: readonly(bootSplashPhase),
+      pageRevealed,
       activeModule: readonly(activeModule),
       cycleKey: readonly(cycleKey),
       cycleDurationMs: readonly(cycleDurationMs),

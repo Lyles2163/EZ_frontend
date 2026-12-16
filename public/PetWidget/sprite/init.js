@@ -237,6 +237,7 @@ Object.assign(PetSprite.prototype, {
         // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
         this.hearHold.release();
         if (this.dragState.active) this.onPointerUp();
+        if (this.ballDrag && this.ballDrag.active) this.onCapsulePointerUp();
         this.hoverBody = false;
         this.setTip(false);
         if (!this.chatOpen && !this.todoOpen) this.setInteractive(false);
@@ -251,7 +252,9 @@ Object.assign(PetSprite.prototype, {
         this.closeMenu();
         this.hoverBody = false;
         this.setTip(false);
-        if (!this.chatOpen && !this.todoOpen && !this.dragState.active) this.setInteractive(false);
+        if (!this.chatOpen && !this.todoOpen && !this.dragState.active && !(this.ballDrag && this.ballDrag.active)) {
+          this.setInteractive(false);
+        }
       },
       { signal: ac.signal },
     );

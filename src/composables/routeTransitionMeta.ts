@@ -100,7 +100,7 @@ export function resolveTopLevelGroup(path: string): TopLevelGroup {
   if (clean === '/ai' || clean.startsWith('/ai/')) return 'ai'
   if (clean === '/community' || clean.startsWith('/community/')) return 'community'
   if (clean === '/message-wall' || clean.startsWith('/message-wall/')) return 'message-wall'
-  if (clean === '/login' || clean.startsWith('/login/')) return 'login'
+  if (clean === '/login' || clean.startsWith('/login/') || clean === '/oauth' || clean.startsWith('/oauth/')) return 'login'
   return 'home'
 }
 

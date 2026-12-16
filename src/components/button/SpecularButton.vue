@@ -180,6 +180,8 @@ onMounted(() => {
   let rectDirty = true;
   let visible = true;
   let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
+  let minimalPaused =
+    typeof document !== 'undefined' && document.documentElement.getAttribute('data-minimal') === '1';
   let raf = 0;
 
   let angle = 2.4;
@@ -232,7 +234,7 @@ onMounted(() => {
 
   const update = (now: number) => {
     raf = 0;
-    if (!visible || !pageVisible) return;
+    if (!visible || !pageVisible || minimalPaused) return;
 
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
@@ -255,13 +257,13 @@ onMounted(() => {
       bright > 0.002 ||
       Math.abs(brightTarget - bright) > 0.002 ||
       (steer && Math.abs(diff) > 0.003);
-    if (active && visible && pageVisible) {
+    if (active && visible && pageVisible && !minimalPaused) {
       raf = requestAnimationFrame(update);
     }
   };
 
   const wake = () => {
-    if (!visible || !pageVisible || raf) return;
+    if (!visible || !pageVisible || minimalPaused || raf) return;
     last = performance.now();
     raf = requestAnimationFrame(update);
   };
@@ -290,7 +292,7 @@ onMounted(() => {
   // Light angle steers toward the pointer (anywhere on the page) and falls
   // back to a slow sweep when the pointer hasn't moved yet.
   const onPointerMove = (e: PointerEvent) => {
-    if (!visible || !pageVisible || !props.followMouse) return;
+    if (!visible || !pageVisible || minimalPaused || !props.followMouse) return;
     if (rectDirty || !cachedRect) {
       cachedRect = btn.getBoundingClientRect();
       rectDirty = false;
@@ -345,10 +347,30 @@ onMounted(() => {
     io.observe(btn);
   }
 
+  let minimalObserver: MutationObserver | null = null;
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    minimalObserver = new MutationObserver(() => {
+      const nextPaused = document.documentElement.getAttribute('data-minimal') === '1';
+      if (nextPaused === minimalPaused) return;
+      minimalPaused = nextPaused;
+      if (minimalPaused) {
+        stopLoop();
+      } else if (visible && pageVisible) {
+        rectDirty = true;
+        resize();
+        wake();
+      }
+    });
+    minimalObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-minimal'],
+    });
+  }
+
   const stopWatch = watch(
     () => [props.lineColor, props.baseColor, props.intensity, props.autoAnimate, props.radius, props.thickness],
     () => {
-      if (visible && pageVisible) {
+      if (visible && pageVisible && !minimalPaused) {
         syncColorsAndRender();
         wake();
       }
@@ -360,6 +382,7 @@ onMounted(() => {
   onUnmounted(() => {
     stopLoop();
     stopWatch();
+    minimalObserver?.disconnect();
     io?.disconnect();
     ro.disconnect();
     window.removeEventListener('pointermove', onPointerMove);
@@ -378,7 +401,7 @@ onMounted(() => {
       :type="type"
       :disabled="disabled"
       :class="[
-      'relative m-0 inline-flex cursor-pointer items-center justify-center border-none font-medium leading-none tracking-[0.01em] outline-none transition-transform duration-150 active:scale-[0.97] disabled:cursor-default disabled:opacity-55 disabled:active:scale-100 text-(--sb-text-color) rounded-(--sb-radius) [background:color-mix(in_srgb,var(--sb-tint)_calc(var(--sb-tint-opacity)*100%),transparent)] [backdrop-filter:blur(var(--sb-blur))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_8px_24px_rgba(0,0,0,0.25)] focus-visible:outline-2 focus-visible:outline-offset-[3px]',
+      'specular-btn relative m-0 inline-flex cursor-pointer items-center justify-center border-none font-medium leading-none tracking-[0.01em] outline-none transition-transform duration-150 active:scale-[0.97] disabled:cursor-default disabled:opacity-55 disabled:active:scale-100 text-(--sb-text-color) rounded-(--sb-radius) [background:color-mix(in_srgb,var(--sb-tint)_calc(var(--sb-tint-opacity)*100%),transparent)] [backdrop-filter:blur(var(--sb-blur))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_8px_24px_rgba(0,0,0,0.25)] focus-visible:outline-2 focus-visible:outline-offset-[3px]',
       sizeClass
     ]"
       :style="buttonStyle"
@@ -386,7 +409,7 @@ onMounted(() => {
     <span
         ref="fxRef"
         aria-hidden="true"
-        class="[&_canvas]:block z-1 absolute -inset-5 [&_canvas]:w-full [&_canvas]:h-full pointer-events-none"
+        class="specular-btn-fx [&_canvas]:block z-1 absolute -inset-5 [&_canvas]:w-full [&_canvas]:h-full pointer-events-none"
     />
     <span class="z-2 relative"><slot>Get Started</slot></span>
   </button>

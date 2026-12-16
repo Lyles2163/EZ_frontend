@@ -1,0 +1,504 @@
+/* ==========================================================================
+   全站「极简模式」语义视觉令牌与共享原语退化层
+   严格限定在 html[data-minimal='1'] 下生效：
+   - 仅作用于刷题 / AI / 用户 / 圈子模块
+   - 首页（/）、登录注册（/login）、留言墙（/message-wall）永不挂 data-minimal
+   ========================================================================== */
+
+html[data-minimal='1'] {
+  --bg-base: #ffffff;
+  --bg-elevated: #ffffff;
+  --min-bg: #ffffff;
+  --min-elevated: #ffffff;
+  --min-surface: #f7f7f8;
+  --min-surface-2: #f1f2f4;
+  --min-surface-hover: #eceef1;
+  --min-border: rgba(15, 23, 42, 0.11);
+  --min-border-strong: rgba(15, 23, 42, 0.24);
+  --min-accent: #18181b;
+  --min-accent-contrast: #ffffff;
+  --min-accent-soft: rgba(24, 24, 27, 0.07);
+  --min-focus-ring: rgba(24, 24, 27, 0.22);
+  --min-text: #111827;
+  --min-text-sub: #4b5563;
+  --min-text-muted: #6b7280;
+
+  --glass-bg: #ffffff;
+  --glass-bg-hover: #f4f5f7;
+  --glass-border: rgba(15, 23, 42, 0.11);
+  --glass-border-strong: rgba(15, 23, 42, 0.24);
+  --glass-highlight: transparent;
+  --glass-shadow: transparent;
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+
+  --primary-500: #18181b;
+  --primary-600: #09090b;
+  --primary-contrast: #ffffff;
+
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --divider: rgba(15, 23, 42, 0.09);
+
+  background-color: var(--min-bg) !important;
+}
+
+html[data-minimal='1'][data-theme='dark'] {
+  --bg-base: #111214;
+  --bg-elevated: #18191d;
+  --min-bg: #111214;
+  --min-elevated: #18191d;
+  --min-surface: #18191d;
+  --min-surface-2: #202228;
+  --min-surface-hover: #262930;
+  --min-border: rgba(255, 255, 255, 0.10);
+  --min-border-strong: rgba(255, 255, 255, 0.24);
+  --min-accent: #f4f4f5;
+  --min-accent-contrast: #111214;
+  --min-accent-soft: rgba(255, 255, 255, 0.09);
+  --min-focus-ring: rgba(255, 255, 255, 0.26);
+  --min-text: #f3f4f6;
+  --min-text-sub: #a1a1aa;
+  --min-text-muted: #71717a;
+
+  --glass-bg: #18191d;
+  --glass-bg-hover: #22242a;
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-border-strong: rgba(255, 255, 255, 0.24);
+  --glass-highlight: transparent;
+  --glass-shadow: transparent;
+
+  --primary-500: #f4f4f5;
+  --primary-600: #ffffff;
+  --primary-contrast: #111214;
+
+  --text-primary: #f3f4f6;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --divider: rgba(255, 255, 255, 0.09);
+
+  background-color: var(--min-bg) !important;
+}
+
+/* ---------- 1. 彻底关闭页面光晕、毛玻璃、浮窗 ---------- */
+html[data-minimal='1'] body {
+  background-color: var(--min-bg) !important;
+}
+
+html[data-minimal='1'] body::before {
+  opacity: 0 !important;
+  display: none !important;
+}
+
+html[data-minimal='1'] .glass,
+html[data-minimal='1'] .glass-lite {
+  background: var(--min-elevated) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--min-border) !important;
+  box-shadow: none !important;
+}
+
+html[data-minimal='1'] .glass:hover,
+html[data-minimal='1'] .glass-lite:hover {
+  background: var(--min-surface-hover) !important;
+  border-color: var(--min-border-strong) !important;
+}
+
+html[data-minimal='1'] .plan-float {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+html[data-minimal='1'] .main-content {
+  padding-top: 56px !important;
+}
+
+/* ---------- 2. 共享视觉原语自动极简退化 ---------- */
+
+/* BorderGlow -> 纯色 1px 细线卡片 */
+html[data-minimal='1'] .border-glow-card {
+  background: var(--min-elevated) !important;
+  border: 1px solid var(--min-border) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+
+html[data-minimal='1'] .border-glow-card::before,
+html[data-minimal='1'] .border-glow-card::after,
+html[data-minimal='1'] .border-glow-card > .edge-light {
+  display: none !important;
+  opacity: 0 !important;
+}
+
+/* ShinyText -> 静态高对比纯色文字 */
+html[data-minimal='1'] .shiny-text {
+  background: none !important;
+  background-image: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  -webkit-text-fill-color: currentColor !important;
+  color: var(--text-primary) !important;
+  animation: none !important;
+}
+
+/* SpecularButton -> 干净扁平按钮，关闭 WebGL 高光画布 */
+html[data-minimal='1'] .specular-btn {
+  border-radius: 8px !important;
+  background: var(--min-accent) !important;
+  color: var(--min-accent-contrast) !important;
+  border: 1px solid var(--min-accent) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-minimal='1'] .specular-btn:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+html[data-minimal='1'] .specular-btn-fx {
+  display: none !important;
+}
+
+/* MagicBento -> 扁平网格卡片（关闭聚光灯、星尘、描边光、3D 倾斜） */
+html[data-minimal='1'] .magic-bento__card {
+  background: var(--min-elevated) !important;
+  border: 1px solid var(--min-border) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: border-color 0.16s ease, background-color 0.16s ease !important;
+}
+
+html[data-minimal='1'] .magic-bento__card:hover {
+  border-color: var(--min-border-strong) !important;
+  background: var(--min-surface) !important;
+  transform: none !important;
+}
+
+html[data-minimal='1'] .magic-bento__light,
+html[data-minimal='1'] .magic-bento__stars,
+html[data-minimal='1'] .magic-bento__rim,
+html[data-minimal='1'] .magic-bento__border {
+  display: none !important;
+  opacity: 0 !important;
+}
+
+/* ---------- 3. 各工作台子页统一极简去噪规则 ---------- */
+
+/* 隐藏花哨英文装饰眉标，让中文主标题一眼聚焦 */
+html[data-minimal='1'] .practice-shell .hero-eyebrow,
+html[data-minimal='1'] .practice-shell .eyebrow,
+html[data-minimal='1'] .practice-shell .oj-eyebrow,
+html[data-minimal='1'] .practice-shell .sb-eyebrow,
+html[data-minimal='1'] .ai-shell .eyebrow,
+html[data-minimal='1'] .ai-shell .section-eyebrow,
+html[data-minimal='1'] .ai-shell .bar-eyebrow,
+html[data-minimal='1'] .ai-shell .qi-eyebrow,
+html[data-minimal='1'] .ai-shell .brand-eyebrow,
+html[data-minimal='1'] .user-page .hero-eyebrow,
+html[data-minimal='1'] .user-page .panel-eyebrow,
+html[data-minimal='1'] .cm-page .rail-eyebrow,
+html[data-minimal='1'] .cm-page .welcome-pill,
+html[data-minimal='1'] .cm-page .composer-eyebrow,
+html[data-minimal='1'] .cm-page .focus-badge {
+  display: none !important;
+}
+
+/* 刷题工作台极简令牌与所有 10 个子页统一纯色扁平表面（覆盖 .dark 局部令牌优先级） */
+html[data-minimal='1'] .practice-shell:not(.is-calm),
+html[data-minimal='1'] .practice-shell.dark:not(.is-calm),
+html[data-minimal='1'] .practice-shell.is-dark:not(.is-calm) {
+  --head-clear: 56px;
+  --p-idle: var(--bg-elevated);
+  --p-surface: var(--bg-elevated);
+  --p-surface-2: var(--min-surface);
+  --p-surface-hover: var(--min-surface-hover);
+  --p-border: var(--min-border);
+  --p-border-strong: var(--min-border-strong);
+  --p-accent: var(--min-accent);
+  --p-accent-soft: var(--min-accent-soft);
+  --p-accent-contrast: var(--min-accent-contrast);
+  background: var(--min-bg) !important;
+}
+
+html[data-minimal='1'] .practice-shell:not(.is-calm) .sb {
+  background: var(--min-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-right: 1px solid var(--min-border) !important;
+}
+
+html[data-minimal='1'] .practice-shell:not(.is-calm) .sb-expand-fab {
+  background: var(--bg-elevated) !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+
+/* 刷题各子页大横幅收敛为紧凑单行页头 */
+html[data-minimal='1'] .practice-shell .hero-card,
+html[data-minimal='1'] .practice-shell .oj-hero,
+html[data-minimal='1'] .practice-shell .head {
+  background: var(--bg-elevated) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-minimal='1'] .practice-shell .oj-hero {
+  border: 1px solid var(--min-border) !important;
+  border-radius: 12px !important;
+  padding: 16px 20px !important;
+}
+
+html[data-minimal='1'] .practice-shell .subject-card,
+html[data-minimal='1'] .practice-shell .question-card,
+html[data-minimal='1'] .practice-shell .rail-card,
+html[data-minimal='1'] .practice-shell .studio-bar,
+html[data-minimal='1'] .practice-shell .oj-panel,
+html[data-minimal='1'] .practice-shell .oj-head,
+html[data-minimal='1'] .practice-shell .card,
+html[data-minimal='1'] .practice-shell .panel,
+html[data-minimal='1'] .practice-shell .kg-floating-bar,
+html[data-minimal='1'] .practice-shell .kg-panel,
+html[data-minimal='1'] .practice-shell .kg-toast {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* AI 工作台极简令牌与全部 6 个子页扁平去噪（覆盖 .chatgpt-shell.dark 局部令牌优先级） */
+html[data-minimal='1'] .ai-shell.chatgpt-shell,
+html[data-minimal='1'] .ai-shell.chatgpt-shell.dark,
+html[data-minimal='1'] .ai-shell.chatgpt-shell.is-dark,
+html[data-minimal='1'] .ai-shell.chatgpt-shell.is-light {
+  --head-clear: 56px;
+  --sb-bg: var(--min-surface);
+  --sb-hover: var(--min-surface-hover);
+  --sb-active: var(--min-accent-soft);
+  --main-bg: var(--min-bg);
+  --ai-surface: var(--bg-elevated);
+  --ai-surface-2: var(--min-surface);
+  --ai-glass: var(--min-surface);
+  --ai-accent: var(--min-accent);
+  --ai-accent-2: var(--text-secondary);
+  --ai-accent-soft: var(--min-accent-soft);
+  --text: var(--text-primary);
+  --text-muted: var(--text-muted);
+  --border: var(--min-border);
+  --border-strong: var(--min-border-strong);
+  background: var(--min-bg) !important;
+}
+
+html[data-minimal='1'] .ai-shell .file-dock,
+html[data-minimal='1'] .ai-shell .kb-card,
+html[data-minimal='1'] .ai-shell .kb-panel,
+html[data-minimal='1'] .ai-shell .studio-wrap .pane {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+html[data-minimal='1'] .ai-shell .sidebar {
+  background: var(--min-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-right: 1px solid var(--min-border) !important;
+  padding-top: calc(var(--head-clear) + 12px) !important;
+}
+
+html[data-minimal='1'] .ai-shell .qi-hero,
+html[data-minimal='1'] .ai-shell .studio-bar,
+html[data-minimal='1'] .ai-shell .page-head {
+  background: var(--bg-elevated) !important;
+  border-color: var(--min-border) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-minimal='1'] .ai-shell .qi-hero {
+  border: 1px solid var(--min-border) !important;
+  border-radius: 12px !important;
+  padding: 16px 20px !important;
+}
+
+/* 用户页与圈子页极简背景与表面（覆盖 .is-dark / .is-light 局部令牌，彻底清除午夜深蓝与彩色高亮） */
+html[data-minimal='1'] .user-page,
+html[data-minimal='1'] .user-page.is-dark,
+html[data-minimal='1'] .user-page.is-light {
+  --up-surface: var(--min-elevated);
+  --up-surface-2: var(--min-surface);
+  --up-border: var(--min-border);
+  --up-border-strong: var(--min-border-strong);
+  background: var(--min-bg) !important;
+}
+
+html[data-minimal='1'] .cm-page,
+html[data-minimal='1'] .cm-page.is-dark,
+html[data-minimal='1'] .cm-page.is-light {
+  --text-primary: var(--min-text);
+  --text-secondary: var(--min-text-sub);
+  --text-muted: var(--min-text-muted);
+  --bg-elevated: var(--min-elevated);
+  --bg-soft: var(--min-surface);
+  --divider: var(--min-border);
+  --cm-rail-bg: var(--min-surface);
+  --cm-stage-bg: var(--min-elevated);
+  --cm-surface: var(--min-elevated);
+  --cm-surface-2: var(--min-surface-2);
+  --cm-tray-bg: var(--min-surface);
+  --cm-input-bg: var(--min-bg);
+  --cm-track: var(--min-surface-2);
+  --cm-border: var(--min-border);
+  --cm-border-strong: var(--min-border-strong);
+  background: var(--min-bg) !important;
+}
+
+html[data-minimal='1'] .user-page .hero-card,
+html[data-minimal='1'] .user-page .panel-card,
+html[data-minimal='1'] .cm-page .class-hero,
+html[data-minimal='1'] .cm-page .welcome-card,
+html[data-minimal='1'] .cm-page .composer,
+html[data-minimal='1'] .cm-page .composer-card {
+  background: var(--min-elevated) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+html[data-minimal='1'] .cm-page .cm-rail {
+  background: var(--min-surface) !important;
+  border-color: var(--min-border) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+html[data-minimal='1'] .cm-page .asgn-card,
+html[data-minimal='1'] .cm-page .member-card,
+html[data-minimal='1'] .cm-page .post-card,
+html[data-minimal='1'] .cm-page .lb-table-wrap,
+html[data-minimal='1'] .cm-page .podium-card,
+html[data-minimal='1'] .cm-page .focus-bar {
+  background: var(--min-elevated) !important;
+  border: 1px solid var(--min-border) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+html[data-minimal='1'] .cm-page .asgn-card:hover {
+  border-color: var(--min-border-strong) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+html[data-minimal='1'] .cm-page .podium-card.place-1,
+html[data-minimal='1'] .cm-page .podium-card.is-me {
+  background: var(--min-surface) !important;
+  border-color: var(--min-border-strong) !important;
+  box-shadow: none !important;
+}
+
+html[data-minimal='1'] .cm-page .lb-table tbody tr.is-me-row {
+  background: var(--min-accent-soft) !important;
+}
+
+html[data-minimal='1'] .cm-page .rank-1 {
+  background: var(--min-accent) !important;
+  color: var(--min-accent-contrast) !important;
+}
+
+html[data-minimal='1'] .cm-page .rank-2,
+html[data-minimal='1'] .cm-page .rank-3 {
+  background: var(--min-surface-2) !important;
+  color: var(--min-text) !important;
+}
+
+html[data-minimal='1'] .cm-page .class-dot {
+  background: var(--min-text-muted) !important;
+}
+
+html[data-minimal='1'] .cm-avatar {
+  background: var(--min-surface-2) !important;
+  border-color: var(--min-border) !important;
+  color: var(--min-text) !important;
+}
+
+html[data-minimal='1'] .cm-page .class-role-tag,
+html[data-minimal='1'] .cm-page .role-pill,
+html[data-minimal='1'] .cm-page .role-chip,
+html[data-minimal='1'] .cm-page .role-tag--teacher,
+html[data-minimal='1'] .cm-page .class-tag,
+html[data-minimal='1'] .cm-page .st-badge,
+html[data-minimal='1'] .cm-page .sub-badge,
+html[data-minimal='1'] .cm-page .done-badge,
+html[data-minimal='1'] .cm-page .me-dot {
+  background: var(--min-surface) !important;
+  border: 1px solid var(--min-border) !important;
+  color: var(--min-text-sub) !important;
+}
+
+html[data-minimal='1'] .cm-page .asgn-progress__fill,
+html[data-minimal='1'] .cm-page .dur-bar__fill {
+  background: var(--min-accent) !important;
+}
+
+html[data-minimal='1'] .cm-page .act-btn,
+html[data-minimal='1'] .cm-page .op-btn,
+html[data-minimal='1'] .cm-page .react-btn,
+html[data-minimal='1'] .cm-page .load-more-btn,
+html[data-minimal='1'] .cm-page .comment-send {
+  border-radius: 8px !important;
+}
+
+html[data-minimal='1'] .cm-page .act-btn--primary,
+html[data-minimal='1'] .cm-page .comment-send {
+  background: var(--min-accent) !important;
+  border-color: var(--min-accent) !important;
+  color: var(--min-accent-contrast) !important;
+}
+
+html[data-minimal='1'] .cm-page .act-btn--primary:hover,
+html[data-minimal='1'] .cm-page .comment-send:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+html[data-minimal='1'] .cm-page .post-tag,
+html[data-minimal='1'] .cm-page .c-author,
+html[data-minimal='1'] .cm-page .podium-medal,
+html[data-minimal='1'] .cm-page .lb-pill strong,
+html[data-minimal='1'] .cm-page .stat-acc,
+html[data-minimal='1'] .cm-page .likers-heart {
+  color: var(--min-text) !important;
+}
+
+html[data-minimal='1'] .cm-page .react-btn:hover,
+html[data-minimal='1'] .cm-page .op-btn:hover,
+html[data-minimal='1'] .cm-page .load-more-btn:hover:not(:disabled),
+html[data-minimal='1'] .cm-page .preset-chip:hover:not(:disabled),
+html[data-minimal='1'] .cm-page .comment-input:focus {
+  border-color: var(--min-border-strong) !important;
+  color: var(--min-text) !important;
+}
+
+html[data-minimal='1'] .cm-page .react-btn.liked {
+  background: var(--min-accent-soft) !important;
+  border-color: var(--min-border-strong) !important;
+  color: var(--min-text) !important;
+}
+
+@media (max-width: 767px) {
+  html[data-minimal='1'] .practice-shell:not(.is-calm) {
+    --head-clear: 56px;
+  }
+  html[data-minimal='1'] .ai-shell {
+    --head-clear: 56px;
+  }
+  html[data-minimal='1'] .ai-shell .sidebar {
+    padding-top: calc(var(--head-clear) + 8px) !important;
+  }
+}

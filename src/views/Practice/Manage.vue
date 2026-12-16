@@ -7,6 +7,7 @@ import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
 import ShareStatusBadge from '../../components/practice/ShareStatusBadge.vue'
 import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
+import SubjectDeleteModal, { type DeleteSubjectCandidate } from '../../components/practice/SubjectDeleteModal.vue'
 import ImportPanel from '../../components/practice/manage/ImportPanel.vue'
 import OjManageTab from '../../components/practice/manage/OjManageTab.vue'
 import PaperPackModal from '../../components/practice/manage/PaperPackModal.vue'
@@ -33,6 +34,8 @@ import {
   shareStatusTone,
   type ShareStatusResult,
 } from '../../api/practice/shareReview'
+import { errorText } from '../../api/practice/errors'
+import { deleteSubject, formatDeleteSummaryMessage } from '../../api/practice/subject'
 import { formatDateTime } from '../../utils/datetime'
 
 type TabKey = 'import' | 'questions' | 'oj' | 'batches' | 'collections'
@@ -167,10 +170,14 @@ const editorOpen = ref(false)
 const editingQuestion = ref<MyQuestion | null>(null)
 const packOpen = ref(false)
 
-// ---- 个人科目表单 ----
+// ---- 个人科目表单与安全删除弹窗 ----
 const subjectModalOpen = ref(false)
 const editingSubject = ref<MySubject | null>(null)
 const subjectForm = reactive({ name: '', description: '', status: 1 })
+const deleteSubjectModalOpen = ref(false)
+const deleteSubjectTarget = ref<DeleteSubjectCandidate | null>(null)
+const deleteSubjectBusy = ref(false)
+const deleteSubjectError = ref<string | null>(null)
 
 // ---- 个人套卷编辑弹窗 ----
 const paperModalOpen = ref(false)
@@ -353,13 +360,44 @@ async function onSaveSubject(): Promise<void> {
   if (ok) subjectModalOpen.value = false
 }
 
-async function onDeleteSubject(s: MySubject): Promise<void> {
-  const hasData = s.questionCount > 0 || s.paperCount > 0
-  const msg = hasData
-    ? `科目「${s.name}」下有 ${s.questionCount} 道题、${s.paperCount} 份套卷。确认级联删除该科目及其全部题目与套卷吗？`
-    : `确认删除个人科目「${s.name}」吗？`
-  if (!window.confirm(msg)) return
-  await m.removeSubject(s.id, hasData)
+function onDeleteSubject(s: MySubject): void {
+  deleteSubjectTarget.value = {
+    id: s.id,
+    name: s.name,
+    scope: s.shareStatus === 'APPROVED' ? 'SHARED' : 'PERSONAL',
+    shared: s.shareStatus === 'APPROVED',
+    questionCount: s.questionCount,
+    paperCount: s.paperCount,
+  }
+  deleteSubjectError.value = null
+  deleteSubjectModalOpen.value = true
+}
+
+function closeDeleteSubjectModal(): void {
+  if (deleteSubjectBusy.value) return
+  deleteSubjectModalOpen.value = false
+  deleteSubjectError.value = null
+}
+
+async function confirmDeleteSubjectModal(): Promise<void> {
+  if (!deleteSubjectTarget.value || deleteSubjectBusy.value) return
+  deleteSubjectBusy.value = true
+  deleteSubjectError.value = null
+  try {
+    const id = deleteSubjectTarget.value.id
+    const res = await deleteSubject(id, true)
+    deleteSubjectModalOpen.value = false
+    deleteSubjectTarget.value = null
+    m.notice.value = formatDeleteSummaryMessage(res)
+    if (m.questionFilter.subjectId === id) m.questionFilter.subjectId = null
+    if (m.batchFilter.subjectId === id) m.batchFilter.subjectId = null
+    if (m.paperFilter.subjectId === id) m.paperFilter.subjectId = null
+    await Promise.all([m.refreshAll(), reloadPublicSubjects()])
+  } catch (err) {
+    deleteSubjectError.value = errorText(err) ?? '删除题库失败'
+  } finally {
+    deleteSubjectBusy.value = false
+  }
 }
 
 // ---- 个人套卷 ----
@@ -500,6 +538,7 @@ function formatSize(bytes: number): string {
               >
                 {{ shareActionButtonLabel(s.shareStatus) }}
               </button>
+              <button class="danger" type="button" @click="onDeleteSubject(s)">删除</button>
             </div>
           </li>
         </ul>
@@ -547,14 +586,19 @@ function formatSize(bytes: number): string {
           <span class="tag">{{ selectedQuestionSubject.questionCount }} 题</span>
           <ShareStatusBadge :status="selectedQuestionSubject.shareStatus" compact />
         </div>
-        <button
-          class="share-act-btn"
-          :class="`is-${shareStatusTone(selectedQuestionSubject.shareStatus)}`"
-          type="button"
-          @click="openSubjectShareModal(selectedQuestionSubject)"
-        >
-          ↑ {{ shareActionButtonLabel(selectedQuestionSubject.shareStatus) }}
-        </button>
+        <div class="row-acts">
+          <button
+            class="share-act-btn"
+            :class="`is-${shareStatusTone(selectedQuestionSubject.shareStatus)}`"
+            type="button"
+            @click="openSubjectShareModal(selectedQuestionSubject)"
+          >
+            ↑ {{ shareActionButtonLabel(selectedQuestionSubject.shareStatus) }}
+          </button>
+          <button class="danger" type="button" @click="onDeleteSubject(selectedQuestionSubject)">
+            删除该题库
+          </button>
+        </div>
       </div>
 
       <div v-else-if="m.subjects.value.length > 0" class="subject-share-bar glass-lite">
@@ -739,7 +783,12 @@ function formatSize(bytes: number): string {
       <section class="sub-section">
         <div class="sec-head">
           <h2 class="sec-title">我的个人科目</h2>
-          <button class="primary" type="button" @click="openCreateSubject">+ 新建个人科目</button>
+          <div class="row-acts">
+            <button class="danger" type="button" @click="router.push({ name: 'practice-delete' })">
+              批量删除题库 →
+            </button>
+            <button class="primary" type="button" @click="openCreateSubject">+ 新建个人科目</button>
+          </div>
         </div>
 
         <EmptyState
@@ -868,6 +917,16 @@ function formatSize(bytes: number): string {
       :disabled-submit-reason="shareSubjectDisabledReason"
       @close="shareSubjectModalOpen = false"
       @updated="onSubjectShareUpdated"
+    />
+
+    <!-- 题库永久删除确认弹窗 -->
+    <SubjectDeleteModal
+      :open="deleteSubjectModalOpen"
+      :targets="deleteSubjectTarget ? [deleteSubjectTarget] : []"
+      :busy="deleteSubjectBusy"
+      :error="deleteSubjectError"
+      @close="closeDeleteSubjectModal"
+      @confirm="confirmDeleteSubjectModal"
     />
 
     <!-- 个人科目新建/编辑弹窗 -->

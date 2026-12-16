@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ShinyText from '../text/ShinyText.vue'
+import LogoLoop from '../logo/LogoLoop.vue'
 import Lanyard from '../vuebits/Lanyard.vue'
 import type { Theme } from '../../composables/useTheme'
+import { buildDeveloperTechLogos } from './developerTechLogos'
 import {
   AUTHOR_PROFILE,
   SHOWCASE_ACTS,
@@ -28,6 +30,8 @@ const shinyHead = computed(() =>
     ? { color: '#d4d4d8', shineColor: '#ffffff', eyebrow: '#c084fc' }
     : { color: '#1d1d1f', shineColor: '#7c3aed', eyebrow: '#6d28d9' },
 )
+
+const techLogos = computed(() => buildDeveloperTechLogos(props.theme))
 
 const frontBadgeUrl = ref<string>('')
 const backBadgeUrl = ref<string>('')
@@ -352,6 +356,34 @@ onBeforeUnmount(() => {
           :intro="true"
         />
       </div>
+
+      <!-- 前后端技术栈与 AI 生态单轨滚动条 -->
+      <div class="tech-loop-band">
+        <div class="tech-loop-head">
+          <span class="tech-loop-line" aria-hidden="true" />
+          <p class="tech-loop-kicker">TECH STACK &amp; AI ECOSYSTEM</p>
+          <span class="tech-loop-line" aria-hidden="true" />
+        </div>
+
+        <LogoLoop
+          :logos="techLogos"
+          :speed="52"
+          direction="left"
+          :logo-height="32"
+          :gap="52"
+          :fade-out="true"
+          :fade-out-width="0.14"
+          :scale-on-hover="true"
+          :pause-on-hover="true"
+          :muted="0.42"
+          labels="hover"
+          :draggable="true"
+          :scroll-boost="0.16"
+          :intro="true"
+          aria-label="项目前后端技术栈与 AI 模型生态"
+          class-name="developer-logo-loop"
+        />
+      </div>
     </div>
   </section>
 </template>
@@ -360,7 +392,7 @@ onBeforeUnmount(() => {
 .apple-act {
   width: 100%;
   position: relative;
-  padding: 112px 28px 96px;
+  padding: 112px 28px 64px;
   scroll-margin-top: 96px;
   box-sizing: border-box;
   overflow: hidden;
@@ -434,7 +466,7 @@ onBeforeUnmount(() => {
 .lanyard-theatre {
   width: 100%;
   max-width: 1120px;
-  height: clamp(640px, 78vh, 760px);
+  height: clamp(380px, 60vh, 660px);
   margin: 0 auto;
   cursor: grab;
 }
@@ -443,12 +475,92 @@ onBeforeUnmount(() => {
   cursor: grabbing;
 }
 
-@media (max-width: 767px) {
+.tech-loop-band {
+  width: 100%;
+  max-width: 1080px;
+  margin: 18px auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.tech-loop-head {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tech-loop-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--apple-hairline-strong) 50%,
+    transparent 100%
+  );
+}
+
+.tech-loop-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--apple-muted);
+  white-space: nowrap;
+}
+
+.tech-loop-band :deep(.developer-logo-loop) {
+  color: var(--apple-ink);
+}
+
+.tech-loop-band :deep(.developer-logo-loop a.logoloop__content) {
+  border-bottom: none;
+}
+
+.tech-loop-band :deep(.developer-logo-loop .logoloop__node svg) {
+  display: block;
+}
+
+.tech-loop-band :deep(.developer-logo-loop .logoloop__tip) {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.tech-loop-band :deep(.developer-logo-loop .logoloop__item[data-color]:hover .logoloop__tip),
+.tech-loop-band :deep(.developer-logo-loop .logoloop__item[data-color]:focus-within .logoloop__tip),
+.tech-loop-band :deep(.developer-logo-loop .logoloop__item[data-color][data-active] .logoloop__tip) {
+  color: var(--logoloop-item-color);
+  opacity: 1;
+}
+
+@media (max-width: 959px) {
   .apple-act {
-    padding: 80px 18px 64px;
+    padding: 88px 20px 56px;
   }
   .lanyard-theatre {
-    height: 540px;
+    height: clamp(360px, 56vh, 520px);
+  }
+}
+
+@media (max-width: 639px) {
+  .apple-act {
+    padding: 64px 16px 40px;
+  }
+  .lanyard-theatre {
+    height: clamp(340px, 50vh, 430px);
+  }
+  .tech-loop-band {
+    margin-top: 12px;
+    gap: 14px;
+  }
+  .tech-loop-kicker {
+    letter-spacing: 0.12em;
+    font-size: 10px;
   }
 }
 </style>

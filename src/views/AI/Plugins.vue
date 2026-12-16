@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import JellyRadio, { type JellyRadioItem } from '../../components/JellyRadio.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 
 type PluginItem = {
@@ -15,6 +16,7 @@ type PluginItem = {
 }
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 
 const ICONS: Record<string, string> = {
   globe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>',
@@ -137,7 +139,9 @@ const cardGlowFor = (tone: PluginItem['tone']) => {
           <div class="head-copy">
             <span class="eyebrow">EXTENSIONS &amp; TOOLS</span>
             <h2 class="page-title">
+              <span v-if="isMinimalActive">扩展插件</span>
               <ShinyText
+                v-else
                 text="Plugins"
                 :color="titleShine.color"
                 :shine-color="titleShine.shineColor"

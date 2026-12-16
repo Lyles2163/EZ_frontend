@@ -7,8 +7,11 @@ import {
   formatStudyDuration,
   formatWeekdayZh,
   getBadgeTierStyle,
+  maskEmail,
   maskPhone,
   resolveLearnerRank,
+  splitCompactDuration,
+  splitStudyDuration,
 } from '../heatmapUtils'
 
 describe('heatmapUtils', () => {
@@ -75,6 +78,17 @@ describe('heatmapUtils', () => {
     expect(formatCompactDuration(45)).toBe('45s')
     expect(formatCompactDuration(1500)).toBe('25m')
     expect(formatCompactDuration(5400)).toBe('1.5h')
+
+    expect(splitCompactDuration(0)).toEqual({ value: 0, suffix: 'm', decimals: 0 })
+    expect(splitCompactDuration(45)).toEqual({ value: 45, suffix: 's', decimals: 0 })
+    expect(splitCompactDuration(2280)).toEqual({ value: 38, suffix: 'm', decimals: 0 })
+    expect(splitCompactDuration(5400)).toEqual({ value: 1.5, suffix: 'h', decimals: 1 })
+    expect(splitCompactDuration(7200)).toEqual({ value: 2, suffix: 'h', decimals: 0 })
+
+    expect(splitStudyDuration(5400)).toEqual([
+      { value: 1, suffix: ' 小时 ', decimals: 0 },
+      { value: 30, suffix: ' 分钟', decimals: 0 },
+    ])
   })
 
   it('supports 1~10 learner levels and all 16 D-..SSR badge tiers with required color groups', () => {
@@ -117,9 +131,13 @@ describe('heatmapUtils', () => {
     expect(getBadgeTierStyle('SSR', 'dark').label).toBe('金')
   })
 
-  it('masks phones and formats Chinese weekdays', () => {
+  it('masks phones, emails, and formats Chinese weekdays', () => {
     expect(maskPhone('13631155285')).toBe('136****5285')
     expect(maskPhone(null)).toBe('未绑定')
+    expect(maskEmail('alice@163.com')).toBe('al***@163.com')
+    expect(maskEmail('a@qq.com')).toBe('a***@qq.com')
+    expect(maskEmail('ab@qq.com')).toBe('a***@qq.com')
+    expect(maskEmail(null)).toBe('未绑定')
     expect(formatWeekdayZh('2026-12-09')).toBe('周三')
   })
 })

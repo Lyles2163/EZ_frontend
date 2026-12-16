@@ -7,6 +7,7 @@ import AeroShards from '../../components/background/AeroShards.vue'
 import LineSidebar from '../../components/bar/LineSidebar.vue'
 import SubpageLoadingOverlay from '../../components/common/SubpageLoadingOverlay.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
 import { useAuthStore } from '../../stores/auth'
@@ -20,15 +21,18 @@ const BASE_NAV = [
   { name: 'practice-wrong', label: '错题本' },
   { name: 'practice-favorite', label: '收藏本' },
   { name: 'practice-manage', label: '我的题库' },
+  { name: 'practice-delete', label: '删除题库' },
   { name: 'practice-oj', label: '编程题 OJ' },
 ] as const
 
 const route = useRoute()
 const router = useRouter()
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 const auth = useAuthStore()
 const { subjects, loading, error, reload, ensure, store } = useSubjects()
 const sidebarCollapsed = ref(false)
+const minimalSubjectsOpen = ref(false)
 const pendingShareCount = ref(0)
 
 async function loadPendingShareCount(): Promise<void> {
@@ -73,6 +77,7 @@ function toggleSidebar(): void {
 }
 
 const activeName = computed(() => String(route.name ?? ''))
+const isCalmDrill = computed(() => route.name === 'practice-drill' && store.calmFocus)
 
 function isActive(name: string): boolean {
   return activeName.value === name || activeName.value.startsWith(`${name}-`)
@@ -87,6 +92,23 @@ const navItems = computed(() => {
     })
   }
   return base.filter(item => router.hasRoute(item.name))
+})
+
+const minimalNavGroups = computed(() => {
+  const byName = new Map(navItems.value.map(item => [item.name, item]))
+  const pick = (names: string[]) =>
+    names.map(name => byName.get(name)).filter((item): item is { name: string; label: string } => Boolean(item))
+
+  return [
+    { key: 'train', title: '刷题练习', items: pick(['practice-subject', 'practice-drill', 'practice-oj']) },
+    { key: 'review', title: '复习巩固', items: pick(['practice-wrong', 'practice-favorite', 'practice-graph']) },
+    { key: 'manage', title: '题库管理', items: pick(['practice-manage', 'practice-delete', 'practice-review']) },
+  ].filter(group => group.items.length > 0)
+})
+
+const currentSubjectName = computed(() => {
+  const found = subjects.value.find(s => s.id === store.currentSubjectId)
+  return found?.name ?? '未选科目'
 })
 const navLabels = computed(() => navItems.value.map(item => item.label))
 const activeNavIndex = computed(() => {
@@ -131,9 +153,15 @@ function dismissError(): void {
 </script>
 
 <template>
-  <div class="practice-shell" :class="theme === 'dark' ? 'dark is-dark' : 'is-light'">
-    <!-- 刷题工作台专属 WebGL 旋涡晶簇氛围背景 + 低干扰聚焦压暗罩层 -->
-    <div class="practice-bg-stage" aria-hidden="true">
+  <div
+    class="practice-shell"
+    :class="[
+      theme === 'dark' ? 'dark is-dark' : 'is-light',
+      { 'is-calm': isCalmDrill, 'is-minimal': isMinimalActive },
+    ]"
+  >
+    <!-- 刷题工作台专属 WebGL 旋涡晶簇氛围背景 + 低干扰聚焦压暗罩层（沉静/极简模式彻底卸载） -->
+    <div v-if="!isCalmDrill && !isMinimalActive" class="practice-bg-stage" aria-hidden="true">
       <AeroShards
         :background-color="bgPalette.background"
         :shard-color="bgPalette.shard"
@@ -149,10 +177,10 @@ function dismissError(): void {
         :bloom="0.18"
       />
     </div>
-    <div class="practice-bg-scrim" aria-hidden="true" />
+    <div v-if="!isCalmDrill && !isMinimalActive" class="practice-bg-scrim" aria-hidden="true" />
 
-    <!-- 左侧工作室导航栏：支持一键收起以释放更大内容阅读区 -->
-    <aside class="sb" :class="{ 'sb--collapsed': sidebarCollapsed }">
+    <!-- 左侧工作室导航栏：支持一键收起，沉静模式自动隐退 -->
+    <aside class="sb" :class="{ 'sb--collapsed': sidebarCollapsed || isCalmDrill }">
       <div class="sb-top">
         <div class="sb-brand-group">
           <div class="sb-eyebrow">PRACTICE STUDIO</div>
@@ -173,7 +201,23 @@ function dismissError(): void {
         </button>
       </div>
 
-      <div class="sb-line-nav">
+      <!-- 极简模式：直白中文分组导航清单 -->
+      <nav v-if="isMinimalActive" class="sb-minimal-nav" aria-label="刷题模块分组导航">
+        <div v-for="group in minimalNavGroups" :key="group.key" class="sb-min-group">
+          <p class="sb-min-group-title">{{ group.title }}</p>
+          <RouterLink
+            v-for="item in group.items"
+            :key="item.name"
+            class="sb-min-link"
+            :class="{ 'is-active': isActive(item.name) }"
+            :to="{ name: item.name }"
+          >
+            {{ item.label }}
+          </RouterLink>
+        </div>
+      </nav>
+
+      <div v-else class="sb-line-nav">
         <LineSidebar
           :items="navLabels"
           :default-active="activeNavIndex"
@@ -209,7 +253,20 @@ function dismissError(): void {
       <div class="sb-divider" />
 
       <div class="sb-subjects">
-        <div class="sb-sub-head">
+        <div v-if="isMinimalActive" class="sb-min-sub-toggle-row">
+          <button
+            type="button"
+            class="sb-min-sub-toggle"
+            :aria-expanded="minimalSubjectsOpen"
+            @click="minimalSubjectsOpen = !minimalSubjectsOpen"
+          >
+            <span class="sb-min-sub-label">切换科目</span>
+            <span class="sb-min-sub-cur">{{ currentSubjectName }}</span>
+            <span class="sb-min-sub-caret" :class="{ 'is-open': minimalSubjectsOpen }" aria-hidden="true">▾</span>
+          </button>
+        </div>
+
+        <div v-else class="sb-sub-head">
           <p class="sb-label">快速切科</p>
           <button
             v-if="!loading && subjects.length"
@@ -223,7 +280,7 @@ function dismissError(): void {
           </button>
         </div>
 
-        <div class="sb-subject-list">
+        <div v-if="!isMinimalActive || minimalSubjectsOpen" class="sb-subject-list">
           <button
             v-for="s in subjects"
             :key="s.id"
@@ -241,9 +298,9 @@ function dismissError(): void {
       </div>
     </aside>
 
-    <main class="main" :class="{ 'main--wide': sidebarCollapsed }">
+    <main class="main" :class="{ 'main--wide': sidebarCollapsed || isCalmDrill, 'main--calm': isCalmDrill }">
       <button
-        v-if="sidebarCollapsed"
+        v-if="sidebarCollapsed && !isCalmDrill"
         class="sb-expand-fab"
         type="button"
         title="展开左侧导航"
@@ -283,6 +340,7 @@ function dismissError(): void {
   --p-border-strong: rgba(24, 24, 27, 0.20);
   --p-accent: #059669;
   --p-accent-soft: rgba(5, 150, 105, 0.12);
+  --p-accent-contrast: #ffffff;
   --p-correct: #16a34a;
   --p-wrong: #dc2626;
   --p-pending: #d97706;
@@ -311,12 +369,60 @@ function dismissError(): void {
   --p-border-strong: rgba(203, 213, 225, 0.40);
   --p-accent: #34d399;
   --p-accent-soft: rgba(52, 211, 153, 0.18);
+  --p-accent-contrast: #052e16;
   --p-correct: #4ade80;
   --p-wrong: #f87171;
   --p-pending: #fbbf24;
   --p-error-bg: rgba(248, 113, 113, 0.15);
   --p-error-fg: #fecaca;
   background: #0c1220;
+}
+
+/* ============ 沉静式刷题：黑白极简墨纸视觉令牌 ============ */
+.practice-shell.is-calm {
+  --head-clear: 22px;
+  --text-primary: #09090b;
+  --text-secondary: #3f3f46;
+  --text-muted: #71717a;
+  --primary-contrast: #ffffff;
+  --p-idle: #ffffff;
+  --p-surface: #ffffff;
+  --p-surface-2: #f7f7f6;
+  --p-surface-hover: #efefed;
+  --p-border: rgba(9, 9, 11, 0.11);
+  --p-border-strong: rgba(9, 9, 11, 0.28);
+  --p-accent: #09090b;
+  --p-accent-soft: rgba(9, 9, 11, 0.06);
+  --p-accent-contrast: #ffffff;
+  --p-correct: #18181b;
+  --p-wrong: #52525b;
+  --p-pending: #71717a;
+  --p-error-bg: #f4f4f5;
+  --p-error-fg: #09090b;
+  background: #f5f5f3;
+  transition: background-color 240ms ease, color 240ms ease;
+}
+
+.practice-shell.dark.is-calm {
+  --text-primary: #fafafa;
+  --text-secondary: #d4d4d8;
+  --text-muted: #8a8a93;
+  --primary-contrast: #080808;
+  --p-idle: #111111;
+  --p-surface: #111111;
+  --p-surface-2: #18181b;
+  --p-surface-hover: #222226;
+  --p-border: rgba(255, 255, 255, 0.11);
+  --p-border-strong: rgba(255, 255, 255, 0.30);
+  --p-accent: #fafafa;
+  --p-accent-soft: rgba(255, 255, 255, 0.09);
+  --p-accent-contrast: #080808;
+  --p-correct: #fafafa;
+  --p-wrong: #a1a1aa;
+  --p-pending: #71717a;
+  --p-error-bg: rgba(255, 255, 255, 0.07);
+  --p-error-fg: #fafafa;
+  background: #080808;
 }
 
 .practice-bg-stage {
@@ -455,6 +561,112 @@ function dismissError(): void {
 
 .sb-line-nav {
   padding-left: 2px;
+}
+
+.sb-minimal-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sb-min-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sb-min-group-title {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sb-min-link {
+  display: flex;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border-bottom: none;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.sb-min-link:hover {
+  opacity: 1;
+  background: var(--p-surface-hover);
+  color: var(--text-primary);
+}
+
+.sb-min-link.is-active {
+  background: var(--p-accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.sb-min-sub-toggle-row {
+  display: flex;
+}
+
+.sb-min-sub-toggle {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.sb-min-sub-toggle:hover {
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-hover);
+}
+
+.sb-min-sub-label {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.sb-min-sub-cur {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  text-align: left;
+}
+
+.sb-min-sub-caret {
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.sb-min-sub-caret.is-open {
+  transform: rotate(180deg);
+}
+
+.practice-shell.is-minimal .sb {
+  padding-top: calc(var(--head-clear) + 14px);
+}
+
+.practice-shell.is-minimal .main:not(.main--calm) {
+  padding-top: calc(var(--head-clear) + 14px);
+}
+
+.practice-shell.is-minimal .sb-expand-fab {
+  top: calc(var(--head-clear) + 12px);
 }
 
 .sb-mobile-nav {
@@ -619,6 +831,10 @@ function dismissError(): void {
   padding-right: 26px;
 }
 
+.main--calm {
+  padding: 20px 32px 28px;
+}
+
 .page-area {
   flex: 1;
   min-height: 0;
@@ -689,6 +905,7 @@ function dismissError(): void {
   }
   .sb-top,
   .sb-line-nav,
+  .sb-minimal-nav,
   .sb-divider,
   .sb-subjects,
   .sb-expand-fab {
@@ -728,6 +945,15 @@ function dismissError(): void {
   }
   .main {
     padding: 14px 12px 18px;
+  }
+  .practice-shell.is-calm {
+    --head-clear: 12px;
+  }
+  .practice-shell.is-calm .sb {
+    display: none;
+  }
+  .practice-shell.is-calm .main--calm {
+    padding: 14px 14px 20px;
   }
 }
 </style>

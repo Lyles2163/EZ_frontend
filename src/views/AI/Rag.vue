@@ -19,6 +19,7 @@ import ErrorBar from '../../components/practice/ErrorBar.vue'
 import FolderFloat, { type FolderFloatItem } from '../../components/AI/FolderFloat.vue'
 import { useRagKb } from '../../composables/useRagKb'
 import { useTheme } from '../../composables/useTheme'
+import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 import {
   ALLOWED_EXTENSIONS,
   MAX_FILE_BYTES,
@@ -220,11 +221,18 @@ async function submit(): Promise<void> {
     pickError.value = bad
     return
   }
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-rag-upload',
+    title: '知识库入库安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并上传向量化文档',
+  })
+  if (!cfToken) return
   const ok = await kb.upload({
     file,
     scope: scope.value,
     title: title.value || undefined,
     book: book.value || undefined,
+    turnstileToken: cfToken,
   })
   if (ok) {
     picked.value = null

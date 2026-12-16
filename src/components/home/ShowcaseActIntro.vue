@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ShinyText from '../text/ShinyText.vue'
 import MagicBento, { type MagicBentoItem } from '../vuebits/MagicBento.vue'
@@ -36,6 +36,28 @@ const shinySub = computed(() =>
     : { color: '#515154', shineColor: '#1d1d1f', eyebrowColor: '#6d28d9', eyebrowShine: '#a855f7' },
 )
 
+const viewportWidth = ref(typeof window === 'undefined' ? 1440 : window.innerWidth)
+const isPhone = computed(() => viewportWidth.value < 640)
+const isTablet = computed(() => viewportWidth.value >= 640 && viewportWidth.value < 960)
+
+function onViewportResize(): void {
+  if (typeof window !== 'undefined') {
+    viewportWidth.value = window.innerWidth
+  }
+}
+
+onMounted(() => {
+  onViewportResize()
+  window.addEventListener('resize', onViewportResize, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onViewportResize)
+})
+
+const bentoColumns = computed(() => (isPhone.value ? 1 : isTablet.value ? 2 : 4))
+const bentoRowHeight = computed(() => (isPhone.value ? 156 : isTablet.value ? 176 : 196))
+
 const bentoItems = computed<MagicBentoItem[]>(() =>
   MAGIC_BENTO_CARDS.map((card) => ({
     id: card.id,
@@ -43,8 +65,8 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
     title: card.title,
     description: card.description,
     visual: card.visual,
-    colSpan: card.colSpan,
-    rowSpan: card.rowSpan,
+    colSpan: isPhone.value || isTablet.value ? 1 : card.colSpan,
+    rowSpan: isPhone.value || isTablet.value ? 1 : card.rowSpan,
     onClick: () => {
       void router.push(card.route)
     },
@@ -82,7 +104,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
           data-apple-motion="headline"
         >
           <ParticleText
-            v-if="mountStage >= 1"
+            v-if="mountStage >= 1 && !isPhone"
             :text="act.title"
             :particle-size="1.85"
             :density="3"
@@ -103,7 +125,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
             :font-weight="800"
             :glow="false"
           />
-          <span v-else class="title-fallback">{{ act.title }}</span>
+          <span v-else class="title-fallback" :class="{ 'title-fallback--solid': isPhone }">{{ act.title }}</span>
         </div>
 
         <p class="apple-lead" data-apple-motion="lead">
@@ -152,10 +174,10 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
         <MagicBento
           v-if="mountStage >= 3"
           :items="bentoItems"
-          :columns="4"
-          :row-height="196"
-          :gap="14"
-          :radius="22"
+          :columns="bentoColumns"
+          :row-height="bentoRowHeight"
+          :gap="isPhone ? 12 : 14"
+          :radius="isPhone ? 18 : 22"
           :theme="theme"
           :glow-color="theme === 'dark' ? '#c084fc' : '#7c3aed'"
           :text-auto-hide="false"
@@ -266,7 +288,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
 
 .header-particle-title {
   width: 100%;
-  height: 124px;
+  min-height: clamp(64px, 11vw, 124px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -276,12 +298,21 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
   font-size: clamp(1.45rem, 3.2vw, 2.5rem);
   font-weight: 800;
   letter-spacing: -0.03em;
+  line-height: 1.24;
   color: var(--apple-ink);
   opacity: 0.25;
 }
 
+.title-fallback--solid {
+  opacity: 1;
+  background: var(--apple-headline-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .header-particle-title :deep(.particle-text) {
-  min-height: 124px;
+  min-height: clamp(80px, 11vw, 124px);
 }
 
 .apple-lead {
@@ -299,7 +330,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
 
 .manifesto-canvas {
   width: 100%;
-  height: clamp(152px, 22vw, 228px);
+  height: clamp(88px, 17vw, 206px);
 }
 
 .stage-whisper {
@@ -322,9 +353,33 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
   border: 1px solid var(--apple-hairline);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 959px) {
   .apple-act {
-    padding: 84px 18px 104px;
+    padding: 88px 20px 104px;
+  }
+  .manifesto-stage {
+    margin-bottom: 36px;
+  }
+}
+
+@media (max-width: 639px) {
+  .apple-act {
+    padding: 64px 16px 76px;
+  }
+  .apple-header {
+    margin-bottom: 24px;
+  }
+  .header-particle-title {
+    min-height: auto;
+    padding: 4px 0;
+  }
+  .stage-whisper {
+    font-size: 11.5px;
+    letter-spacing: 0.03em;
+    line-height: 1.5;
+  }
+  .bento-placeholder {
+    min-height: 360px;
   }
 }
 </style>

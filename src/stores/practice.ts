@@ -77,6 +77,14 @@ function writeKey(key: string, value: string): void {
   }
 }
 
+function removeKey(key: string): void {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    /* 忽略无 storage 环境 */
+  }
+}
+
 /**
  * 存放刷题工作台跨页/跨会话持久化偏好：当前科目、自动切题秒数、背题卡片质感与沉静刷题开关。
  * 题目、答题卡、分页等业务瞬态一律留在页面与 composable 里。
@@ -90,6 +98,11 @@ export const usePracticeStore = defineStore('practice', () => {
   function setSubject(id: number): void {
     currentSubjectId.value = id
     writeKey(SUBJECT_KEY, String(id))
+  }
+
+  function clearSubject(): void {
+    currentSubjectId.value = null
+    removeKey(SUBJECT_KEY)
   }
 
   function setAutoNextSeconds(seconds: number): void {
@@ -117,6 +130,7 @@ export const usePracticeStore = defineStore('practice', () => {
   return {
     currentSubjectId,
     setSubject,
+    clearSubject,
     autoNextSeconds,
     setAutoNextSeconds,
     flashcardPreset,

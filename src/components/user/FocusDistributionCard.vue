@@ -16,6 +16,7 @@ import {
   type FocusRangeType,
 } from '../../api/focusStats'
 import { HttpError } from '../../api/request'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import BorderGlow from '../vuebits/BorderGlow.vue'
 
 const props = defineProps<{
@@ -25,6 +26,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   updated: []
 }>()
+
+const { isMinimalActive } = useMinimalMode()
 
 const rangeType = ref<FocusRangeType>('day')
 const anchorDate = ref<string>(todayIsoDate())
@@ -260,7 +263,7 @@ function showShareTip(msg: string) {
     :fill-opacity="theme === 'dark' ? 0.25 : 0.16"
     class-name="focus-shell"
   >
-    <section class="focus-card" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
+    <section class="focus-card" :class="[theme === 'dark' ? 'is-dark' : 'is-light', { 'is-minimal': isMinimalActive }]">
       <!-- 1. 顶部标题与日期步进栏（对齐参考图） -->
       <header class="focus-head">
         <div class="focus-head__left">
@@ -424,16 +427,26 @@ function showShareTip(msg: string) {
           {{ formatTotalFocusDurationZh(data?.totalDurationSeconds ?? 0) }}
         </div>
         <div class="focus-total-actions">
-          <button type="button" class="records-pill-btn" @click="recordsOpen = true">
-            查看专注记录
-          </button>
           <button
+            v-if="isMinimalActive"
             type="button"
             class="records-pill-btn records-pill-btn--add"
             @click="recordsOpen = true"
           >
-            + 记录一次专注
+            专注记录与打卡
           </button>
+          <template v-else>
+            <button type="button" class="records-pill-btn" @click="recordsOpen = true">
+              查看专注记录
+            </button>
+            <button
+              type="button"
+              class="records-pill-btn records-pill-btn--add"
+              @click="recordsOpen = true"
+            >
+              + 记录一次专注
+            </button>
+          </template>
         </div>
       </div>
 
@@ -608,6 +621,46 @@ function showShareTip(msg: string) {
   --fc-line: rgba(226, 232, 240, 0.65);
   --fc-inner-ink: #1e293b;
   --fc-row-hover: rgba(56, 189, 248, 0.09);
+}
+
+.focus-card.is-minimal {
+  --fc-accent: var(--text-primary);
+  --fc-accent-strong: var(--min-accent-contrast);
+  --fc-pill-bg: var(--min-surface);
+  --fc-pill-border: var(--min-border);
+  --fc-seg-active: var(--min-accent);
+  --fc-row-hover: var(--min-surface-hover);
+  padding: 20px 22px 22px;
+}
+
+.focus-card.is-minimal .focus-date {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 13.5px;
+}
+
+.focus-card.is-minimal .focus-arrow-btn {
+  border-radius: 8px;
+}
+
+.focus-card.is-minimal .range-segment {
+  border-radius: 8px;
+}
+
+.focus-card.is-minimal .records-pill-btn,
+.focus-card.is-minimal .records-pill-btn--add {
+  border-radius: 8px;
+  border: 1px solid var(--min-accent);
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+  box-shadow: none;
+}
+
+.focus-card.is-minimal .focus-warn {
+  background: var(--min-surface);
+  border: 1px solid var(--min-border);
+  color: var(--text-secondary);
+  border-radius: 8px;
 }
 
 .focus-head {

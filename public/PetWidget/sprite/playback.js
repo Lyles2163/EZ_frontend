@@ -239,6 +239,7 @@ Object.assign(PetSprite.prototype, {
     // 占用锁：锁生效时不掷骰。这里是随机链的唯一入口（动画播完才会走到），一句判断就把随机动画、
     // 随机转向与自主走位一起停住——宠物停在最后一帧，等持锁者的下一条指令（走 /anim，不经这里）。
     if (this.frozen) return;
+    if (this.isPetDormant && this.isPetDormant()) return;
     // 睡觉：随机链整个停住——不掷骰、不自己走、不自己翻朝向。醒来时 setSleep 先播 end，
     // 播完由 handleEnded 清掉睡觉态再回到这里（那时 sleeping 已经为 false）。
     if (this.sleeping) return;
@@ -280,6 +281,7 @@ Object.assign(PetSprite.prototype, {
       this.playback = null; // 先清再上报：后续链式换源不该把它当成「被打断」
       this.reportPlayback(done, 'ended');
     }
+    if (this.isPetDormant && this.isPetDormant()) return;
     // 睡觉：动画链的推进归睡觉状态机（start 播完 → loop；end 播完 → 清态回随机链）。
     // 放在拖拽守卫之前：睡着时拖拽不换动画、睡姿照播，start 播完必须照常切 loop，否则松手就停在末帧。
     // 这几条分支都提前 return，其余 ended 逻辑（事件轮换、朝向翻转、随机链）在被拦住时一律不执行。

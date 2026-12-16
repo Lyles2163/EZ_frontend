@@ -4,15 +4,20 @@
  * 渲染页内部通过 vite 代理 /pet -> dsh-pet 独立模式服务调用 HTTP API，
  * 并监听 petBus 事件，在业务节点让宠物说话 / 播动画 / 切换工作状态。
  */
-import { ref, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { fetchFocusDistribution, formatFocusDurationZh, todayIsoDate } from '../api/focusStats'
+import { usePetAiChat, type PetChatAnchor } from '../composables/usePetAiChat'
+import { resolvePetSizeScale, usePetSize, type PetSizePreset } from '../composables/usePetSize'
 import * as pet from '../services/petApi'
 import { petBus } from '../services/petBus'
 import type { WorkState } from '../services/petApi'
 import { useAuthStore } from '../stores/auth'
 import { useStudyPlanStore } from '../stores/studyPlan'
 import { computeRemainingMs, formatCountdownClock } from '../stores/studyPlanEngine'
+import PetChatPopover from './PetChatPopover.vue'
+
+defineOptions({ inheritAttrs: false })
 
 const props = withDefaults(defineProps<{
   /** 默认宠物 id。dsh-pet 默认配置里是 "main"。 */
@@ -21,25 +26,101 @@ const props = withDefaults(defineProps<{
   src?: string
 }>(), {
   petId: 'main',
-  src: '/PetWidget/index.html?sizeScale=0.55',
+  src: '/PetWidget/index.html',
 })
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const studyPlanStore = useStudyPlanStore()
+const { petSize, petHidden, syncPetSizeFromWidget, syncPetHiddenFromWidget } = usePetSize()
 const ready = ref(false)
 const frameRef = ref<HTMLIFrameElement | null>(null)
 
+const petChat = usePetAiChat({
+  getToken: () => auth.token,
+  isLoggedIn: () => auth.isLoggedIn,
+  callbacks: {
+    onThinking: () => {
+      void setWorkStatus('thinking', '正在思考你的问题…')
+    },
+    onReplied: (excerpt) => {
+      void clearWorkStatus().then(() => say(excerpt, { duration: 7500 }))
+    },
+    onError: (msg) => {
+      void setWorkStatus('error', `AI 对话出错：${msg.slice(0, 26)}`)
+    },
+    onStopped: () => {
+      void clearWorkStatus()
+    },
+  },
+})
+
+function openFullAiChat(): void {
+  petChat.closePopover()
+  if (route.path !== '/ai') void router.push('/ai')
+}
+
+function goLoginForPetChat(): void {
+  petChat.closePopover()
+  if (route.path !== '/login') {
+    void router.push({ path: '/login', query: { redirect: route.fullPath } })
+  }
+}
+
+// 首次加载时按持久化状态拼入初始 query，后续尺寸切换与精灵球收放均走 postMessage 零刷新实时驱动
+const initialPreset = petSize.value
+const iframeSrc = props.src.includes('?')
+  ? props.src
+  : `${props.src}?sizePreset=${initialPreset}&sizeScale=${resolvePetSizeScale(initialPreset)}&hidden=${petHidden.value ? '1' : '0'}`
+
+function pushSizePresetToFrame(preset: PetSizePreset): void {
+  const win = frameRef.value?.contentWindow
+  if (!win) return
+  try {
+    win.postMessage({ source: 'ez-host', action: 'set-pet-size', preset }, '*')
+  } catch {
+    /* iframe 尚未就绪 */
+  }
+}
+
+function pushHiddenToFrame(hidden: boolean): void {
+  const win = frameRef.value?.contentWindow
+  if (!win) return
+  try {
+    win.postMessage({ source: 'ez-host', action: 'set-pet-hidden', hidden }, '*')
+  } catch {
+    /* iframe 尚未就绪 */
+  }
+}
+
 function onLoad(): void {
   ready.value = true
+  pushSizePresetToFrame(petSize.value)
 }
+
+watch(petHidden, (hidden) => {
+  if (hidden) petChat.closePopover()
+  if (ready.value) pushHiddenToFrame(hidden)
+})
+
+watch(
+  () => auth.token,
+  () => {
+    petChat.clearForAuthChange()
+  },
+)
+
+watch(petSize, (next) => {
+  if (ready.value) pushSizePresetToFrame(next)
+})
 
 type BubbleOptions = Omit<import('../services/petApi').BroadcastOptions, 'text'>
 
 /* ─── 对外暴露的联动方法（pet-server 离线或重启时静默吞掉网络错，不抛未捕获异常） ─── */
 
 async function say(text: string, opts: BubbleOptions = {}): Promise<void> {
-  if (!ready.value) return
+  if (petHidden.value || !ready.value) return
   try {
     await pet.say(props.petId, text, opts)
   } catch {
@@ -48,7 +129,7 @@ async function say(text: string, opts: BubbleOptions = {}): Promise<void> {
 }
 
 async function playAnimation(name: string, facing?: 'left' | 'right'): Promise<void> {
-  if (!ready.value) return
+  if (petHidden.value || !ready.value) return
   try {
     await pet.playAnimation(props.petId, name, facing)
   } catch {
@@ -57,7 +138,7 @@ async function playAnimation(name: string, facing?: 'left' | 'right'): Promise<v
 }
 
 async function sayWithAnim(text: string, animName: string, opts: BubbleOptions = {}): Promise<void> {
-  if (!ready.value) return
+  if (petHidden.value || !ready.value) return
   try {
     await pet.sayWithAnim(props.petId, text, animName, opts)
   } catch {
@@ -66,7 +147,7 @@ async function sayWithAnim(text: string, animName: string, opts: BubbleOptions =
 }
 
 async function setWorkStatus(state: WorkState, task?: string): Promise<void> {
-  if (!ready.value) return
+  if (petHidden.value || !ready.value) return
   try {
     await pet.setWorkStatus(state, task)
   } catch {
@@ -75,7 +156,7 @@ async function setWorkStatus(state: WorkState, task?: string): Promise<void> {
 }
 
 async function clearWorkStatus(): Promise<void> {
-  if (!ready.value) return
+  if (petHidden.value || !ready.value) return
   try {
     await pet.clearWorkStatus()
   } catch {
@@ -151,11 +232,45 @@ function onPetMessage(ev: MessageEvent): void {
   const d = ev.data as {
     source?: string
     action?: string
+    preset?: string
+    hidden?: boolean
+    anchor?: PetChatAnchor
     busy?: boolean
     hover?: boolean
     rects?: typeof rects
   } | null
   if (!d || d.source !== 'dsh-pet') return
+  if (d.action === 'size-preset-changed' && d.preset) {
+    syncPetSizeFromWidget(d.preset)
+    return
+  }
+  if (d.action === 'hidden-changed' && typeof d.hidden === 'boolean') {
+    syncPetHiddenFromWidget(d.hidden)
+    return
+  }
+  if (d.action === 'open-pet-chat') {
+    hovering = false
+    busy = false
+    setPointerMode(false)
+    const raw = d.anchor
+    const parsedAnchor: PetChatAnchor | null =
+      raw &&
+      typeof raw.x === 'number' &&
+      typeof raw.y === 'number' &&
+      typeof raw.width === 'number' &&
+      typeof raw.height === 'number'
+        ? raw
+        : null
+    if (petChat.open.value) {
+      petChat.closePopover()
+    } else {
+      petChat.openPopover(parsedAnchor)
+      if (!auth.isLoggedIn) {
+        void say('先登录账号，我就能接入你的 AI 服务陪你聊天啦~', { duration: 5500 })
+      }
+    }
+    return
+  }
   if (d.action === 'open-ai-settings') {
     hovering = false
     busy = false
@@ -258,6 +373,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  petChat.stop()
   window.removeEventListener('mousemove', onWindowMove, true)
   window.removeEventListener('blur', onWindowBlur)
   document.removeEventListener('mouseleave', onWindowBlur)
@@ -271,12 +387,36 @@ onUnmounted(() => {
 <template>
   <iframe
     ref="frameRef"
-    :src="src"
+    v-bind="$attrs"
+    :src="iframeSrc"
     class="pet-widget"
     frameborder="0"
     allow="autoplay; fullscreen"
     @load="onLoad"
   />
+  <Teleport to="body">
+    <PetChatPopover
+      :open="petChat.open.value"
+      :anchor="petChat.anchor.value"
+      :is-logged-in="auth.isLoggedIn"
+      :models="petChat.models.value"
+      :selected-model-key="petChat.selectedModelKey.value"
+      :catalog-loading="petChat.catalogLoading.value"
+      :catalog-error="petChat.catalogError.value"
+      :use-rag="petChat.useRag.value"
+      :turns="petChat.turns.value"
+      :sending="petChat.sending.value"
+      :error-text="petChat.errorText.value"
+      @close="petChat.closePopover()"
+      @send="(text) => void petChat.send(text)"
+      @stop="petChat.stop()"
+      @reset="petChat.resetConversation()"
+      @update:selected-model-key="(key) => (petChat.selectedModelKey.value = key)"
+      @update:use-rag="(val) => (petChat.useRag.value = val)"
+      @open-full-chat="openFullAiChat"
+      @go-login="goLoginForPetChat"
+    />
+  </Teleport>
 </template>
 
 <style scoped>

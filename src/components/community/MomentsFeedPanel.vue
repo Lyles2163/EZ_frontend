@@ -16,6 +16,7 @@ import SpecularButton from '../button/SpecularButton.vue'
 import EmptyState from '../practice/EmptyState.vue'
 import AuthAvatar from './AuthAvatar.vue'
 import AuthImage from './AuthImage.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 
 const props = defineProps<{
@@ -38,6 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 
 const composerGlow = computed(() =>
   theme.value === 'dark'
@@ -179,7 +181,7 @@ function photoGridClass(count: number): string {
 </script>
 
 <template>
-  <section class="moments-wrap">
+  <section class="moments-wrap" :class="{ 'is-minimal': isMinimalActive }">
     <!-- 朋友圈动态发布卡 -->
     <BorderGlow
       class="composer-glow"
@@ -190,7 +192,8 @@ function photoGridClass(count: number): string {
     >
       <div class="composer">
         <div class="composer-top">
-          <span class="composer-eyebrow">MOMENTS COMPOSER</span>
+          <span v-if="!isMinimalActive" class="composer-eyebrow">MOMENTS COMPOSER</span>
+          <span v-else class="composer-min-title">发布动态</span>
           <div class="vis-pills">
             <button
               type="button"
@@ -198,7 +201,7 @@ function photoGridClass(count: number): string {
               :class="{ active: draftVisibility === 'PUBLIC' }"
               @click="draftVisibility = 'PUBLIC'"
             >
-              🌐 公开学友圈
+              {{ isMinimalActive ? '公开学友圈' : '🌐 公开学友圈' }}
             </button>
             <button
               type="button"
@@ -208,7 +211,7 @@ function photoGridClass(count: number): string {
               :title="activeClass ? `仅 ${activeClass.name} 成员可见` : '加入班级后可用'"
               @click="draftVisibility = 'CLASS'"
             >
-              🏫 仅本班可见
+              {{ isMinimalActive ? '仅本班可见' : '🏫 仅本班可见' }}
             </button>
           </div>
         </div>
@@ -275,7 +278,7 @@ function photoGridClass(count: number): string {
               :disabled="uploadingImages || draftImages.length >= 9"
               @click="triggerImagePicker"
             >
-              🖼️ {{ uploadingImages ? '上传中...' : `添加图片 (${draftImages.length}/9)` }}
+              {{ isMinimalActive ? (uploadingImages ? '上传中...' : `添加图片 (${draftImages.length}/9)`) : `🖼️ ${uploadingImages ? '上传中...' : `添加图片 (${draftImages.length}/9)`}` }}
             </button>
             <span v-if="activeClass && draftVisibility === 'CLASS'" class="class-bind-hint">
               将同步发布至「{{ activeClass.name }}」
@@ -283,7 +286,17 @@ function photoGridClass(count: number): string {
           </div>
 
           <div class="composer-cta-wrap">
+            <button
+              v-if="isMinimalActive"
+              type="button"
+              class="composer-min-submit"
+              :disabled="publishing || uploadingImages"
+              @click="handlePublish"
+            >
+              {{ publishing ? '发布中...' : '发布动态' }}
+            </button>
             <SpecularButton
+              v-else
               size="sm"
               :disabled="publishing || uploadingImages"
               :tint="ctaColors.tint"
@@ -350,7 +363,7 @@ function photoGridClass(count: number): string {
                 老师
               </span>
               <span v-if="post.className" class="class-tag">
-                {{ post.visibility === 'CLASS' ? '🔒 ' : '' }}{{ post.className }}
+                {{ post.visibility === 'CLASS' ? (isMinimalActive ? '仅本班 · ' : '🔒 ') : '' }}{{ post.className }}
               </span>
             </div>
             <div class="post-head-right">
@@ -399,7 +412,7 @@ function photoGridClass(count: number): string {
               class="react-btn"
               @click="openReply(post.id)"
             >
-              <span>💬</span>
+              <span v-if="!isMinimalActive">💬</span>
               <span>{{ post.commentCount > 0 ? `评论 ${post.commentCount}` : '评论' }}</span>
             </button>
           </div>
@@ -719,6 +732,71 @@ function photoGridClass(count: number): string {
   background: rgba(245, 158, 11, 0.16);
   border-color: rgba(245, 158, 11, 0.5);
   color: #f59e0b;
+}
+
+/* 极简模式：纯净单色发帖与动态流（无橙色高亮、无深蓝底） */
+.composer-min-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.composer-min-submit {
+  appearance: none;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--min-accent);
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-min-submit:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.composer-min-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.moments-wrap.is-minimal .composer {
+  padding: 16px 18px;
+}
+
+.moments-wrap.is-minimal .vis-pill,
+.moments-wrap.is-minimal .scope-btn,
+.moments-wrap.is-minimal .tool-btn,
+.moments-wrap.is-minimal .tag-chip,
+.moments-wrap.is-minimal .tag-input {
+  border-radius: 7px;
+  border-color: var(--min-border);
+  background: var(--min-surface);
+  color: var(--text-secondary);
+}
+
+.moments-wrap.is-minimal .vis-pill.active,
+.moments-wrap.is-minimal .scope-btn.active,
+.moments-wrap.is-minimal .tag-chip.active {
+  background: var(--min-accent);
+  border-color: var(--min-accent);
+  color: var(--min-accent-contrast);
+}
+
+.moments-wrap.is-minimal .composer-textarea {
+  border-radius: 9px;
+  border-color: var(--min-border);
+  background: var(--min-bg);
+}
+
+.moments-wrap.is-minimal .composer-textarea:focus,
+.moments-wrap.is-minimal .tool-btn:hover:not(:disabled) {
+  border-color: var(--min-border-strong);
+  color: var(--text-primary);
 }
 
 .feed-count,

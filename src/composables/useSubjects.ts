@@ -26,10 +26,11 @@ export function useSubjects() {
       const list = await fetchSubjects()
       if (!guard.isCurrent(mine)) return
       subjects.value = list
-      // 存的科目可能已被停用或不在启用列表里（后端对停用科目回 40900），
-      // 抱着坏 id 反复打接口不如直接回落到第一科
-      if (!list.some(s => s.id === store.currentSubjectId) && list.length > 0) {
-        store.setSubject(list[0].id)
+      // 存的科目可能已被停用或删除（后端对停用/已删科目回 40900/40400），
+      // 抱着坏 id 反复打接口不如直接回落到第一科或清空
+      if (!list.some(s => s.id === store.currentSubjectId)) {
+        if (list.length > 0) store.setSubject(list[0].id)
+        else store.clearSubject()
       }
     } catch (err) {
       if (guard.isCurrent(mine)) error.value = errorText(err) ?? '科目列表加载失败'

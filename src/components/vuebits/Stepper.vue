@@ -58,7 +58,13 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--stepper-hover': 'brightness(1.12)',
     '--stepper-hover-fill': 'rgba(255, 255, 255, 0.04)',
     '--stepper-solid-hover': 'brightness(0.9)',
-    '--stepper-press': 'brightness(0.85)'
+    '--stepper-press': 'brightness(0.85)',
+    '--stepper-tl-bg': 'rgba(255, 255, 255, 0.035)',
+    '--stepper-tl-border': 'rgba(255, 255, 255, 0.11)',
+    '--stepper-tl-shadow': 'inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+    '--stepper-tl-node-bg': '#171c26',
+    '--stepper-tl-node-border': 'rgba(255, 255, 255, 0.22)',
+    '--stepper-tl-line': 'rgba(255, 255, 255, 0.14)'
   },
   light: {
     '--stepper-frame': 'rgba(240, 242, 240, 0.8)',
@@ -80,7 +86,13 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--stepper-hover': 'brightness(0.97)',
     '--stepper-hover-fill': 'rgba(22, 24, 22, 0.035)',
     '--stepper-solid-hover': 'brightness(1.3)',
-    '--stepper-press': 'brightness(0.92)'
+    '--stepper-press': 'brightness(0.92)',
+    '--stepper-tl-bg': '#fafbfc',
+    '--stepper-tl-border': 'rgba(22, 24, 22, 0.09)',
+    '--stepper-tl-shadow': '0 1px 2px rgba(15, 23, 42, 0.04)',
+    '--stepper-tl-node-bg': '#ffffff',
+    '--stepper-tl-node-border': 'rgba(22, 24, 22, 0.18)',
+    '--stepper-tl-line': 'rgba(22, 24, 22, 0.11)'
   }
 };
 
@@ -185,7 +197,7 @@ interface StepperProps {
   initialStep?: number;
   onStepChange?: (step: number) => void;
   onFinalStepCompleted?: () => void;
-  indicator?: 'numbers' | 'dots' | 'bars';
+  indicator?: 'numbers' | 'dots' | 'bars' | 'timeline';
   orientation?: 'horizontal' | 'vertical';
   transition?: 'slide' | 'fade' | 'none';
   linear?: boolean;
@@ -320,7 +332,7 @@ const statusOf = (number: number): Status =>
 
 const stepLabel = (entry: VNode, number: number) => {
   const title = stepProps(entry).title;
-  return title ? `Step ${number}: ${title}` : `Step ${number}`;
+  return typeof title === 'string' && title ? `Step ${number}: ${title}` : `Step ${number}`;
 };
 
 let measureObserver: ResizeObserver | null = null;
@@ -562,6 +574,67 @@ const onNext = (event: MouseEvent) => {
         </button>
       </div>
 
+      <div v-else-if="kind === 'timeline'" class="stepper__timeline" role="list">
+        <div
+            v-for="(entry, index) in steps"
+            :key="index + 1"
+            class="stepper__tl-item"
+            role="listitem"
+            :data-status="statusOf(index + 1)"
+        >
+          <span
+              v-if="index < total - 1"
+              class="stepper__tl-connector"
+              :data-filled="completed || index + 1 < current ? '' : undefined"
+              aria-hidden="true"
+          >
+            <span class="stepper__tl-connector-fill" />
+          </span>
+
+          <div v-if="renderStepIndicator" class="stepper__tl-step stepper__tl-step--custom" :data-status="statusOf(index + 1)">
+            <StepperIndicator
+                :render="renderStepIndicator"
+                :args="{ step: index + 1, currentStep: current, onStepClick: (clicked: number) => go(clicked) }"
+            />
+            <span v-if="stepProps(entry).title" class="stepper__tl-text">
+              <span class="stepper__tl-title" :data-status="statusOf(index + 1)">
+                <StepperOutlet :node="stepProps(entry).title" />
+              </span>
+              <span v-if="stepProps(entry).description" class="stepper__tl-desc">
+                <StepperOutlet :node="stepProps(entry).description" />
+              </span>
+            </span>
+          </div>
+
+          <button
+              v-else
+              type="button"
+              class="stepper__tl-step"
+              :data-status="statusOf(index + 1)"
+              :aria-label="stepLabel(entry, index + 1)"
+              :aria-current="index + 1 === current ? 'step' : undefined"
+              :disabled="!reachable(index + 1)"
+              @click="go(index + 1)"
+          >
+            <span class="stepper__tl-badge" :data-status="statusOf(index + 1)">
+              <StepperCheck v-if="statusOf(index + 1) === 'complete'" />
+              <span v-else-if="stepProps(entry).icon" class="stepper__glyph">
+                <StepperOutlet :node="stepProps(entry).icon" />
+              </span>
+              <template v-else>{{ index + 1 }}</template>
+            </span>
+            <span v-if="stepProps(entry).title" class="stepper__tl-text">
+              <span class="stepper__tl-title" :data-status="statusOf(index + 1)">
+                <StepperOutlet :node="stepProps(entry).title" />
+              </span>
+              <span v-if="stepProps(entry).description" class="stepper__tl-desc">
+                <StepperOutlet :node="stepProps(entry).description" />
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+
       <div v-else ref="trackRef" class="stepper__track" :data-layout="rail ? 'rail' : 'row'">
         <span ref="gliderRef" class="stepper__glider" aria-hidden="true" />
         <template v-for="(entry, index) in steps" :key="index + 1">
@@ -721,7 +794,8 @@ const onNext = (event: MouseEvent) => {
 }
 
 .stepper__header--dots,
-.stepper__header--bars {
+.stepper__header--bars,
+.stepper__header--timeline {
   padding: var(--stepper-inset) var(--stepper-inset) 0;
 }
 
@@ -934,8 +1008,158 @@ const onNext = (event: MouseEvent) => {
 }
 
 .stepper__dot:disabled,
-.stepper__bar:disabled {
+.stepper__bar:disabled,
+.stepper__tl-step:disabled {
   cursor: default;
+}
+
+.stepper__timeline {
+  --tl-node-size: 26px;
+  --tl-step-pad-top: 4px;
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  padding: 14px 10px 13px;
+  box-sizing: border-box;
+  border-radius: max(14px, calc(var(--stepper-radius) - 2px));
+  border: 1px solid var(--stepper-tl-border);
+  background: var(--stepper-tl-bg);
+  box-shadow: var(--stepper-tl-shadow);
+}
+
+.stepper__tl-item {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+}
+
+.stepper__tl-connector {
+  position: absolute;
+  top: calc(var(--tl-step-pad-top) + var(--tl-node-size) / 2);
+  left: calc(50% + var(--tl-node-size) / 2);
+  width: calc(100% - var(--tl-node-size));
+  height: 2px;
+  transform: translateY(-50%);
+  background: var(--stepper-tl-line);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.stepper__tl-connector-fill {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--stepper-solid) 52%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 420ms var(--stepper-spring);
+}
+
+.stepper__tl-connector[data-filled] .stepper__tl-connector-fill {
+  transform: scaleX(1);
+}
+
+.stepper__tl-step {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: var(--tl-step-pad-top) 6px 2px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--stepper-muted);
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.stepper__tl-step--custom {
+  cursor: default;
+}
+
+.stepper__tl-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tl-node-size);
+  height: var(--tl-node-size);
+  border-radius: 50%;
+  background: var(--stepper-tl-node-bg);
+  box-shadow: inset 0 0 0 1.5px var(--stepper-tl-node-border);
+  color: var(--stepper-muted);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition:
+      background-color 0.2s ease,
+      box-shadow 0.22s ease,
+      color 0.2s ease,
+      transform 0.25s var(--stepper-spring);
+}
+
+.stepper__tl-badge[data-status='active'] {
+  background: color-mix(in srgb, var(--stepper-solid) 11%, var(--stepper-tl-node-bg));
+  box-shadow:
+      inset 0 0 0 2px var(--stepper-solid),
+      0 0 0 4px color-mix(in srgb, var(--stepper-solid) 15%, transparent);
+  color: var(--stepper-solid);
+}
+
+.stepper__tl-badge[data-status='complete'] {
+  background: var(--stepper-solid);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--stepper-solid) 55%, transparent);
+  color: var(--stepper-solid-ink);
+}
+
+.stepper__tl-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.stepper__tl-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--stepper-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.stepper__tl-title[data-status='complete'] {
+  font-weight: 600;
+  color: var(--stepper-ink);
+}
+
+.stepper__tl-title[data-status='active'] {
+  font-weight: 700;
+  color: var(--stepper-ink);
+}
+
+.stepper__tl-desc {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--stepper-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
 }
 
 .stepper__body {
@@ -1053,8 +1277,9 @@ const onNext = (event: MouseEvent) => {
 .stepper__button:focus-visible,
 .stepper__segment:focus-visible,
 .stepper__dot:focus-visible,
-.stepper__bar:focus-visible {
-  outline: 2px solid var(--stepper-ink);
+.stepper__bar:focus-visible,
+.stepper__tl-step:focus-visible {
+  outline: 2px solid var(--stepper-solid);
   outline-offset: 2px;
 }
 
@@ -1095,6 +1320,21 @@ const onNext = (event: MouseEvent) => {
   .stepper__bar:not(:disabled):hover .stepper__bar-track {
     background: var(--stepper-faint);
   }
+
+  .stepper__tl-step:not(:disabled):hover .stepper__tl-badge[data-status='upcoming'] {
+    background: color-mix(in srgb, var(--stepper-solid) 8%, var(--stepper-tl-node-bg));
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--stepper-solid) 55%, transparent);
+    color: var(--stepper-solid);
+  }
+
+  .stepper__tl-step:not(:disabled):hover .stepper__tl-badge[data-status='complete'] {
+    transform: scale(1.07);
+    filter: brightness(1.06);
+  }
+
+  .stepper__tl-step:not(:disabled):hover .stepper__tl-title {
+    color: var(--stepper-ink);
+  }
 }
 
 .stepper__button:not(:disabled):active {
@@ -1103,10 +1343,36 @@ const onNext = (event: MouseEvent) => {
   transition-duration: 0s;
 }
 
+@media (max-width: 640px) {
+  .stepper__timeline {
+    --tl-node-size: 22px;
+    padding: 11px 6px 10px;
+  }
+
+  .stepper__tl-step {
+    gap: 6px;
+    padding: var(--tl-step-pad-top) 3px 2px;
+  }
+
+  .stepper__tl-badge {
+    font-size: 11px;
+  }
+
+  .stepper__tl-title {
+    font-size: 11.5px;
+  }
+
+  .stepper__tl-desc {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stepper__bar-fill,
   .stepper__dot-mark,
-  .stepper__footer-wrap {
+  .stepper__footer-wrap,
+  .stepper__tl-connector-fill,
+  .stepper__tl-badge {
     transition-duration: 0.01ms;
   }
 }

@@ -1,18 +1,26 @@
 <!-- src/views/Practice/Subject.vue -->
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, type VNode, type VNodeArrayChildren } from 'vue'
 import { useRouter } from 'vue-router'
+import CountUp from '../../components/CountUp.vue'
 import JellyRadio, { type JellyRadioItem } from '../../components/JellyRadio.vue'
 import SpecularButton from '../../components/button/SpecularButton.vue'
+import MinimalMoreMenu from '../../components/common/MinimalMoreMenu.vue'
 import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
 import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
+import SubjectDeleteModal, { type DeleteSubjectCandidate } from '../../components/practice/SubjectDeleteModal.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
+import { useRouteTransition } from '../../composables/useRouteTransition'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
+import { useAuthStore } from '../../stores/auth'
 import { formatDateTime } from '../../utils/datetime'
+import { errorText } from '../../api/practice/errors'
+import { deleteSubject, formatDeleteSummaryMessage } from '../../api/practice/subject'
 import {
   shareActionButtonLabel,
   shareStatusTone,
@@ -25,6 +33,9 @@ import type { SubjectItem } from '../../api/practice/types'
 
 const router = useRouter()
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
+const auth = useAuthStore()
+const routeTransition = useRouteTransition()
 const { subjects, loading, error, reload, ensure, store } = useSubjects()
 
 onMounted(ensure)
@@ -46,6 +57,53 @@ const filteredSubjects = computed(() =>
 const shareModalOpen = ref(false)
 const shareTarget = ref<SubjectItem | null>(null)
 const shareNotice = ref<string | null>(null)
+
+const deleteModalOpen = ref(false)
+const deleteTarget = ref<DeleteSubjectCandidate | null>(null)
+const deleteBusy = ref(false)
+const deleteError = ref<string | null>(null)
+
+function canDeleteSubject(s: SubjectItem): boolean {
+  if (typeof s.canDelete === 'boolean') return s.canDelete
+  return Boolean(s.personal) || auth.isAdmin
+}
+
+function openDeleteModal(s: SubjectItem): void {
+  const scope = s.personal ? (s.shared ? 'SHARED' : 'PERSONAL') : s.shared ? 'SHARED' : 'PUBLIC'
+  deleteTarget.value = {
+    id: s.id,
+    name: s.name,
+    scope,
+    shared: Boolean(s.shared),
+    questionCount: s.questionCount,
+    ownerName: s.authorName ?? (s.personal ? auth.userName : '系统公共题库'),
+  }
+  deleteError.value = null
+  deleteModalOpen.value = true
+}
+
+function closeDeleteModal(): void {
+  if (deleteBusy.value) return
+  deleteModalOpen.value = false
+  deleteError.value = null
+}
+
+async function confirmDeleteSubject(): Promise<void> {
+  if (!deleteTarget.value || deleteBusy.value) return
+  deleteBusy.value = true
+  deleteError.value = null
+  try {
+    const res = await deleteSubject(deleteTarget.value.id, true)
+    deleteModalOpen.value = false
+    deleteTarget.value = null
+    shareNotice.value = formatDeleteSummaryMessage(res)
+    await reload()
+  } catch (err) {
+    deleteError.value = errorText(err) ?? '删除题库失败'
+  } finally {
+    deleteBusy.value = false
+  }
+}
 
 const shareDisabledReason = computed(() => {
   const t = shareTarget.value
@@ -129,7 +187,37 @@ function cardPalette(index: number) {
   }
 }
 
-function buildKpiTile(label: string, value: string, chip: string, foot: string, tone: string) {
+function renderKpiCount(
+  key: string,
+  to: number,
+  options: {
+    suffix?: string
+    separator?: string
+    duration?: number
+  } = {},
+) {
+  return h(CountUp, {
+    key,
+    from: 0,
+    to,
+    suffix: options.suffix ?? '',
+    separator: options.separator ?? ',',
+    duration: options.duration ?? 1.15,
+    easing: 'easeOut',
+    trigger: 'load',
+    startWhen: routeTransition.pageRevealed.value,
+  })
+}
+
+type KpiSlotContent = string | VNode | VNodeArrayChildren
+
+function buildKpiTile(
+  label: string,
+  value: KpiSlotContent,
+  chip: KpiSlotContent,
+  foot: string,
+  tone: string,
+) {
   return h('div', { class: ['p-kpi-tile', tone] }, [
     h('div', { class: 'p-kpi-top' }, [
       h('span', { class: 'p-kpi-label' }, label),
@@ -147,8 +235,10 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'sub-count',
       content: buildKpiTile(
         '可练科目',
-        `${subjects.value.length}`,
-        `个人 ${t.personalCount} 科`,
+        renderKpiCount('practice-subject-count', subjects.value.length, {
+          duration: 1.1,
+        }),
+        ['个人 ', renderKpiCount('practice-personal-count', t.personalCount, { duration: 0.9 }), ' 科'],
         '涵盖公共标准题库与个人上传题库',
         'tone-emerald',
       ),
@@ -158,7 +248,9 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'sub-questions',
       content: buildKpiTile(
         '题库总量',
-        t.questions.toLocaleString(),
+        renderKpiCount('practice-question-total', t.questions, {
+          duration: 1.35,
+        }),
         '持续扩充',
         '支持顺序刷题与智能薄弱项推送',
         'tone-sky',
@@ -172,8 +264,10 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'sub-answered',
       content: buildKpiTile(
         '累计作答',
-        t.answered.toLocaleString(),
-        `答对 ${t.correct}`,
+        renderKpiCount('practice-answered-total', t.answered, {
+          duration: 1.2,
+        }),
+        ['答对 ', renderKpiCount('practice-correct-total', t.correct, { duration: 1.0 })],
         '每次提交实时同步个人学习热力图',
         'tone-violet',
       ),
@@ -183,7 +277,11 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'sub-accuracy',
       content: buildKpiTile(
         '综合正确率',
-        `${t.accuracy}%`,
+        renderKpiCount('practice-accuracy-total', t.accuracy, {
+          suffix: '%',
+          separator: '',
+          duration: 1.25,
+        }),
         t.answered > 0 ? '稳步精进' : '待开启',
         '错题自动归集至错题本强化复盘',
         'tone-amber',
@@ -245,50 +343,102 @@ function onScopeChange(val: string): void {
         </div>
 
         <div class="hero-acts">
-          <SpecularButton
-            size="md"
-            :radius="999"
-            :tint="primaryBtn.tint"
-            :tint-opacity="1"
-            :blur="0"
-            :text-color="primaryBtn.textColor"
-            :line-color="primaryBtn.lineColor"
-            :base-color="primaryBtn.baseColor"
-            :intensity="0.95"
-            :shine-size="14"
-            :shine-fade="42"
-            :thickness="1"
-            :speed="0.35"
-            follow-mouse
-            :proximity="220"
-            :auto-animate="false"
-            @click="router.push({ name: 'practice-manage' })"
-          >
-            上传 / 管理我的题库
-          </SpecularButton>
+          <template v-if="isMinimalActive">
+            <button
+              type="button"
+              class="min-primary-btn"
+              @click="router.push({ name: 'practice-manage' })"
+            >
+              上传 / 管理题库
+            </button>
+            <MinimalMoreMenu label="更多">
+              <template #default="{ close }">
+                <button
+                  type="button"
+                  class="min-menu-item"
+                  @click="close(); router.push({ name: 'practice-delete' })"
+                >
+                  <span>删除 / 清理题库</span>
+                </button>
+                <button
+                  type="button"
+                  class="min-menu-item"
+                  :disabled="loading"
+                  @click="close(); reload()"
+                >
+                  <span>{{ loading ? '刷新中…' : '刷新题库列表' }}</span>
+                </button>
+              </template>
+            </MinimalMoreMenu>
+          </template>
+          <template v-else>
+            <SpecularButton
+              size="md"
+              :radius="999"
+              :tint="primaryBtn.tint"
+              :tint-opacity="1"
+              :blur="0"
+              :text-color="primaryBtn.textColor"
+              :line-color="primaryBtn.lineColor"
+              :base-color="primaryBtn.baseColor"
+              :intensity="0.95"
+              :shine-size="14"
+              :shine-fade="42"
+              :thickness="1"
+              :speed="0.35"
+              follow-mouse
+              :proximity="220"
+              :auto-animate="false"
+              @click="router.push({ name: 'practice-manage' })"
+            >
+              上传 / 管理我的题库
+            </SpecularButton>
 
-          <SpecularButton
-            size="md"
-            :radius="999"
-            :tint="secondaryBtn.tint"
-            :tint-opacity="0.96"
-            :blur="0"
-            :text-color="secondaryBtn.textColor"
-            :line-color="secondaryBtn.lineColor"
-            :base-color="secondaryBtn.baseColor"
-            :intensity="0.85"
-            :shine-size="12"
-            :shine-fade="38"
-            :thickness="1"
-            :speed="0.38"
-            follow-mouse
-            :proximity="220"
-            :auto-animate="false"
-            :disabled="loading"
-            @click="reload"
-          >
-            {{ loading ? '刷新中…' : '刷新题库' }}
-          </SpecularButton>
+            <SpecularButton
+              size="md"
+              :radius="999"
+              :tint="secondaryBtn.tint"
+              :tint-opacity="0.96"
+              :blur="0"
+              :text-color="secondaryBtn.textColor"
+              :line-color="secondaryBtn.lineColor"
+              :base-color="secondaryBtn.baseColor"
+              :intensity="0.85"
+              :shine-size="12"
+              :shine-fade="38"
+              :thickness="1"
+              :speed="0.38"
+              follow-mouse
+              :proximity="220"
+              :auto-animate="false"
+              @click="router.push({ name: 'practice-delete' })"
+            >
+              删除 / 清理题库
+            </SpecularButton>
+
+            <SpecularButton
+              size="md"
+              :radius="999"
+              :tint="secondaryBtn.tint"
+              :tint-opacity="0.96"
+              :blur="0"
+              :text-color="secondaryBtn.textColor"
+              :line-color="secondaryBtn.lineColor"
+              :base-color="secondaryBtn.baseColor"
+              :intensity="0.85"
+              :shine-size="12"
+              :shine-fade="38"
+              :thickness="1"
+              :speed="0.38"
+              follow-mouse
+              :proximity="220"
+              :auto-animate="false"
+              :disabled="loading"
+              @click="reload"
+            >
+              {{ loading ? '刷新中…' : '刷新题库' }}
+            </SpecularButton>
+          </template>
         </div>
       </header>
     </BorderGlow>
@@ -386,6 +536,34 @@ function onScopeChange(val: string): void {
                 >
                   {{ subjectBadgeMeta(s).label }}
                 </span>
+                <div
+                  v-if="isMinimalActive && (s.personal || canDeleteSubject(s))"
+                  class="sub-card-more"
+                  @click.stop
+                  @keydown.enter.stop
+                  @keydown.space.stop
+                >
+                  <MinimalMoreMenu label="⋯" compact aria-label="题库更多操作">
+                    <template #default="{ close }">
+                      <button
+                        v-if="s.personal"
+                        type="button"
+                        class="min-menu-item"
+                        @click="close(); openShareModal(s)"
+                      >
+                        <span>{{ shareActionButtonLabel(s.shareStatus) }}</span>
+                      </button>
+                      <button
+                        v-if="canDeleteSubject(s)"
+                        type="button"
+                        class="min-menu-item is-danger"
+                        @click="close(); openDeleteModal(s)"
+                      >
+                        <span>删除题库</span>
+                      </button>
+                    </template>
+                  </MinimalMoreMenu>
+                </div>
               </div>
               <p class="sub-desc">{{ s.description || '涵盖高频考点与解析，点击进入专注刷题。' }}</p>
             </div>
@@ -408,8 +586,9 @@ function onScopeChange(val: string): void {
           </dl>
 
           <footer class="sub-foot">
-            <div v-if="s.personal" class="sub-share-row">
+            <div v-if="!isMinimalActive && (s.personal || canDeleteSubject(s))" class="sub-share-row">
               <button
+                v-if="s.personal"
                 type="button"
                 class="sub-share-btn"
                 :class="`is-${shareStatusTone(s.shareStatus)}`"
@@ -423,6 +602,23 @@ function onScopeChange(val: string): void {
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
                 <span>{{ shareActionButtonLabel(s.shareStatus) }}</span>
+              </button>
+              <button
+                v-if="canDeleteSubject(s)"
+                type="button"
+                class="sub-delete-btn"
+                :class="{ 'is-full': !s.personal }"
+                title="永久删除此题库及关联题目"
+                @click.stop="openDeleteModal(s)"
+                @keydown.enter.stop
+                @keydown.space.stop
+              >
+                <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                </svg>
+                <span>删除题库</span>
               </button>
             </div>
             <div class="sub-foot-meta">
@@ -444,11 +640,21 @@ function onScopeChange(val: string): void {
       @close="shareModalOpen = false"
       @updated="onShareUpdated"
     />
+
+    <SubjectDeleteModal
+      :open="deleteModalOpen"
+      :targets="deleteTarget ? [deleteTarget] : []"
+      :busy="deleteBusy"
+      :error="deleteError"
+      @close="closeDeleteModal"
+      @confirm="confirmDeleteSubject"
+    />
   </section>
 </template>
 
 <style scoped>
 .subject-page {
+  --card-accent: var(--p-accent);
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
@@ -456,6 +662,29 @@ function onScopeChange(val: string): void {
   flex-direction: column;
   gap: 18px;
   padding-bottom: 24px;
+}
+
+.min-primary-btn {
+  appearance: none;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--min-accent, var(--p-accent));
+  background: var(--min-accent, var(--p-accent));
+  color: var(--min-accent-contrast, var(--p-accent-contrast));
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.min-primary-btn:hover {
+  opacity: 0.88;
+}
+
+.sub-card-more {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .hero-shell,
@@ -827,10 +1056,12 @@ function onScopeChange(val: string): void {
 .sub-share-row {
   display: flex;
   align-items: center;
+  gap: 8px;
 }
 
 .sub-share-btn {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -879,6 +1110,35 @@ function onScopeChange(val: string): void {
   color: var(--p-wrong);
   background: rgba(248, 113, 113, 0.13);
   border-color: rgba(248, 113, 113, 0.4);
+}
+
+.sub-delete-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: rgba(248, 113, 113, 0.10);
+  color: var(--p-wrong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 140ms ease;
+}
+
+.sub-delete-btn.is-full {
+  flex: 1;
+}
+
+.sub-delete-btn:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+  transform: translateY(-1px);
 }
 
 .sub-last {

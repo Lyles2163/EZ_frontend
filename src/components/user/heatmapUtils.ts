@@ -231,25 +231,47 @@ export function buildHeatmapGrid(
   }
 }
 
-export function formatStudyDuration(seconds: number): string {
+export interface DurationCountPart {
+  value: number
+  suffix: string
+  decimals: number
+}
+
+export function splitStudyDuration(seconds: number): DurationCountPart[] {
   const safe = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0))
-  if (safe === 0) return '0 分钟'
-  if (safe < 60) return `${safe} 秒`
+  if (safe === 0) return [{ value: 0, suffix: ' 分钟', decimals: 0 }]
+  if (safe < 60) return [{ value: safe, suffix: ' 秒', decimals: 0 }]
   const totalMinutes = Math.round(safe / 60)
-  if (totalMinutes < 60) return `${totalMinutes} 分钟`
+  if (totalMinutes < 60) return [{ value: totalMinutes, suffix: ' 分钟', decimals: 0 }]
   const hours = Math.floor(totalMinutes / 60)
   const mins = totalMinutes % 60
-  return mins > 0 ? `${hours} 小时 ${mins} 分钟` : `${hours} 小时`
+  return mins > 0
+    ? [
+        { value: hours, suffix: ' 小时 ', decimals: 0 },
+        { value: mins, suffix: ' 分钟', decimals: 0 },
+      ]
+    : [{ value: hours, suffix: ' 小时', decimals: 0 }]
+}
+
+export function formatStudyDuration(seconds: number): string {
+  return splitStudyDuration(seconds)
+    .map((p) => `${p.value}${p.suffix}`)
+    .join('')
+}
+
+export function splitCompactDuration(seconds: number): DurationCountPart {
+  const safe = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0))
+  if (safe === 0) return { value: 0, suffix: 'm', decimals: 0 }
+  if (safe < 60) return { value: safe, suffix: 's', decimals: 0 }
+  const totalMinutes = Math.round(safe / 60)
+  if (totalMinutes < 60) return { value: totalMinutes, suffix: 'm', decimals: 0 }
+  const hours = Math.round((safe / 3600) * 10) / 10
+  return { value: hours, suffix: 'h', decimals: Number.isInteger(hours) ? 0 : 1 }
 }
 
 export function formatCompactDuration(seconds: number): string {
-  const safe = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0))
-  if (safe === 0) return '0m'
-  if (safe < 60) return `${safe}s`
-  const totalMinutes = Math.round(safe / 60)
-  if (totalMinutes < 60) return `${totalMinutes}m`
-  const hours = Math.round((safe / 3600) * 10) / 10
-  return `${hours}h`
+  const part = splitCompactDuration(seconds)
+  return `${part.value}${part.suffix}`
 }
 
 export function maskPhone(phone: string | null): string {
@@ -262,6 +284,20 @@ export function maskPhone(phone: string | null): string {
     return `${clean.slice(0, 3)}****${clean.slice(-3)}`
   }
   return clean
+}
+
+export function maskEmail(email: string | null): string {
+  if (!email) return '未绑定'
+  const clean = email.trim()
+  const atIndex = clean.indexOf('@')
+  if (atIndex <= 0) return clean
+  const local = clean.slice(0, atIndex)
+  const domain = clean.slice(atIndex)
+  if (local.length <= 2) {
+    return `${local.slice(0, 1)}***${domain}`
+  }
+  const keep = Math.min(2, local.length - 1)
+  return `${local.slice(0, keep)}***${domain}`
 }
 
 export function formatWeekdayZh(isoDate: string): string {

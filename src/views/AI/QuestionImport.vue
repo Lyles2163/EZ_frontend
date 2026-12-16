@@ -33,6 +33,7 @@ import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
+import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 
 interface DraftQuestionItem {
   uid: number
@@ -359,6 +360,13 @@ async function runExtract(): Promise<void> {
     return
   }
 
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-question-import',
+    title: '智能导题安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并开始分片识别题目',
+  })
+  if (!cfToken) return
+
   errorMsg.value = null
   commitResult.value = null
   extractResult.value = null
@@ -386,6 +394,7 @@ async function runExtract(): Promise<void> {
       newSubjectName: autoCommitAfterExtract.value && targetMode.value === 'new'
         ? (newSubjectName.value.trim() || undefined)
         : undefined,
+      turnstileToken: cfToken,
     })
 
     jobProgress.value = {

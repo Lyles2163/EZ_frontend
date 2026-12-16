@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterView } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import AppHeader from './views/Header.vue'
 import RouteTransitionVeil from './components/common/RouteTransitionVeil.vue'
+import TurnstileModal from './components/common/TurnstileModal.vue'
 import PetWidget from './components/PetWidget.vue'
 import StudyPlanFloatingWidget from './components/user/StudyPlanFloatingWidget.vue'
 import StudyPlanModal from './components/user/StudyPlanModal.vue'
 import StudyPlanReminderModal from './components/user/StudyPlanReminderModal.vue'
+import { THEME_TOGGLE_EVENT } from './composables/useTheme'
+import { useMinimalMode } from './composables/useMinimalMode'
 import { useRouteTransition } from './composables/useRouteTransition'
+import { usePracticeStore } from './stores/practice'
 import { useStudyPlanStore } from './stores/studyPlan'
 
 // ========== 主题切换逻辑（默认暗色夜间主题） ==========
@@ -37,12 +41,38 @@ watch(
     { immediate: true },
 )
 
+const route = useRoute()
 const routeTransition = useRouteTransition()
+const { isMinimalActive } = useMinimalMode()
+const practiceStore = usePracticeStore()
 const studyPlanStore = useStudyPlanStore()
 const isVeilActive = computed(() => routeTransition.veilPhase.value === 'active')
+const isCalmDrill = computed(() => route.name === 'practice-drill' && practiceStore.calmFocus)
+const petEnabled = import.meta.env.VITE_PET_ENABLED !== 'false'
+
+watch(
+    isMinimalActive,
+    (active) => {
+      if (typeof document === 'undefined') return
+      if (active) document.documentElement.setAttribute('data-minimal', '1')
+      else document.documentElement.removeAttribute('data-minimal')
+    },
+    { immediate: true },
+)
+
+watch(
+    isCalmDrill,
+    (active) => {
+      if (typeof document === 'undefined') return
+      if (active) document.documentElement.setAttribute('data-calm-drill', '1')
+      else document.documentElement.removeAttribute('data-calm-drill')
+    },
+    { immediate: true },
+)
 
 onMounted(() => {
   studyPlanStore.startTicker()
+  window.addEventListener(THEME_TOGGLE_EVENT, toggleTheme)
   // 用户未手动锁定主题时，仅在系统显式切换主题事件触发时同步
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
   mq.addEventListener('change', (e) => {
@@ -54,6 +84,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   studyPlanStore.stopTicker()
+  window.removeEventListener(THEME_TOGGLE_EVENT, toggleTheme)
+  if (typeof document !== 'undefined') {
+    document.documentElement.removeAttribute('data-calm-drill')
+    document.documentElement.removeAttribute('data-minimal')
+  }
 })
 </script>
 
@@ -72,9 +107,13 @@ onBeforeUnmount(() => {
     <StudyPlanFloatingWidget />
     <StudyPlanModal />
     <StudyPlanReminderModal />
+    <TurnstileModal />
 
-    <!-- 桌宠挂件：切页幕布展开期间优雅淡隐，避免气泡遮挡幕布中央徽标，揭幕时同步淡回 -->
-    <PetWidget :class="{ 'pet-behind-veil': isVeilActive }" />
+    <!-- 桌宠挂件：切页幕布展开、沉静刷题或极简模式期间优雅淡隐，避免分散注意力 -->
+    <PetWidget
+      v-if="petEnabled"
+      :class="{ 'pet-behind-veil': isVeilActive || isCalmDrill || isMinimalActive }"
+    />
   </div>
 </template>
 
@@ -249,6 +288,35 @@ body::before {
 .pet-widget.pet-behind-veil {
   opacity: 0;
   pointer-events: none !important;
+}
+
+/* 沉静式黑白极简刷题期间：隐藏顶部悬浮导航、悬浮计划小窗与页面光晕，还屏幕于题目本身 */
+.app-header {
+  transition:
+    background 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease !important;
+}
+
+.plan-float {
+  transition: opacity 200ms ease;
+}
+
+html[data-calm-drill='1'] .app-header {
+  opacity: 0 !important;
+  transform: translate(-50%, -140%) !important;
+  pointer-events: none !important;
+}
+
+html[data-calm-drill='1'] .plan-float {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html[data-calm-drill='1'] body::before {
+  opacity: 0 !important;
 }
 
 .main-content {

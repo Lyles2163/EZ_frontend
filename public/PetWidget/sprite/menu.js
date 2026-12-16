@@ -63,9 +63,18 @@ Object.assign(PetSprite.prototype, {
       if (this.sleeping) tools.push({ label: '起来', action: 'wake', hint: S.SLEEP_HOTKEY_HINT });
       else tools.push({ label: '睡觉', action: 'sleep', hint: S.SLEEP_HOTKEY_HINT });
     }
-    // 动作树之后是维护类：浏览器模式隐藏仅 Electron 生效的「显示位置」，把「重载配置」改为安全刷新挂件。
+    // 动作树之后是维护类：浏览器模式提供独立的「桌宠大小（小/中/大）」与「隐藏桌宠（收入精灵球）」。
     const tail = IS_BROWSER_MODE
       ? [
+          {
+            label: '桌宠大小',
+            children: [
+              { label: '小', action: 'set-size-preset', preset: 'sm', hint: currentSizePreset === 'sm' ? '当前' : '' },
+              { label: '中', action: 'set-size-preset', preset: 'md', hint: currentSizePreset === 'md' ? '当前' : '' },
+              { label: '大', action: 'set-size-preset', preset: 'lg', hint: currentSizePreset === 'lg' ? '当前' : '' },
+            ],
+          },
+          { label: '隐藏桌宠', action: 'hide-pet' },
           { label: '刷新桌宠', action: 'reload' },
           { label: '回到初始位置', action: 'home' },
         ]
@@ -110,6 +119,16 @@ Object.assign(PetSprite.prototype, {
   onMenuAction(leaf, keepFacing, fromHost) {
     this.closeMenu();
     if (!leaf || typeof leaf !== 'object') return;
+    if (leaf.action === 'set-size-preset') {
+      this.applySizePreset(leaf.preset);
+      return;
+    }
+    if (leaf.action === 'hide-pet') {
+      if (IS_BROWSER_MODE && typeof this.captureIntoCapsule === 'function') {
+        this.captureIntoCapsule();
+      }
+      return;
+    }
     // 睡觉：打扰类动作在点击这一刻就拒绝——弹一句台词，什么都不执行。持锁时让路（锁=控制权交给第三方）。
     // 对话弹窗、待办面板、点播动画都是渲染端行为，宿主闸门拦不到；两端用同一份放行判定。
     if (this.sleeping && !this.frozen && !fromHost && !S.isSleepAllowedAction(leaf.action)) {
@@ -200,6 +219,7 @@ Object.assign(PetSprite.prototype, {
       this.menuClose = null;
     }
     this.menuOpen = false;
+    if (this.ballEl) this.ballEl.classList.remove('is-menu-open');
     window.__dshPetDebug.menuOpen = false;
     this.syncInputBusy(); // 菜单关：若没有别的占用（拖拽/弹窗）则交还常规判定
     if (!this.inputBusy()) this.setInteractive(false);
@@ -300,6 +320,17 @@ Object.assign(PetSprite.prototype, {
   },
 
   showChatFromMenu(image, encoded) {
+    if (IS_BROWSER_MODE) {
+      const hr = this.hit ? this.hit.getBoundingClientRect() : null;
+      postInputState({
+        action: 'open-pet-chat',
+        anchor:
+          hr && hr.width > 0 && hr.height > 0
+            ? { x: hr.left, y: hr.top, width: hr.width, height: hr.height }
+            : { x: this.pos.x, y: this.pos.y, width: this.size, height: this.height },
+      });
+      return;
+    }
     if (this.chatMount) {
       this.chatMount.close();
       this.chatMount = null;

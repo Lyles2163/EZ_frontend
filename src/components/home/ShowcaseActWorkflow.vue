@@ -543,25 +543,38 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-@media (max-width: 820px) {
-  .workflow-split {
-    grid-template-columns: 1fr;
-    gap: 40px;
-  }
-  .electric-theatre {
-    order: -1;
-  }
-}
-
-@media (max-width: 767px) {
+@media (max-width: 959px) {
   .apple-act {
-    padding: 96px 20px 116px;
+    padding: 96px 20px 112px;
   }
   .apple-header {
     margin-bottom: 48px;
   }
+  .workflow-split {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+  .electric-theatre {
+    order: -1;
+  }
+  .electric-canvas-wrap {
+    max-width: min(360px, 88vw);
+    height: clamp(220px, 56vw, 330px);
+  }
+}
+
+@media (max-width: 639px) {
+  .apple-act {
+    padding: 64px 16px 76px;
+  }
+  .apple-header {
+    margin-bottom: 32px;
+  }
   .timeline-item {
-    padding: 18px 8px 18px 20px;
+    padding: 16px 8px 16px 18px;
+  }
+  .timeline-title {
+    font-size: 17px;
   }
 }
 </style>

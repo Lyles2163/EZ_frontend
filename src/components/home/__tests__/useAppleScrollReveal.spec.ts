@@ -3,6 +3,7 @@ import {
   computeAppleMotionStyle,
   computeElementMetrics,
   computeHeroExitProgress,
+  computeMotionScaleForViewport,
   computeScrollTravel,
   computeSectionReveal,
   computeSectionScrubProgress,
@@ -170,5 +171,19 @@ describe('Apple 级连续视差与双向编排曲线', () => {
     expect(resolveScrollStepIndex(0.3, 4)).toBe(1)
     expect(resolveScrollStepIndex(0.62, 4)).toBe(2)
     expect(resolveScrollStepIndex(1, 4)).toBe(3)
+  })
+
+  it('computeMotionScaleForViewport 在平板与手机视口按比例收敛水平入场位移', () => {
+    expect(computeMotionScaleForViewport(1440)).toBe(1)
+    expect(computeMotionScaleForViewport(960)).toBe(1)
+    expect(computeMotionScaleForViewport(820)).toBe(0.45)
+    expect(computeMotionScaleForViewport(640)).toBe(0.45)
+    expect(computeMotionScaleForViewport(390)).toBe(0.2)
+
+    const mid = { enter: 0.5, presence: 0.5, travel: 0 }
+    const desktopSplit = computeAppleMotionStyle('split-left', mid, 0, 1, undefined, 1)
+    const phoneSplit = computeAppleMotionStyle('split-left', mid, 0, 1, undefined, 0.2)
+    expect(desktopSplit.transform).toContain('translate3d(-56.00px,')
+    expect(phoneSplit.transform).toContain('translate3d(-11.20px,')
   })
 })

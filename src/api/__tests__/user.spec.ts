@@ -14,6 +14,7 @@ describe('user api parsers & fallback', () => {
       roleId: 'USER',
       status: 1,
       phone: '13631155285',
+      email: 'test918@163.com',
       createdAt: 1700000000000,
       lastLoginAt: 1730000000000,
       lastLoginIp: '127.0.0.1',
@@ -26,6 +27,7 @@ describe('user api parsers & fallback', () => {
 
     expect(profile.userId).toBe(10)
     expect(profile.username).toBe('test918')
+    expect(profile.email).toBe('test918@163.com')
     expect(profile.nickname).toBe('小莱')
     expect(profile.bio).toBe('每天进步一点点')
     expect(profile.school).toBe('广东东软学院')

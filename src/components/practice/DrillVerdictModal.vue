@@ -2,13 +2,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { FormattedStudyAnswer } from '../../api/practice/study'
-import type { AnswerSubmitResult, StatDelta } from '../../api/practice/types'
+import type { AnswerSubmitResult } from '../../api/practice/types'
 import { useTheme } from '../../composables/useTheme'
 import SpecularButton from '../button/SpecularButton.vue'
 import ApplePillButton from '../home/ApplePillButton.vue'
 import ShinyText from '../text/ShinyText.vue'
 import BorderGlow from '../vuebits/BorderGlow.vue'
-import AutoNextControl from './AutoNextControl.vue'
 import {
   createVerdictCountdown,
   shouldAutoAdvanceVerdict,
@@ -23,7 +22,6 @@ const props = defineProps<{
   result: AnswerSubmitResult | null
   showAnswer: boolean
   formattedAnswer: FormattedStudyAnswer | null
-  stat: StatDelta | null
   judgedTip: string | null
   selfJudgeOutcome: 'correct' | 'wrong' | null
   favorited: boolean
@@ -37,7 +35,6 @@ const emit = defineEmits<{
   next: []
   judge: [isCorrect: boolean]
   toggleFavorite: []
-  'update:autoNextSeconds': [seconds: number]
 }>()
 
 const theme = useTheme()
@@ -160,6 +157,8 @@ const nextBtnStyle = computed(() =>
 
 const revealedResult = computed(() => (props.showAnswer ? props.result : null))
 
+const analysisText = computed(() => (revealedResult.value?.analysis ?? '').trim())
+
 interface ParsedAnswerDetail {
   key: string | null
   text: string
@@ -173,6 +172,21 @@ const parsedAnswerDetails = computed<ParsedAnswerDetail[]>(() => {
     return { key: null, text: raw }
   })
 })
+
+const singleInlineOption = computed<ParsedAnswerDetail | null>(() => {
+  if (
+    parsedAnswerDetails.value.length === 1
+    && parsedAnswerDetails.value[0]?.key
+    && parsedAnswerDetails.value[0].key === props.formattedAnswer?.headline
+  ) {
+    return parsedAnswerDetails.value[0]
+  }
+  return null
+})
+
+const isEssayReference = computed(() =>
+  props.formattedAnswer?.headline === '参考答案' && parsedAnswerDetails.value.length > 0,
+)
 
 const countdownState = ref<VerdictCountdownState>({
   running: false,
@@ -221,10 +235,6 @@ function togglePause(): void {
   else countdown.pause()
 }
 
-function percent(accuracy: number): string {
-  return `${Math.round(accuracy * 10000) / 100}%`
-}
-
 function isEditableTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
   if (!el) return false
@@ -236,6 +246,7 @@ function onWindowKeydown(event: KeyboardEvent): void {
   if (!props.open) return
   if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
     handleClose()
     return
   }
@@ -332,10 +343,10 @@ onBeforeUnmount(() => {
                     <svg v-if="tone === 'is-correct'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M5 13l4.5 4.5L19 7" />
                     </svg>
-                    <svg v-else-if="tone === 'is-pending'" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <svg v-else-if="tone === 'is-pending'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
                     </svg>
-                    <svg v-else viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
                     </svg>
                   </span>
@@ -380,12 +391,12 @@ onBeforeUnmount(() => {
               </header>
 
               <div class="verdict-body">
-                <!-- 裁定七：待自评时严格隐藏参考答案与解析 -->
+                <!-- 待自评时严格隐藏参考答案与解析 -->
                 <template v-if="canJudge">
                   <div class="judge-guide">
                     <p class="judge-guide-title">主观题自评后再核对标准解析</p>
                     <p class="judge-guide-desc">
-                      请先依据你的作答思路选择判分结果。确认后将立即展开参考答案与题目解析：自评答对将按设定秒数自动切题，自评答错将保持停留便于复盘。
+                      请先依据你的作答思路选择判分结果。确认后将立即展开参考答案与答案解析。
                     </p>
                   </div>
 
@@ -448,114 +459,98 @@ onBeforeUnmount(() => {
                   </div>
                 </template>
 
-                <!-- 已出结果态 -->
+                <!-- 已出结果态：精简答案条 + 重点突出答案解析 -->
                 <template v-else>
-                  <section v-if="revealedResult && formattedAnswer" class="answer-card">
-                    <div class="card-head-row">
+                  <section v-if="revealedResult && formattedAnswer" class="answer-strip">
+                    <!-- 单选等单选项场景：一行紧凑呈现正确答案与选项文案 -->
+                    <div v-if="singleInlineOption" class="answer-inline-row">
                       <span class="section-pill">
-                        <i class="section-dot section-dot--ok" aria-hidden="true" />
+                        <i class="section-dot" aria-hidden="true" />
                         正确答案
                       </span>
-                      <strong class="answer-headline">{{ formattedAnswer.headline }}</strong>
+                      <span class="option-key option-key--prominent">{{ singleInlineOption.key }}</span>
+                      <span class="answer-inline-text">{{ singleInlineOption.text }}</span>
                     </div>
 
-                    <ul v-if="parsedAnswerDetails.length" class="answer-details">
-                      <li v-for="(item, i) in parsedAnswerDetails" :key="i" class="answer-detail-row">
-                        <span v-if="item.key" class="option-key">{{ item.key }}</span>
-                        <span class="option-text">{{ item.text }}</span>
-                      </li>
-                    </ul>
+                    <!-- 多选 / 判断 / 填空 / 主观参考答案 -->
+                    <template v-else>
+                      <div class="answer-strip-head">
+                        <span class="section-pill">
+                          <i class="section-dot" aria-hidden="true" />
+                          {{ isEssayReference ? '参考答案' : '正确答案' }}
+                        </span>
+                        <strong v-if="!isEssayReference" class="answer-headline">
+                          {{ formattedAnswer.headline }}
+                        </strong>
+                      </div>
+
+                      <ul v-if="parsedAnswerDetails.length" class="answer-details">
+                        <li v-for="(item, i) in parsedAnswerDetails" :key="i" class="answer-detail-row">
+                          <span v-if="item.key" class="option-key">{{ item.key }}</span>
+                          <span class="option-text">{{ item.text }}</span>
+                        </li>
+                      </ul>
+                    </template>
                   </section>
 
-                  <section v-if="revealedResult?.analysis" class="analysis-card">
-                    <div class="card-kicker">
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                      </svg>
-                      <span>题目解析</span>
+                  <!-- 视觉核心：答案解析卡片 -->
+                  <section v-if="revealedResult" class="analysis-hero" aria-label="答案解析">
+                    <div class="analysis-head">
+                      <div class="analysis-title-group">
+                        <span class="analysis-icon" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                            <path d="M8.5 7.5h7M8.5 11.5h5.5" />
+                          </svg>
+                        </span>
+                        <h3 class="analysis-heading">答案解析</h3>
+                      </div>
+                      <span class="analysis-tag">
+                        {{ tone === 'is-wrong' ? '重点复盘' : '解析要点' }}
+                      </span>
                     </div>
-                    <p class="analysis-text">{{ revealedResult.analysis }}</p>
+
+                    <p v-if="analysisText" class="analysis-text">{{ analysisText }}</p>
+                    <p v-else class="analysis-empty">本题暂未录入文字解析，可结合上方正确答案进行复盘。</p>
                   </section>
 
                   <div v-if="!revealedResult && judgedTip" class="tip-box">
                     <strong class="tip-title">{{ judgedTip }}</strong>
                     <p class="tip-desc">该题为刷新前的历史待自评记录，自评结果已同步更新至答题卡与统计。</p>
                   </div>
-
-                  <div v-if="stat" class="stat-grid" aria-label="科目累计作答统计">
-                    <div class="stat-cell">
-                      <span class="stat-label">科目累计</span>
-                      <strong class="stat-val">{{ stat.total }} 题</strong>
-                    </div>
-                    <div class="stat-cell">
-                      <span class="stat-label">答对</span>
-                      <strong class="stat-val stat-ok">{{ stat.correct }}</strong>
-                    </div>
-                    <div class="stat-cell">
-                      <span class="stat-label">答错</span>
-                      <strong class="stat-val stat-bad">{{ stat.wrong }}</strong>
-                    </div>
-                    <div class="stat-cell">
-                      <span class="stat-label">正确率</span>
-                      <strong class="stat-val stat-acc">{{ percent(stat.accuracy) }}</strong>
-                    </div>
-                  </div>
                 </template>
               </div>
 
-              <footer class="verdict-foot">
-                <!-- 答对倒计时状态条 -->
-                <div v-if="countdownState.running" class="countdown-box">
-                  <div class="countdown-row">
+              <footer class="verdict-foot" :class="{ 'has-countdown': countdownState.running }">
+                <!-- 仅在自动切题倒计时进行中展示轻量进度条与暂停按钮 -->
+                <template v-if="countdownState.running">
+                  <div class="countdown-edge-track" aria-hidden="true">
+                    <div
+                      class="countdown-edge-fill"
+                      :class="{ 'is-paused': countdownState.paused }"
+                      :style="{ transform: `scaleX(${countdownState.progress})` }"
+                    />
+                  </div>
+                  <div class="countdown-strip">
                     <span class="countdown-text">
                       <i class="status-pulse" :class="{ 'is-paused': countdownState.paused }" aria-hidden="true" />
                       <template v-if="countdownState.paused">
                         已暂停自动切题 · 剩余 <b>{{ countdownState.remainingSeconds }}s</b>
                       </template>
                       <template v-else>
-                        <b>{{ countdownState.remainingSeconds }}s</b> 后自动关闭并进入下一题
+                        <b>{{ countdownState.remainingSeconds }}s</b> 后自动进入下一题
                       </template>
                     </span>
-                    <ApplePillButton
-                      :theme="theme"
-                      variant="ghost"
-                      size="sm"
-                      :accent-color="countdownState.paused ? '#fbbf24' : '#34d399'"
-                      class="pause-pill-btn"
+                    <button
+                      type="button"
+                      class="countdown-toggle-btn"
                       @click="togglePause"
                     >
-                      {{ countdownState.paused ? '继续倒计时' : '暂停倒计时' }}
-                    </ApplePillButton>
+                      {{ countdownState.paused ? '继续' : '暂停' }}
+                    </button>
                   </div>
-                  <div class="countdown-track" aria-hidden="true">
-                    <div
-                      class="countdown-fill"
-                      :class="{ 'is-paused': countdownState.paused }"
-                      :style="{ transform: `scaleX(${countdownState.progress})` }"
-                    />
-                  </div>
-                </div>
-
-                <div v-else-if="!canJudge && effectiveIsCorrect === false" class="stay-banner stay-banner--wrong">
-                  <span class="stay-dot" aria-hidden="true" />
-                  <span>答错已为你停留，看完解析后可手动进入下一题</span>
-                </div>
-                <div v-else-if="!canJudge && effectiveIsCorrect === true && allowAutoNext && autoNextSeconds === 0" class="stay-banner">
-                  <span class="stay-dot" aria-hidden="true" />
-                  <span>已设为手动切题，点击「下一题」或按 Enter 继续</span>
-                </div>
-                <div v-else-if="!canJudge && !allowAutoNext" class="stay-banner">
-                  <span class="stay-dot" aria-hidden="true" />
-                  <span>回看解析模式，不会自动跳转</span>
-                </div>
-
-                <!-- 快捷调整答对自动切题秒数（JellyRadio） -->
-                <AutoNextControl
-                  :model-value="autoNextSeconds"
-                  variant="inline"
-                  @update:model-value="emit('update:autoNextSeconds', $event)"
-                />
+                </template>
 
                 <div class="foot-actions">
                   <div class="foot-left">
@@ -661,7 +656,7 @@ onBeforeUnmount(() => {
   --text-secondary: #dbe4f0;
   --text-muted: #94a3b8;
   --p-surface: #0d1220;
-  --p-surface-2: #151e33;
+  --p-surface-2: #141d31;
   --p-surface-hover: #1e2a45;
   --p-border: rgba(148, 163, 184, 0.16);
   --p-border-strong: rgba(203, 213, 225, 0.28);
@@ -671,14 +666,14 @@ onBeforeUnmount(() => {
   --p-wrong: #fb7185;
   --p-pending: #fbbf24;
   --v-glass: rgba(255, 255, 255, 0.036);
-  --v-glass-strong: rgba(255, 255, 255, 0.06);
+  --v-glass-strong: rgba(255, 255, 255, 0.065);
 
   background: rgba(4, 7, 16, 0.72);
 }
 
 .verdict-modal-wrap {
   position: relative;
-  width: min(636px, calc(100vw - 28px));
+  width: min(660px, calc(100vw - 28px));
   max-width: 100%;
 }
 
@@ -695,7 +690,7 @@ onBeforeUnmount(() => {
 .verdict-dialog {
   --tone-color: var(--p-accent);
   position: relative;
-  max-height: min(86vh, 750px);
+  max-height: min(86vh, 740px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -707,13 +702,13 @@ onBeforeUnmount(() => {
 .verdict-dialog.is-wrong { --tone-color: var(--p-wrong); }
 .verdict-dialog.is-pending { --tone-color: var(--p-pending); }
 
-/* 顶部柔和氛围光晕：替代平庸的 4px 顶条 */
+/* 顶部柔和语义光晕（绿/红/琥珀） */
 .verdict-aura {
   position: absolute;
   top: -84px;
   left: -40px;
   right: -40px;
-  height: 200px;
+  height: 196px;
   pointer-events: none;
   background: radial-gradient(
     ellipse 62% 72% at 22% 18%,
@@ -731,6 +726,7 @@ onBeforeUnmount(() => {
   );
 }
 
+/* ============ 顶部判分头部 ============ */
 .verdict-head {
   position: relative;
   z-index: 1;
@@ -739,22 +735,22 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-  padding: 22px 24px 16px;
+  padding: 18px 24px 15px;
   border-bottom: 1px solid var(--p-border);
 }
 
 .head-main {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 14px;
   min-width: 0;
 }
 
 .verdict-badge {
   flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
   background: linear-gradient(
@@ -773,11 +769,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .head-eyebrow {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
   color: color-mix(in srgb, var(--tone-color) 78%, var(--text-muted));
@@ -786,10 +782,10 @@ onBeforeUnmount(() => {
 
 .verdict-title {
   margin: 0;
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.2;
+  line-height: 1.22;
 }
 
 .head-sub {
@@ -803,7 +799,7 @@ onBeforeUnmount(() => {
 }
 
 .meta-chip {
-  padding: 2px 9px;
+  padding: 1.5px 8px;
   border-radius: 999px;
   background: var(--v-glass-strong);
   border: 1px solid var(--p-border);
@@ -851,13 +847,14 @@ onBeforeUnmount(() => {
   background: var(--v-glass-strong);
 }
 
+/* ============ 主内容区：精简答案 + 答案解析核心区 ============ */
 .verdict-body {
   position: relative;
   z-index: 1;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 24px;
+  padding: 18px 24px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -964,31 +961,44 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 
-/* ============ 正确答案与解析卡片 ============ */
-.answer-card {
-  padding: 16px 18px;
-  border-radius: 18px;
-  background: linear-gradient(
-    180deg,
-    var(--v-glass-strong) 0%,
-    var(--v-glass) 100%
-  );
-  border: 1px solid var(--p-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+/* ============ 精简正确答案条 ============ */
+.answer-strip {
+  padding: 12px 16px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--p-correct) 5%, var(--v-glass));
+  border: 1px solid color-mix(in srgb, var(--p-correct) 22%, var(--p-border));
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
-.card-head-row {
+.answer-inline-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.answer-inline-text {
+  min-width: 0;
+  flex: 1 1 200px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.answer-strip-head {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
 
 .section-pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1010,28 +1020,28 @@ onBeforeUnmount(() => {
 }
 
 .answer-headline {
-  font-size: 19px;
+  font-size: 16.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: var(--text-primary);
+  color: var(--p-correct);
   word-break: break-word;
 }
 
 .answer-details {
   margin: 0;
-  padding: 10px 0 0;
-  border-top: 1px solid var(--p-border);
+  padding: 9px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--p-correct) 16%, var(--p-border));
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .answer-detail-row {
   display: flex;
   align-items: baseline;
   gap: 9px;
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.58;
   color: var(--text-secondary);
   white-space: pre-wrap;
@@ -1044,13 +1054,20 @@ onBeforeUnmount(() => {
   place-items: center;
   min-width: 22px;
   height: 22px;
-  padding: 0 5px;
+  padding: 0 6px;
   border-radius: 7px;
   font-size: 12px;
-  font-weight: 750;
-  background: color-mix(in srgb, var(--p-correct) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--p-correct) 30%, transparent);
+  font-weight: 800;
+  background: color-mix(in srgb, var(--p-correct) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--p-correct) 34%, transparent);
   color: var(--p-correct);
+}
+
+.option-key--prominent {
+  min-width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 
 .option-text {
@@ -1058,33 +1075,104 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
-.analysis-card {
-  padding: 14px 18px;
-  border-radius: 16px;
-  background: var(--v-glass);
-  border: 1px solid var(--p-border);
+/* ============ 视觉核心：答案解析卡片 ============ */
+.analysis-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 20px 22px 23px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--tone-color) 5%, var(--p-surface-2));
+  border: 1px solid color-mix(in srgb, var(--tone-color) 26%, var(--p-border));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 24px -16px color-mix(in srgb, var(--tone-color) 45%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
-.card-kicker {
+.verdict-backdrop.is-dark .analysis-hero {
+  background: color-mix(in srgb, var(--tone-color) 7%, var(--p-surface-2));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 28px -18px color-mix(in srgb, var(--tone-color) 42%, transparent);
+}
+
+.analysis-hero::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 0;
+  width: 3.5px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(
+    180deg,
+    var(--tone-color) 0%,
+    color-mix(in srgb, var(--tone-color) 45%, transparent) 100%
+  );
+}
+
+.analysis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.analysis-title-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 9px;
+}
+
+.analysis-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--tone-color) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone-color) 32%, transparent);
+  color: var(--tone-color);
+}
+
+.analysis-heading {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+
+.analysis-tag {
+  padding: 2.5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
+  background: color-mix(in srgb, var(--tone-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone-color) 26%, transparent);
+  color: var(--tone-color);
 }
 
 .analysis-text {
   margin: 0;
-  font-size: 14.5px;
-  line-height: 1.78;
-  color: var(--text-secondary);
+  font-size: 15.5px;
+  font-weight: 450;
+  line-height: 1.85;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.analysis-empty {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-muted);
 }
 
 .tip-box {
@@ -1107,46 +1195,12 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 
-/* ============ 科目统计条 ============ */
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.stat-cell {
-  padding: 9px 12px;
-  border-radius: 13px;
-  background: var(--v-glass);
-  border: 1px solid var(--p-border);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.stat-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.stat-val {
-  font-size: 14.5px;
-  font-weight: 750;
-  color: var(--text-primary);
-}
-
-.stat-ok { color: var(--p-correct); }
-.stat-bad { color: var(--p-wrong); }
-.stat-acc { color: var(--p-accent); }
-
-/* ============ 底部倒计时与操作栏 ============ */
+/* ============ 精简底部操作栏 ============ */
 .verdict-foot {
   position: relative;
   z-index: 1;
   flex: none;
-  padding: 14px 24px 20px;
+  padding: 14px 24px 18px;
   border-top: 1px solid var(--p-border);
   background: linear-gradient(
     180deg,
@@ -1155,20 +1209,36 @@ onBeforeUnmount(() => {
   );
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
-.countdown-box {
-  padding: 10px 14px;
-  border-radius: 15px;
-  background: color-mix(in srgb, var(--p-correct) 9%, var(--v-glass));
-  border: 1px solid color-mix(in srgb, var(--p-correct) 26%, var(--p-border));
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
+.verdict-foot.has-countdown {
+  padding-top: 12px;
 }
 
-.countdown-row {
+.countdown-edge-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: color-mix(in srgb, var(--p-correct) 14%, transparent);
+  overflow: hidden;
+}
+
+.countdown-edge-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--p-correct), #38bdf8);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.countdown-edge-fill.is-paused {
+  background: var(--p-pending);
+}
+
+.countdown-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1179,7 +1249,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -1202,57 +1272,24 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 8px var(--p-pending);
 }
 
-.pause-pill-btn {
-  height: 30px !important;
-  padding: 0 13px !important;
-  font-size: 12px !important;
-}
-
-.countdown-track {
-  height: 4px;
+.countdown-toggle-btn {
+  height: 24px;
+  padding: 0 10px;
   border-radius: 999px;
-  background: var(--p-border);
-  overflow: hidden;
-}
-
-.countdown-fill {
-  height: 100%;
-  width: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--p-correct), #38bdf8);
-  transform-origin: left center;
-  will-change: transform;
-}
-
-.countdown-fill.is-paused {
-  background: var(--p-pending);
-}
-
-.stay-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 13px;
-  border-radius: 13px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
+  border: 1px solid var(--p-border-strong);
   background: var(--v-glass);
-  border: 1px solid var(--p-border);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
 
-.stay-banner--wrong {
-  background: color-mix(in srgb, var(--p-wrong) 10%, var(--v-glass));
-  border-color: color-mix(in srgb, var(--p-wrong) 28%, var(--p-border));
-  color: color-mix(in srgb, var(--p-wrong) 82%, var(--text-primary));
-  font-weight: 600;
-}
-
-.stay-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
+.countdown-toggle-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--p-correct);
+  background: var(--v-glass-strong);
 }
 
 .foot-actions {
@@ -1261,7 +1298,6 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding-top: 2px;
 }
 
 .foot-left,
@@ -1340,19 +1376,22 @@ onBeforeUnmount(() => {
 
 @media (max-width: 600px) {
   .verdict-head {
-    padding: 18px 16px 14px;
+    padding: 16px 16px 13px;
   }
   .verdict-body {
-    padding: 14px 16px;
+    padding: 14px 16px 16px;
+  }
+  .analysis-hero {
+    padding: 15px 16px 18px 19px;
+  }
+  .analysis-text {
+    font-size: 15px;
   }
   .verdict-foot {
     padding: 12px 16px 16px;
   }
   .judge-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .kbd-hint {
     display: none;

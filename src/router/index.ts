@@ -65,6 +65,12 @@ const router = createRouter({
       meta: { title: '登录' }
     },
     {
+      path: '/oauth/callback/:provider',
+      name: 'oauth-callback',
+      component: () => import('../views/OAuthCallback.vue'),
+      meta: { title: '第三方登录' }
+    },
+    {
       path: '/user',
       name: 'user',
       component: loadUser,
@@ -107,6 +113,11 @@ const router = createRouter({
           path: 'manage',
           name: 'practice-manage',
           component: () => import('../views/Practice/Manage.vue'),
+        },
+        {
+          path: 'delete',
+          name: 'practice-delete',
+          component: () => import('../views/Practice/SubjectDelete.vue'),
         },
         {
           path: 'oj',

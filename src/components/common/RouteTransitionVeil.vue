@@ -1,7 +1,7 @@
 <!-- src/components/common/RouteTransitionVeil.vue -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouteTransition } from '../../composables/useRouteTransition'
+import { ROUTE_TRANSITION_TIMING, useRouteTransition } from '../../composables/useRouteTransition'
 import { useTheme } from '../../composables/useTheme'
 
 const transition = useRouteTransition()
@@ -16,10 +16,17 @@ const accent = computed(() =>
 const isShown = computed(() => transition.veilPhase.value !== 'idle')
 const isLeaving = computed(() => transition.veilPhase.value === 'leaving')
 
-const veilStyle = computed(() => ({
-  '--veil-accent': accent.value,
-  '--veil-cycle': `${transition.cycleDurationMs.value}ms`,
-}))
+const veilStyle = computed(() => {
+  const totalMs = transition.cycleDurationMs.value
+  const singleMs = Math.min(totalMs, ROUTE_TRANSITION_TIMING.VEIL_SINGLE_CYCLE_MS)
+  const cycles = Math.max(1, Math.round(totalMs / Math.max(1, singleMs)))
+  return {
+    '--veil-accent': accent.value,
+    '--veil-cycle': `${totalMs}ms`,
+    '--veil-single-cycle': `${singleMs}ms`,
+    '--veil-min-cycles': String(cycles),
+  }
+})
 
 const beamFillStyle = computed(() => ({
   transform: `scaleX(${Math.max(0, Math.min(100, transition.beamProgress.value)) / 100})`,
@@ -284,17 +291,17 @@ const materialLabel = computed(() => (theme.value === 'dark' ? 'OBSIDIAN GLASS' 
 
 .ez-prism-arc {
   transform-origin: 40px 40px;
-  animation: ez-prism-single-cycle var(--veil-cycle, 560ms) cubic-bezier(0.65, 0, 0.35, 1) 1 forwards;
+  animation: ez-prism-single-cycle var(--veil-single-cycle, 560ms) cubic-bezier(0.65, 0, 0.35, 1) var(--veil-min-cycles, 2) forwards;
 }
 
-/* 超过第一周期后从 0deg (= 360deg) 无缝切入巡航，零角度跳变 */
+/* 超过最少周期后从 0deg (= 360deg×N) 无缝切入巡航，零角度跳变 */
 .ez-route-veil.is-slow .ez-prism-arc {
   animation: ez-prism-cruise 920ms cubic-bezier(0.55, 0.08, 0.45, 0.92) infinite;
 }
 
 .ez-prism-core {
   transform-origin: 40px 40px;
-  animation: ez-core-single-cycle var(--veil-cycle, 560ms) ease-in-out 1 forwards;
+  animation: ez-core-single-cycle var(--veil-single-cycle, 560ms) ease-in-out var(--veil-min-cycles, 2) forwards;
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), filter 140ms ease;
 }
 
@@ -340,7 +347,7 @@ const materialLabel = computed(() => (theme.value === 'dark' ? 'OBSIDIAN GLASS' 
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: ez-title-shine var(--veil-cycle, 560ms) cubic-bezier(0.4, 0, 0.2, 1) 1 forwards;
+  animation: ez-title-shine var(--veil-single-cycle, 560ms) cubic-bezier(0.4, 0, 0.2, 1) var(--veil-min-cycles, 2) forwards;
 }
 
 .ez-route-veil.is-slow .ez-veil-title {
@@ -366,7 +373,7 @@ const materialLabel = computed(() => (theme.value === 'dark' ? 'OBSIDIAN GLASS' 
   border-radius: 999px 0 0 999px;
   transform-origin: left center;
   background: linear-gradient(90deg, var(--veil-accent) 0%, color-mix(in srgb, var(--veil-accent) 55%, var(--text-primary)) 100%);
-  animation: ez-track-base calc(var(--veil-cycle, 560ms) * 0.78) cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+  animation: ez-track-base calc(var(--veil-cycle, 1120ms) * 0.86) cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
 }
 
 .ez-veil-track-cap {

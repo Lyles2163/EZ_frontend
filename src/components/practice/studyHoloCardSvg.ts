@@ -14,6 +14,10 @@ export interface StudyHoloCardRenderOptions {
   mastered: boolean
   cardPosition: number
   totalCards: number
+  /** 纯净无条纹模式：去掉点阵网纹、虚线内框、四角准星与渐变光晕，呈现干净平整的阅读卡面 */
+  plain?: boolean
+  /** 沉静黑白极简模式：全卡面采用高对比度黑白墨纸色板，去除彩色强调 */
+  monochrome?: boolean
 }
 
 const SVG_W = 1200
@@ -100,7 +104,12 @@ function toDataUri(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
-function diffColors(difficulty: number | null, isDark: boolean): { bg: string; fg: string } {
+function diffColors(difficulty: number | null, isDark: boolean, monochrome = false): { bg: string; fg: string } {
+  if (monochrome) {
+    return isDark
+      ? { bg: 'rgba(255,255,255,0.09)', fg: '#d4d4d8' }
+      : { bg: 'rgba(9,9,11,0.06)', fg: '#3f3f46' }
+  }
   if (difficulty === 1) {
     return isDark
       ? { bg: 'rgba(34,197,94,0.18)', fg: '#4ade80' }
@@ -132,56 +141,112 @@ export function buildStudyHoloCardSvg(
   opts: StudyHoloCardRenderOptions,
 ): StudyHoloCardSvgResult {
   const isDark = theme === 'dark'
-  const palette = isDark
-    ? {
-        bgTop: '#1d2942',
-        bgMid: '#162036',
-        bgBottom: '#111a2c',
-        accent: '#34d399',
-        accent2: '#38bdf8',
-        accentSoft: 'rgba(52,211,153,0.20)',
-        accentBorder: 'rgba(52,211,153,0.52)',
-        frameOuter: 'rgba(203,213,225,0.26)',
-        frameInner: 'rgba(52,211,153,0.34)',
-        gridDot: 'rgba(226,232,240,0.09)',
-        panel: 'rgba(255,255,255,0.085)',
-        panelBorder: 'rgba(148,163,184,0.30)',
-        divider: 'rgba(148,163,184,0.22)',
-        ink: '#f8fafc',
-        inkSub: '#e2e8f0',
-        inkMuted: '#b8c7dc',
-        spotlightBg: 'rgba(16,185,129,0.20)',
-        spotlightBorder: 'rgba(52,211,153,0.56)',
-      }
-    : {
-        bgTop: '#ffffff',
-        bgMid: '#f9fcfb',
-        bgBottom: '#eef7f4',
-        accent: '#059669',
-        accent2: '#0284c7',
-        accentSoft: 'rgba(5,150,105,0.11)',
-        accentBorder: 'rgba(5,150,105,0.34)',
-        frameOuter: 'rgba(15,23,42,0.13)',
-        frameInner: 'rgba(5,150,105,0.24)',
-        gridDot: 'rgba(15,23,42,0.055)',
-        panel: 'rgba(255,255,255,0.82)',
-        panelBorder: 'rgba(15,23,42,0.11)',
-        divider: 'rgba(15,23,42,0.09)',
-        ink: '#0f172a',
-        inkSub: '#334155',
-        inkMuted: '#64748b',
-        spotlightBg: 'rgba(16,185,129,0.10)',
-        spotlightBorder: 'rgba(5,150,105,0.36)',
-      }
+  const isMono = Boolean(opts.monochrome)
+  const isPlain = Boolean(opts.plain || isMono)
+  const palette = isMono
+    ? isDark
+      ? {
+          bgTop: '#111111',
+          bgMid: '#111111',
+          bgBottom: '#111111',
+          accent: '#fafafa',
+          accent2: '#a1a1aa',
+          accentSoft: 'rgba(255,255,255,0.10)',
+          accentBorder: 'rgba(255,255,255,0.34)',
+          frameOuter: 'rgba(255,255,255,0.18)',
+          frameInner: 'rgba(255,255,255,0.12)',
+          gridDot: 'rgba(255,255,255,0.04)',
+          panel: 'rgba(255,255,255,0.04)',
+          panelBorder: 'rgba(255,255,255,0.16)',
+          divider: 'rgba(255,255,255,0.12)',
+          ink: '#fafafa',
+          inkSub: '#d4d4d8',
+          inkMuted: '#8a8a93',
+          spotlightBg: 'rgba(255,255,255,0.07)',
+          spotlightBorder: 'rgba(255,255,255,0.32)',
+        }
+      : {
+          bgTop: '#ffffff',
+          bgMid: '#ffffff',
+          bgBottom: '#ffffff',
+          accent: '#09090b',
+          accent2: '#52525b',
+          accentSoft: 'rgba(9,9,11,0.07)',
+          accentBorder: 'rgba(9,9,11,0.28)',
+          frameOuter: 'rgba(9,9,11,0.15)',
+          frameInner: 'rgba(9,9,11,0.08)',
+          gridDot: 'rgba(9,9,11,0.035)',
+          panel: '#f8f8f7',
+          panelBorder: 'rgba(9,9,11,0.12)',
+          divider: 'rgba(9,9,11,0.10)',
+          ink: '#09090b',
+          inkSub: '#27272a',
+          inkMuted: '#71717a',
+          spotlightBg: '#f4f4f5',
+          spotlightBorder: 'rgba(9,9,11,0.26)',
+        }
+    : isDark
+      ? {
+          bgTop: '#1d2942',
+          bgMid: '#162036',
+          bgBottom: '#111a2c',
+          accent: '#34d399',
+          accent2: '#38bdf8',
+          accentSoft: 'rgba(52,211,153,0.20)',
+          accentBorder: 'rgba(52,211,153,0.52)',
+          frameOuter: 'rgba(203,213,225,0.26)',
+          frameInner: 'rgba(52,211,153,0.34)',
+          gridDot: 'rgba(226,232,240,0.09)',
+          panel: 'rgba(255,255,255,0.085)',
+          panelBorder: 'rgba(148,163,184,0.30)',
+          divider: 'rgba(148,163,184,0.22)',
+          ink: '#f8fafc',
+          inkSub: '#e2e8f0',
+          inkMuted: '#b8c7dc',
+          spotlightBg: 'rgba(16,185,129,0.20)',
+          spotlightBorder: 'rgba(52,211,153,0.56)',
+        }
+      : {
+          bgTop: '#ffffff',
+          bgMid: '#f9fcfb',
+          bgBottom: '#eef7f4',
+          accent: '#059669',
+          accent2: '#0284c7',
+          accentSoft: 'rgba(5,150,105,0.11)',
+          accentBorder: 'rgba(5,150,105,0.34)',
+          frameOuter: 'rgba(15,23,42,0.13)',
+          frameInner: 'rgba(5,150,105,0.24)',
+          gridDot: 'rgba(15,23,42,0.055)',
+          panel: 'rgba(255,255,255,0.82)',
+          panelBorder: 'rgba(15,23,42,0.11)',
+          divider: 'rgba(15,23,42,0.09)',
+          ink: '#0f172a',
+          inkSub: '#334155',
+          inkMuted: '#64748b',
+          spotlightBg: 'rgba(16,185,129,0.10)',
+          spotlightBorder: 'rgba(5,150,105,0.36)',
+        }
 
   const indexStr = `#${String(card.index).padStart(2, '0')}`
   const posStr = `${opts.cardPosition} / ${opts.totalCards}`
   const diffLabel = difficultyText(card.difficulty)
-  const diffTone = diffColors(card.difficulty, isDark)
+  const diffTone = diffColors(card.difficulty, isDark, isMono)
   let anyTruncated = false
 
-  // ===================== 共用精密全息底框 =====================
-  const buildShell = (sideId: string, topAccent: string, body: string) => `
+  // ===================== 共用底框（支持纯净无条纹 / 全息精装双形态） =====================
+  const buildShell = (sideId: string, topAccent: string, body: string) => {
+    if (isPlain) {
+      const solidBg = isMono ? palette.bgTop : isDark ? '#162036' : '#ffffff'
+      return `
+<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${SVG_H}" viewBox="0 0 ${SVG_W} ${SVG_H}">
+  <rect width="${SVG_W}" height="${SVG_H}" rx="28" fill="${solidBg}" />
+  <rect x="14" y="14" width="${SVG_W - 28}" height="${SVG_H - 28}" rx="22" fill="none" stroke="${palette.frameOuter}" stroke-width="1.4" />
+
+  ${body}
+</svg>`.trim()
+    }
+
+    return `
 <svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${SVG_H}" viewBox="0 0 ${SVG_W} ${SVG_H}">
   <defs>
     <linearGradient id="bg-${sideId}" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -211,6 +276,7 @@ export function buildStudyHoloCardSvg(
 
   ${body}
 </svg>`.trim()
+  }
 
   // ===================== 正面：题干 + 2×2 平衡选项 =====================
   let badgeX = 64
@@ -338,6 +404,10 @@ export function buildStudyHoloCardSvg(
     `
   }
 
+  const frontFooterText = isPlain
+    ? '↻  点击卡面或按 Space 翻转查看标准答案与解析'
+    : '↻  点击全息卡面或按 Space 翻转查看标准答案与解析  ·  HOLO STUDY CARD'
+
   const frontBody = `
     ${frontPills.join('')}
     <text x="${SVG_W - 68}" y="80" text-anchor="end" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="17" font-weight="600">${escapeSvgText(rightStatus)}</text>
@@ -348,7 +418,7 @@ export function buildStudyHoloCardSvg(
     ${lowerFrontMarkup}
 
     <line x1="64" y1="${SVG_H - 76}" x2="${SVG_W - 64}" y2="${SVG_H - 76}" stroke="${palette.divider}" stroke-width="1" />
-    <text x="${SVG_W / 2}" y="${SVG_H - 42}" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="16" font-weight="600" letter-spacing="0.8">↻  点击全息卡面或按 Space 翻转查看标准答案与解析  ·  HOLO STUDY CARD</text>
+    <text x="${SVG_W / 2}" y="${SVG_H - 42}" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="16" font-weight="600" letter-spacing="0.8">${escapeSvgText(frontFooterText)}</text>
   `
 
   // ===================== 背面：标准答案 + 深度解析 =====================

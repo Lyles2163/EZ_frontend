@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import JellyRadio, { type JellyRadioItem } from '../JellyRadio.vue'
 import BorderGlow from '../vuebits/BorderGlow.vue'
 import type { UserActivity } from '../../api/user'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import type { Theme } from '../../composables/useTheme'
 import {
   buildHeatmapGrid,
@@ -24,6 +25,7 @@ const emit = defineEmits<{
 }>()
 
 const metric = ref<HeatmapMetric>('count')
+const { isMinimalActive } = useMinimalMode()
 const hoveredCell = ref<HeatmapCell | null>(null)
 const tooltipStyle = ref<{ left: string; top: string }>({ left: '0px', top: '0px' })
 const boardRef = ref<HTMLElement | null>(null)
@@ -163,13 +165,13 @@ function cellAccuracy(cell: HeatmapCell): string {
   >
     <section
       class="heatmap-card"
-      :class="[`is-${theme}`, `metric-${metric}`, { 'is-loading': loading }]"
+      :class="[`is-${theme}`, `metric-${metric}`, { 'is-loading': loading, 'is-minimal': isMinimalActive }]"
       aria-label="学习贡献日历热力图"
     >
       <!-- 顶部摘要与维度切换（对齐 GitHub 贡献图标题结构） -->
       <header class="heatmap-header">
         <div class="headline-group">
-          <div class="eyebrow">ACTIVITY HEATMAP · {{ rangeLabel }}</div>
+          <div v-if="!isMinimalActive" class="eyebrow">ACTIVITY HEATMAP · {{ rangeLabel }}</div>
           <div class="headline-row">
             <h2 class="headline-main">{{ headlineMetric }}</h2>
             <span class="headline-sep" aria-hidden="true">·</span>
@@ -178,7 +180,30 @@ function cellAccuracy(cell: HeatmapCell): string {
         </div>
 
         <div class="header-controls">
+          <div v-if="isMinimalActive" class="hm-min-seg" role="tablist" aria-label="切换热力图统计维度">
+            <button
+              type="button"
+              role="tab"
+              class="hm-min-tab"
+              :class="{ 'is-active': metric === 'count' }"
+              :aria-selected="metric === 'count'"
+              @click="metric = 'count'"
+            >
+              刷题数量
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="hm-min-tab"
+              :class="{ 'is-active': metric === 'duration' }"
+              :aria-selected="metric === 'duration'"
+              @click="metric = 'duration'"
+            >
+              学习时长
+            </button>
+          </div>
           <JellyRadio
+            v-else
             :items="metricItems"
             :value="metric"
             aria-label="切换热力图统计维度"
@@ -744,5 +769,76 @@ function cellAccuracy(cell: HeatmapCell): string {
     padding: 0 12px;
     text-align: center;
   }
+}
+
+/* 极简模式：纯净黑白灰热力图，无深蓝底与霓虹发光 */
+.heatmap-card.is-minimal {
+  --hm-ink: var(--text-primary);
+  --hm-muted: var(--text-secondary);
+  --hm-faint: var(--text-muted);
+  --hm-panel: var(--min-surface);
+  --hm-border: var(--min-border);
+  --hm-accent: var(--min-accent);
+  --hm-accent-fg: var(--min-accent-contrast);
+  --hm-l0: rgba(255, 255, 255, 0.06);
+  --hm-l1: #32353d;
+  --hm-l2: #525763;
+  --hm-l3: #9ca3af;
+  --hm-l4: #f3f4f6;
+  padding: 20px 22px;
+}
+
+.heatmap-card.is-minimal.is-light {
+  --hm-l0: #eceef1;
+  --hm-l1: #cfd4dc;
+  --hm-l2: #9ca3af;
+  --hm-l3: #4b5563;
+  --hm-l4: #18181b;
+}
+
+.heatmap-card.is-minimal .heatmap-board {
+  border-radius: 10px;
+}
+
+.heatmap-card.is-minimal .year-pill {
+  height: 32px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.heatmap-card.is-minimal .year-pill.is-active {
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.hm-min-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--min-border);
+  background: var(--min-surface);
+}
+
+.hm-min-tab {
+  appearance: none;
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hm-min-tab.is-active {
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+  font-weight: 600;
 }
 </style>

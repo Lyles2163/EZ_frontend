@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, ref, watch, type VNode, type VNodeArrayChildren } from 'vue'
 import { useRouter } from 'vue-router'
+import CountUp from '../../components/CountUp.vue'
 import AeroShards from '../../components/background/AeroShards.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
+import MinimalMoreMenu from '../../components/common/MinimalMoreMenu.vue'
 import SpecularButton from '../../components/button/SpecularButton.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
@@ -13,14 +15,17 @@ import StudyPlanPanel from '../../components/user/StudyPlanPanel.vue'
 import UserLanyardDrawer from '../../components/user/UserLanyardDrawer.vue'
 import UserProfileEditModal from '../../components/user/UserProfileEditModal.vue'
 import {
-  formatCompactDuration,
   formatDateOnlyZh,
   formatDateTimeZh,
-  formatStudyDuration,
   getBadgeTierStyle,
+  maskEmail,
   maskPhone,
   resolveLearnerRankFromSummary,
+  splitCompactDuration,
+  splitStudyDuration,
 } from '../../components/user/heatmapUtils'
+import { useMinimalMode } from '../../composables/useMinimalMode'
+import { useRouteTransition } from '../../composables/useRouteTransition'
 import { useTheme } from '../../composables/useTheme'
 import { syncUserAvatar } from '../../composables/useUserAvatar'
 import { useAuthStore } from '../../stores/auth'
@@ -43,6 +48,8 @@ const router = useRouter()
 const auth = useAuthStore()
 const studyPlanStore = useStudyPlanStore()
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
+const routeTransition = useRouteTransition()
 
 const heroPlanButtonText = computed(() => {
   const nearest = studyPlanStore.runningPlans[0]
@@ -63,6 +70,7 @@ function openPlanModalFromHero(): void {
 const showLanyard = ref(false)
 const showEditModal = ref(false)
 const showFullPhone = ref(false)
+const showFullEmail = ref(false)
 const loading = ref(true)
 const activityLoading = ref(false)
 const errorMessage = ref<string | null>(null)
@@ -80,6 +88,7 @@ const profile = ref<UserProfile>({
   roleId: jwtFallback.value.roleId || 'USER',
   status: 1,
   phone: null,
+  email: null,
   createdAt: null,
   lastLoginAt: null,
   lastLoginIp: null,
@@ -142,6 +151,11 @@ const roleDetailText = computed(() => {
 const displayedPhone = computed(() => {
   if (!profile.value.phone) return '未绑定'
   return showFullPhone.value ? profile.value.phone : maskPhone(profile.value.phone)
+})
+
+const displayedEmail = computed(() => {
+  if (!profile.value.email) return '未绑定'
+  return showFullEmail.value ? profile.value.email : maskEmail(profile.value.email)
 })
 
 const sortedSubjects = computed(() =>
@@ -231,11 +245,39 @@ watch(
   },
 )
 
+function renderKpiCount(
+  key: string,
+  to: number,
+  options: {
+    prefix?: string
+    suffix?: string
+    decimals?: number
+    separator?: string
+    duration?: number
+  } = {},
+) {
+  return h(CountUp, {
+    key,
+    from: 0,
+    to,
+    prefix: options.prefix ?? '',
+    suffix: options.suffix ?? '',
+    decimals: options.decimals,
+    separator: options.separator ?? ',',
+    duration: options.duration ?? 1.1,
+    easing: 'easeOut',
+    trigger: 'load',
+    startWhen: !loading.value && routeTransition.pageRevealed.value,
+  })
+}
+
+type KpiSlotContent = string | VNode | VNodeArrayChildren
+
 function buildKpiTile(
   eyebrow: string,
-  value: string,
-  delta: string,
-  footnote: string,
+  value: KpiSlotContent,
+  delta: KpiSlotContent,
+  footnote: KpiSlotContent,
   accentClass: string,
 ) {
   return h('div', { class: ['kpi-tile', accentClass] }, [
@@ -250,15 +292,26 @@ function buildKpiTile(
 
 const bentoItems = computed<MagicBentoItem[]>(() => {
   const s = activity.value.summary
-  const accuracyPct = `${Math.round((s.accuracyRate || 0) * 100)}%`
+  const accuracyPct = Math.round((s.accuracyRate || 0) * 100)
+  const totalDur = splitCompactDuration(s.totalDurationSeconds)
+  const weekDur = splitCompactDuration(s.weekDurationSeconds)
+  const studyDurParts = splitStudyDuration(s.totalDurationSeconds)
   return [
     {
       id: 'kpi-answered',
       content: buildKpiTile(
         '累计刷题',
-        s.totalAnswered.toLocaleString(),
-        `近7天 +${s.weekAnswered}`,
-        `答对 ${s.totalCorrect} · 模考 ${s.examSubmittedCount} 场`,
+        renderKpiCount('user-total-answered', s.totalAnswered, {
+          duration: 1.25,
+        }),
+        ['近7天 ', renderKpiCount('user-week-answered', s.weekAnswered, { prefix: '+', duration: 1.0 })],
+        [
+          '答对 ',
+          renderKpiCount('user-total-correct', s.totalCorrect, { duration: 1.0 }),
+          ' · 模考 ',
+          renderKpiCount('user-exam-submitted', s.examSubmittedCount, { duration: 0.9 }),
+          ' 场',
+        ],
         'accent-emerald',
       ),
       onClick: () => void router.push('/practice'),
@@ -267,9 +320,32 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'kpi-duration',
       content: buildKpiTile(
         '累计学习时长',
-        formatCompactDuration(s.totalDurationSeconds),
-        `近7天 ${formatCompactDuration(s.weekDurationSeconds)}`,
-        `共 ${formatStudyDuration(s.totalDurationSeconds)} · 活跃 ${s.totalActiveDays} 天`,
+        renderKpiCount(`user-total-dur-${totalDur.suffix}`, totalDur.value, {
+          suffix: totalDur.suffix,
+          decimals: totalDur.decimals,
+          duration: 1.25,
+        }),
+        [
+          '近7天 ',
+          renderKpiCount(`user-week-dur-${weekDur.suffix}`, weekDur.value, {
+            suffix: weekDur.suffix,
+            decimals: weekDur.decimals,
+            duration: 1.0,
+          }),
+        ],
+        [
+          '共 ',
+          ...studyDurParts.map((part, idx) =>
+            renderKpiCount(`user-study-dur-${idx}-${part.suffix}`, part.value, {
+              suffix: part.suffix,
+              decimals: part.decimals,
+              duration: 1.0,
+            }),
+          ),
+          ' · 活跃 ',
+          renderKpiCount('user-active-days', s.totalActiveDays, { duration: 0.9 }),
+          ' 天',
+        ],
         'accent-violet',
       ),
       onClick: () => void router.push('/practice'),
@@ -278,9 +354,13 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'kpi-streak',
       content: buildKpiTile(
         '综合正确率',
-        accuracyPct,
-        `连签 ${s.currentStreak} 天`,
-        `历史最长连续打卡 ${s.longestStreak} 天`,
+        renderKpiCount('user-accuracy', accuracyPct, {
+          suffix: '%',
+          separator: '',
+          duration: 1.25,
+        }),
+        ['连签 ', renderKpiCount('user-current-streak', s.currentStreak, { duration: 0.9 }), ' 天'],
+        ['历史最长连续打卡 ', renderKpiCount('user-longest-streak', s.longestStreak, { duration: 0.9 }), ' 天'],
         'accent-sky',
       ),
       onClick: () => void router.push('/practice'),
@@ -289,9 +369,16 @@ const bentoItems = computed<MagicBentoItem[]>(() => {
       id: 'kpi-wrong-oj',
       content: buildKpiTile(
         '待攻克错题',
-        `${s.wrongUnmasteredCount}`,
-        `OJ AC ${s.ojSolvedCount}`,
-        `已攻克 ${s.wrongMasteredCount} · 收藏 ${s.favoriteCount}`,
+        renderKpiCount('user-wrong-unmastered', s.wrongUnmasteredCount, {
+          duration: 1.25,
+        }),
+        ['OJ AC ', renderKpiCount('user-oj-solved', s.ojSolvedCount, { duration: 0.9 })],
+        [
+          '已攻克 ',
+          renderKpiCount('user-wrong-mastered', s.wrongMasteredCount, { duration: 1.0 }),
+          ' · 收藏 ',
+          renderKpiCount('user-favorite-count', s.favoriteCount, { duration: 0.9 }),
+        ],
         'accent-amber',
       ),
       onClick: () => void router.push('/practice/wrong'),
@@ -398,9 +485,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="user-page" :class="`is-${theme}`">
-    <!-- 全新丝缎极光晶带背景（AeroShards ribbon + 氛围压暗罩层，弹出工牌/弹窗时自动暂停省 GPU） -->
-    <div class="user-bg-stage" aria-hidden="true">
+  <div class="user-page" :class="[`is-${theme}`, { 'is-minimal': isMinimalActive }]">
+    <!-- 全新丝缎极光晶带背景（极简模式彻底卸载省 GPU） -->
+    <div v-if="!isMinimalActive" class="user-bg-stage" aria-hidden="true">
       <AeroShards
         :background-color="bgPalette.background"
         :shard-color="bgPalette.shard"
@@ -417,7 +504,7 @@ onBeforeUnmount(() => {
         :paused="showLanyard || showEditModal || studyPlanStore.modalOpen || Boolean(studyPlanStore.activeReminderPlan)"
       />
     </div>
-    <div class="user-bg-scrim" aria-hidden="true" />
+    <div v-if="!isMinimalActive" class="user-bg-scrim" aria-hidden="true" />
 
     <!-- 3D 个人工牌顶部伸缩抽屉（默认隐藏，点击「显示工牌」向下弹出，点击「隐藏工牌」向上收回） -->
     <UserLanyardDrawer
@@ -545,97 +632,146 @@ onBeforeUnmount(() => {
                       手机 {{ displayedPhone }}
                     </button>
                   </template>
+                  <template v-if="profile.email">
+                    <span class="meta-sep">·</span>
+                    <button
+                      type="button"
+                      class="phone-toggle"
+                      :title="showFullEmail ? '点击隐藏邮箱' : '点击查看完整邮箱'"
+                      @click="showFullEmail = !showFullEmail"
+                    >
+                      邮箱 {{ displayedEmail }}
+                    </button>
+                  </template>
                 </div>
               </div>
             </div>
 
             <div class="hero-actions">
-              <SpecularButton
-                size="md"
-                :radius="999"
-                :tint="primaryBtnStyle.tint"
-                :tint-opacity="1"
-                :blur="3"
-                :text-color="primaryBtnStyle.textColor"
-                :line-color="primaryBtnStyle.lineColor"
-                :base-color="primaryBtnStyle.baseColor"
-                :intensity="1"
-                :shine-size="14"
-                :shine-fade="42"
-                :thickness="1"
-                :speed="0.35"
-                follow-mouse
-                :proximity="220"
-                :auto-animate="false"
-                @click="showLanyard = !showLanyard"
-              >
-                <span class="action-inner">
-                  <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="4" y="5" width="16" height="16" rx="3" />
-                    <path d="M9 5V3h6v2" />
-                    <circle cx="12" cy="11.5" r="2.2" />
-                    <path d="M8.5 17c.7-1.6 2.1-2.4 3.5-2.4s2.8.8 3.5 2.4" />
-                  </svg>
-                  <span>{{ showLanyard ? '工牌已展开' : '显示工牌' }}</span>
-                </span>
-              </SpecularButton>
+              <template v-if="isMinimalActive">
+                <button
+                  type="button"
+                  class="user-min-primary-btn"
+                  @click="openPlanModalFromHero()"
+                >
+                  {{ heroPlanButtonText }}
+                </button>
+                <MinimalMoreMenu label="更多">
+                  <template #default="{ close }">
+                    <button
+                      type="button"
+                      class="min-menu-item"
+                      @click="close(); showEditModal = true"
+                    >
+                      <span>修改个人资料 / 头像</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="min-menu-item"
+                      @click="close(); showLanyard = !showLanyard"
+                    >
+                      <span>{{ showLanyard ? '收起 3D 电子工牌' : '查看 3D 电子工牌' }}</span>
+                    </button>
+                    <div class="min-menu-divider" />
+                    <button
+                      type="button"
+                      class="min-menu-item"
+                      @click="close(); loadAll(selectedYear)"
+                    >
+                      <span>刷新个人统计数据</span>
+                    </button>
+                  </template>
+                </MinimalMoreMenu>
+              </template>
 
-              <SpecularButton
-                size="md"
-                :radius="999"
-                :tint="secondaryBtnStyle.tint"
-                :tint-opacity="0.96"
-                :blur="4"
-                :text-color="secondaryBtnStyle.textColor"
-                :line-color="secondaryBtnStyle.lineColor"
-                :base-color="secondaryBtnStyle.baseColor"
-                :intensity="0.88"
-                :shine-size="12"
-                :shine-fade="38"
-                :thickness="1"
-                :speed="0.4"
-                follow-mouse
-                :proximity="220"
-                :auto-animate="false"
-                @click="showEditModal = true"
-              >
-                <span class="action-inner">
-                  <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-                  </svg>
-                  <span>修改信息</span>
-                </span>
-              </SpecularButton>
+              <template v-else>
+                <SpecularButton
+                  size="md"
+                  :radius="999"
+                  :tint="primaryBtnStyle.tint"
+                  :tint-opacity="1"
+                  :blur="3"
+                  :text-color="primaryBtnStyle.textColor"
+                  :line-color="primaryBtnStyle.lineColor"
+                  :base-color="primaryBtnStyle.baseColor"
+                  :intensity="1"
+                  :shine-size="14"
+                  :shine-fade="42"
+                  :thickness="1"
+                  :speed="0.35"
+                  follow-mouse
+                  :proximity="220"
+                  :auto-animate="false"
+                  @click="showLanyard = !showLanyard"
+                >
+                  <span class="action-inner">
+                    <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="4" y="5" width="16" height="16" rx="3" />
+                      <path d="M9 5V3h6v2" />
+                      <circle cx="12" cy="11.5" r="2.2" />
+                      <path d="M8.5 17c.7-1.6 2.1-2.4 3.5-2.4s2.8.8 3.5 2.4" />
+                    </svg>
+                    <span>{{ showLanyard ? '工牌已展开' : '显示工牌' }}</span>
+                  </span>
+                </SpecularButton>
 
-              <SpecularButton
-                size="md"
-                :radius="999"
-                :tint="secondaryBtnStyle.tint"
-                :tint-opacity="0.96"
-                :blur="4"
-                :text-color="secondaryBtnStyle.textColor"
-                :line-color="secondaryBtnStyle.lineColor"
-                :base-color="secondaryBtnStyle.baseColor"
-                :intensity="0.88"
-                :shine-size="12"
-                :shine-fade="38"
-                :thickness="1"
-                :speed="0.4"
-                follow-mouse
-                :proximity="220"
-                :auto-animate="false"
-                @click="openPlanModalFromHero()"
-              >
-                <span class="action-inner">
-                  <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="13" r="8" />
-                    <path d="M12 9v4l2.5 1.5" />
-                    <path d="M9 2h6" />
-                  </svg>
-                  <span>{{ heroPlanButtonText }}</span>
-                </span>
-              </SpecularButton>
+                <SpecularButton
+                  size="md"
+                  :radius="999"
+                  :tint="secondaryBtnStyle.tint"
+                  :tint-opacity="0.96"
+                  :blur="4"
+                  :text-color="secondaryBtnStyle.textColor"
+                  :line-color="secondaryBtnStyle.lineColor"
+                  :base-color="secondaryBtnStyle.baseColor"
+                  :intensity="0.88"
+                  :shine-size="12"
+                  :shine-fade="38"
+                  :thickness="1"
+                  :speed="0.4"
+                  follow-mouse
+                  :proximity="220"
+                  :auto-animate="false"
+                  @click="showEditModal = true"
+                >
+                  <span class="action-inner">
+                    <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
+                    <span>修改信息</span>
+                  </span>
+                </SpecularButton>
+
+                <SpecularButton
+                  size="md"
+                  :radius="999"
+                  :tint="secondaryBtnStyle.tint"
+                  :tint-opacity="0.96"
+                  :blur="4"
+                  :text-color="secondaryBtnStyle.textColor"
+                  :line-color="secondaryBtnStyle.lineColor"
+                  :base-color="secondaryBtnStyle.baseColor"
+                  :intensity="0.88"
+                  :shine-size="12"
+                  :shine-fade="38"
+                  :thickness="1"
+                  :speed="0.4"
+                  follow-mouse
+                  :proximity="220"
+                  :auto-animate="false"
+                  @click="openPlanModalFromHero()"
+                >
+                  <span class="action-inner">
+                    <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="13" r="8" />
+                      <path d="M12 9v4l2.5 1.5" />
+                      <path d="M9 2h6" />
+                    </svg>
+                    <span>{{ heroPlanButtonText }}</span>
+                  </span>
+                </SpecularButton>
+              </template>
             </div>
           </div>
 
@@ -844,12 +980,35 @@ onBeforeUnmount(() => {
                 </dd>
               </div>
               <div class="ledger-row">
+                <dt>绑定邮箱</dt>
+                <dd class="mono">
+                  <span>{{ displayedEmail }}</span>
+                  <button
+                    v-if="profile.email"
+                    type="button"
+                    class="mini-toggle"
+                    @click="showFullEmail = !showFullEmail"
+                  >
+                    {{ showFullEmail ? '隐藏' : '查看' }}
+                  </button>
+                </dd>
+              </div>
+              <div class="ledger-row">
                 <dt>最近登录</dt>
                 <dd class="mono">{{ formatDateTimeZh(profile.lastLoginAt) }}</dd>
               </div>
             </dl>
 
-            <div class="quick-grid">
+            <div v-if="isMinimalActive" class="user-min-links">
+              <button type="button" class="user-min-link" @click="router.push('/practice/wrong')">
+                错题本（{{ activity.summary.wrongUnmasteredCount }}）→
+              </button>
+              <button type="button" class="user-min-link" @click="router.push('/practice/oj')">
+                在线 OJ（AC {{ activity.summary.ojSolvedCount }}）→
+              </button>
+            </div>
+
+            <div v-else class="quick-grid">
               <button type="button" class="quick-btn is-accent" @click="showLanyard = true">
                 <span class="q-title">3D 电子工牌</span>
                 <span class="q-sub">{{ rank.badgeTier }} 评级 · 下拉弹出</span>
@@ -1697,5 +1856,143 @@ onBeforeUnmount(() => {
   .avatar-initial {
     font-size: 24px;
   }
+}
+
+.user-page.is-minimal {
+  --up-ink: var(--text-primary);
+  --up-muted: var(--text-secondary);
+  --up-faint: var(--text-muted);
+  --up-line: var(--min-border);
+  --up-surface-soft: var(--min-surface);
+  --up-surface-hover: var(--min-surface-hover);
+  padding: 20px 24px 64px;
+}
+
+.user-page.is-minimal .hero-card {
+  padding: 20px 22px;
+}
+
+.user-page.is-minimal .avatar-ring {
+  border-color: var(--min-border-strong) !important;
+  box-shadow: none !important;
+  background: var(--min-surface) !important;
+}
+
+.user-page.is-minimal .avatar-status {
+  border-color: var(--min-elevated) !important;
+}
+
+.user-page.is-minimal .subject-item:hover {
+  border-color: var(--min-border-strong) !important;
+  transform: none !important;
+}
+
+.user-page.is-minimal .inline-cta {
+  border-radius: 8px;
+  border-color: var(--min-accent);
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+}
+
+.user-page.is-minimal .pill,
+.user-page.is-minimal .level-pill,
+.user-page.is-minimal .badge-tier-pill,
+.user-page.is-minimal .role-pill {
+  background: var(--min-surface) !important;
+  border: 1px solid var(--min-border) !important;
+  color: var(--text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.user-page.is-minimal .rank-bar-bg {
+  background: var(--min-surface-2) !important;
+}
+
+.user-page.is-minimal .rank-bar-fill {
+  background: var(--min-accent) !important;
+  box-shadow: none !important;
+}
+
+.user-page.is-minimal .sync-banner {
+  background: var(--min-surface) !important;
+  border-color: var(--min-border) !important;
+  border-radius: 10px;
+}
+
+.user-page.is-minimal .sync-dot {
+  background: var(--text-secondary) !important;
+}
+
+.user-page.is-minimal :deep(.kpi-delta) {
+  background: var(--min-surface) !important;
+  border: 1px solid var(--min-border) !important;
+  color: var(--text-secondary) !important;
+}
+
+.user-page.is-minimal .acc-pill,
+.user-page.is-minimal .tag-mini {
+  background: var(--min-surface) !important;
+  border: 1px solid var(--min-border) !important;
+  color: var(--text-secondary) !important;
+}
+
+.user-page.is-minimal .subject-bar-bg {
+  background: var(--min-surface-2) !important;
+}
+
+.user-page.is-minimal .subject-bar-fill {
+  background: var(--min-accent) !important;
+}
+
+.user-page.is-minimal .text-link {
+  color: var(--text-secondary) !important;
+}
+
+.user-page.is-minimal .text-link:hover {
+  color: var(--text-primary) !important;
+}
+
+.user-min-primary-btn {
+  appearance: none;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--min-accent, var(--primary-500));
+  background: var(--min-accent, var(--primary-500));
+  color: var(--min-accent-contrast, var(--primary-contrast));
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.user-min-primary-btn:hover {
+  opacity: 0.88;
+}
+
+.user-min-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--min-border, var(--divider));
+}
+
+.user-min-link {
+  appearance: none;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--min-border, var(--divider));
+  background: var(--min-surface, transparent);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.user-min-link:hover {
+  border-color: var(--min-border-strong, var(--divider));
+  background: var(--min-surface-hover, transparent);
 }
 </style>

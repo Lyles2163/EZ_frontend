@@ -8,6 +8,8 @@
  * 契约依据：docs/superpowers/specs/2026-10-10-login-gateway-jwt-design.md
  */
 
+import { buildTurnstileHeaders } from '../services/turnstile'
+
 const BASE_URL = import.meta.env.VITE_API_BASE || '/gw'
 const TIMEOUT_MS = 15000
 
@@ -59,6 +61,8 @@ export interface RequestOptions {
   rawBody?: BodyInit
   /** 覆盖默认 15s 超时。上传要跑 embedding，几秒到几十秒都正常，15s 必然掐断 */
   timeoutMs?: number
+  /** 可选 Cloudflare Turnstile 令牌，非空时自动注入 X-Turnstile-Token 请求头 */
+  turnstileToken?: string
 }
 
 interface Envelope {
@@ -120,6 +124,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     // 网关严格判前缀：必须正好是 "Bearer "（小写或缺空格一律 401）
     if (token) headers['Authorization'] = `Bearer ${token}`
   }
+  Object.assign(headers, buildTurnstileHeaders(options.turnstileToken))
 
   let wire: BodyInit | undefined
   if (rawBody !== undefined) wire = rawBody

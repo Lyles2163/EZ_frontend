@@ -12,6 +12,7 @@ import {
 import JellyRadio, { type JellyRadioItem } from '../JellyRadio.vue'
 import EmptyState from '../practice/EmptyState.vue'
 import AuthAvatar from './AuthAvatar.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 
 const props = defineProps<{
@@ -28,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 
 const metricItems: JellyRadioItem[] = [
   { value: 'drill', label: '刷题时长榜' },
@@ -147,32 +149,85 @@ function onPeriodChange(v: string) {
 </script>
 
 <template>
-  <section class="lb-panel">
+  <section class="lb-panel" :class="{ 'is-minimal': isMinimalActive }">
     <!-- 顶部双榜切换器 -->
     <header class="lb-toolbar">
       <div class="lb-controls">
-        <JellyRadio
-          :items="metricItems"
-          :value="metric"
-          size="md"
-          :chip-color="radioPalette.chip"
-          :active-color="radioPalette.active"
-          :text-color="radioPalette.text"
-          :active-text-color="radioPalette.activeText"
-          aria-label="切换榜单维度"
-          @change="onMetricChange"
-        />
-        <JellyRadio
-          :items="periodItems"
-          :value="period"
-          size="sm"
-          :chip-color="periodPalette.chip"
-          :active-color="periodPalette.active"
-          :text-color="periodPalette.text"
-          :active-text-color="periodPalette.activeText"
-          aria-label="切换统计周期"
-          @change="onPeriodChange"
-        />
+        <template v-if="isMinimalActive">
+          <div class="lb-min-seg" role="tablist" aria-label="切换榜单维度">
+            <button
+              type="button"
+              role="tab"
+              class="lb-min-tab"
+              :class="{ 'is-active': metric === 'drill' }"
+              @click="onMetricChange('drill')"
+            >
+              刷题时长榜
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="lb-min-tab"
+              :class="{ 'is-active': metric === 'study' }"
+              @click="onMetricChange('study')"
+            >
+              学习时长榜
+            </button>
+          </div>
+          <div class="lb-min-seg" role="tablist" aria-label="切换统计周期">
+            <button
+              type="button"
+              role="tab"
+              class="lb-min-tab"
+              :class="{ 'is-active': period === 'week' }"
+              @click="onPeriodChange('week')"
+            >
+              近 7 天
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="lb-min-tab"
+              :class="{ 'is-active': period === 'month' }"
+              @click="onPeriodChange('month')"
+            >
+              近 30 天
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="lb-min-tab"
+              :class="{ 'is-active': period === 'all' }"
+              @click="onPeriodChange('all')"
+            >
+              总榜
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <JellyRadio
+            :items="metricItems"
+            :value="metric"
+            size="md"
+            :chip-color="radioPalette.chip"
+            :active-color="radioPalette.active"
+            :text-color="radioPalette.text"
+            :active-text-color="radioPalette.activeText"
+            aria-label="切换榜单维度"
+            @change="onMetricChange"
+          />
+          <JellyRadio
+            :items="periodItems"
+            :value="period"
+            size="sm"
+            :chip-color="periodPalette.chip"
+            :active-color="periodPalette.active"
+            :text-color="periodPalette.text"
+            :active-text-color="periodPalette.activeText"
+            aria-label="切换统计周期"
+            @change="onPeriodChange"
+          />
+        </template>
       </div>
 
       <div v-if="leaderboard" class="lb-summary-pills">
@@ -195,7 +250,7 @@ function onPeriodChange(v: string) {
     <!-- 专注学习计时 / 快速打卡条 -->
     <div class="focus-bar">
       <div class="focus-left">
-        <span class="focus-badge">FOCUS CHECK-IN</span>
+        <span v-if="!isMinimalActive" class="focus-badge">FOCUS CHECK-IN</span>
         <div class="focus-desc">
           <strong>学习时长打卡</strong>
           <span>刷题与班级练习自动计入「刷题时长」；看网课、背笔记等自主学习可在此实时计时或快速打卡计入「学习时长」。</span>
@@ -257,13 +312,13 @@ function onPeriodChange(v: string) {
           :class="[`place-${item.place}`, { 'is-me': item.entry.isMe }]"
         >
           <span class="podium-medal">
-            {{ item.place === 1 ? '👑 TOP 1' : item.place === 2 ? '🥈 TOP 2' : '🥉 TOP 3' }}
+            {{ isMinimalActive ? `第 ${item.place} 名` : item.place === 1 ? '👑 TOP 1' : item.place === 2 ? '🥈 TOP 2' : '🥉 TOP 3' }}
           </span>
           <AuthAvatar
             :src="item.entry.avatarUrl"
             :name="item.entry.displayName"
             :size="item.place === 1 ? 62 : 52"
-            :ring-color="item.place === 1 ? '#f59e0b' : item.place === 2 ? '#94a3b8' : '#d97706'"
+            :ring-color="isMinimalActive ? undefined : item.place === 1 ? '#f59e0b' : item.place === 2 ? '#94a3b8' : '#d97706'"
           />
           <h4 class="podium-name">
             {{ item.entry.displayName }}
@@ -726,6 +781,107 @@ function onPeriodChange(v: string) {
 .stat-acc {
   color: #10b981;
   font-weight: 600;
+}
+
+.lb-min-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--min-border);
+  background: var(--min-surface);
+}
+
+.lb-min-tab {
+  appearance: none;
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lb-min-tab:hover {
+  color: var(--text-primary);
+}
+
+.lb-min-tab.is-active {
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+  font-weight: 600;
+}
+
+.lb-panel.is-minimal .lb-pill {
+  border-radius: 8px;
+  background: var(--min-surface);
+  border-color: var(--min-border);
+  color: var(--text-secondary);
+}
+
+.lb-panel.is-minimal .lb-pill strong {
+  color: var(--text-primary);
+}
+
+.lb-panel.is-minimal .focus-bar {
+  background: var(--min-surface);
+  border-color: var(--min-border);
+  border-radius: 12px;
+}
+
+.lb-panel.is-minimal .focus-input {
+  border-radius: 8px;
+  border-color: var(--min-border);
+  background: var(--min-bg);
+}
+
+.lb-panel.is-minimal .focus-input:focus {
+  border-color: var(--min-border-strong);
+}
+
+.lb-panel.is-minimal .focus-clock {
+  border-radius: 8px;
+  border: 1px solid var(--min-border);
+  background: var(--min-bg);
+}
+
+.lb-panel.is-minimal .focus-clock.running {
+  color: var(--text-primary);
+  border-color: var(--min-border-strong);
+  box-shadow: none;
+}
+
+.lb-panel.is-minimal .focus-btn {
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.lb-panel.is-minimal .focus-btn--amber {
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+}
+
+.lb-panel.is-minimal .focus-btn--emerald {
+  background: var(--min-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--min-border-strong);
+}
+
+.lb-panel.is-minimal .preset-chip {
+  border-radius: 7px;
+  border-color: var(--min-border);
+  background: var(--min-elevated);
+  color: var(--text-secondary);
+}
+
+.lb-panel.is-minimal .preset-chip:hover:not(:disabled) {
+  border-color: var(--min-border-strong);
+  color: var(--text-primary);
 }
 
 @media (max-width: 760px) {

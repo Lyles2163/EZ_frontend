@@ -1,24 +1,26 @@
 ﻿<!-- src/views/Community/Index.vue -->
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, type VNode, type VNodeArrayChildren } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   classToneStyle,
-  formatCompactHours,
-  formatDurationZh,
+  splitCompactHours,
+  splitDurationZh,
   type AssignmentStatus,
   type ClassRole,
   type CreateAssignmentReq,
   type CreateClassReq,
   type CreatePostReq,
 } from '../../api/community'
+import CountUp from '../../components/CountUp.vue'
 import AeroShards from '../../components/background/AeroShards.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
-import JellyRadio, { type JellyRadioItem } from '../../components/JellyRadio.vue'
+import JellyRadio from '../../components/JellyRadio.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
 import EmptyState from '../../components/practice/EmptyState.vue'
+import MinimalMoreMenu from '../../components/common/MinimalMoreMenu.vue'
 import AuthAvatar from '../../components/community/AuthAvatar.vue'
 import ClassFormModal from '../../components/community/ClassFormModal.vue'
 import AssignmentPublishModal from '../../components/community/AssignmentPublishModal.vue'
@@ -28,6 +30,8 @@ import ClassLeaderboardPanel from '../../components/community/ClassLeaderboardPa
 import ClassMembersPanel from '../../components/community/ClassMembersPanel.vue'
 import MomentsFeedPanel from '../../components/community/MomentsFeedPanel.vue'
 import { useCommunity } from '../../composables/useCommunity'
+import { useMinimalMode } from '../../composables/useMinimalMode'
+import { useRouteTransition } from '../../composables/useRouteTransition'
 import { useTheme } from '../../composables/useTheme'
 import { useAuthStore } from '../../stores/auth'
 
@@ -35,8 +39,10 @@ type MainTab = 'assignments' | 'leaderboard' | 'moments' | 'members'
 
 const community = useCommunity()
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 const auth = useAuthStore()
 const router = useRouter()
+const routeTransition = useRouteTransition()
 
 const activeTab = ref<MainTab>('assignments')
 const classModalOpen = ref(false)
@@ -48,7 +54,7 @@ const publishSubmitting = ref(false)
 const practiceAssignmentId = ref<number | null>(null)
 const copiedCode = ref(false)
 
-const mainTabs = computed<JellyRadioItem[]>(() => [
+const mainTabs = computed<Array<{ value: MainTab; label: string }>>(() => [
   { value: 'assignments', label: `班级习题 (${community.assignments.value.length})` },
   { value: 'leaderboard', label: '时长排行榜' },
   { value: 'moments', label: '学友朋友圈' },
@@ -84,13 +90,40 @@ const radioPalette = computed(() =>
     : { chip: 'rgba(15, 23, 42, 0.06)', active: '#d97706', text: '#52525b', activeText: '#ffffff' },
 )
 
-function buildKpiTile(label: string, big: string, sub: string, accent: string) {
-  return () =>
-    h('div', { class: 'cm-kpi-tile' }, [
-      h('span', { class: 'cm-kpi-label' }, label),
-      h('strong', { class: 'cm-kpi-big', style: { color: accent } }, big),
-      h('span', { class: 'cm-kpi-sub' }, sub),
-    ])
+function renderKpiCount(
+  key: string,
+  to: number,
+  options: {
+    prefix?: string
+    suffix?: string
+    decimals?: number
+    separator?: string
+    duration?: number
+  } = {},
+) {
+  return h(CountUp, {
+    key,
+    from: 0,
+    to,
+    prefix: options.prefix ?? '',
+    suffix: options.suffix ?? '',
+    decimals: options.decimals,
+    separator: options.separator ?? ',',
+    duration: options.duration ?? 1.15,
+    easing: 'easeOut',
+    trigger: 'load',
+    startWhen: !community.loadingClassData.value && routeTransition.pageRevealed.value,
+  })
+}
+
+type KpiSlotContent = string | VNode | VNodeArrayChildren
+
+function buildKpiTile(label: string, big: KpiSlotContent, sub: KpiSlotContent, accent: string) {
+  return h('div', { class: 'cm-kpi-tile' }, [
+    h('span', { class: 'cm-kpi-label' }, label),
+    h('strong', { class: 'cm-kpi-big', style: { color: accent } }, big),
+    h('span', { class: 'cm-kpi-sub' }, sub),
+  ])
 }
 
 const kpiItems = computed<MagicBentoItem[]>(() => {
@@ -99,16 +132,23 @@ const kpiItems = computed<MagicBentoItem[]>(() => {
   const board = community.leaderboard.value
   if (!info) return []
 
+  const classKey = String(info.id)
   const drillSec = detail?.weekClassDrillSeconds ?? 0
   const studySec = detail?.weekClassStudySeconds ?? 0
-  const myRankText = board?.myRank ? `#${board.myRank}` : '-'
+  const drillCompact = splitCompactHours(drillSec)
+  const studyCompact = splitCompactHours(studySec)
+  const drillZhParts = splitDurationZh(drillSec)
+  const studyZhParts = splitDurationZh(studySec)
 
   return [
     {
       id: 'members',
       content: buildKpiTile(
         '班级成员',
-        `${info.memberCount} 人`,
+        renderKpiCount(`${classKey}-members`, info.memberCount, {
+          suffix: ' 人',
+          duration: 1.1,
+        }),
         `我的身份：${info.myRole === 'TEACHER' ? '班级老师' : '班级同学'}`,
         '#f59e0b',
       ),
@@ -120,7 +160,10 @@ const kpiItems = computed<MagicBentoItem[]>(() => {
       id: 'assignments',
       content: buildKpiTile(
         '班级练习',
-        `${community.assignments.value.length} 份`,
+        renderKpiCount(`${classKey}-assignments`, community.assignments.value.length, {
+          suffix: ' 份',
+          duration: 1.1,
+        }),
         '支持题库选题与老师现场出题',
         '#818cf8',
       ),
@@ -132,8 +175,29 @@ const kpiItems = computed<MagicBentoItem[]>(() => {
       id: 'week-drill',
       content: buildKpiTile(
         '近 7 天全班刷题',
-        formatCompactHours(drillSec),
-        `累计 ${formatDurationZh(drillSec)} · 我的排名 ${myRankText}`,
+        renderKpiCount(`${classKey}-drill-${drillCompact.suffix}`, drillCompact.value, {
+          suffix: drillCompact.suffix,
+          decimals: drillCompact.decimals,
+          duration: 1.2,
+        }),
+        [
+          '累计 ',
+          ...drillZhParts.map((part, idx) =>
+            renderKpiCount(`${classKey}-drill-zh-${idx}-${part.suffix}`, part.value, {
+              suffix: part.suffix,
+              decimals: part.decimals,
+              duration: 1.0,
+            }),
+          ),
+          ' · 我的排名 ',
+          board?.myRank
+            ? renderKpiCount(`${classKey}-my-rank`, board.myRank, {
+                prefix: '#',
+                separator: '',
+                duration: 0.9,
+              })
+            : '-',
+        ],
         '#10b981',
       ),
       onClick: () => {
@@ -145,8 +209,21 @@ const kpiItems = computed<MagicBentoItem[]>(() => {
       id: 'week-study',
       content: buildKpiTile(
         '近 7 天全班学习',
-        formatCompactHours(studySec),
-        `含专注打卡 · 共 ${formatDurationZh(studySec)}`,
+        renderKpiCount(`${classKey}-study-${studyCompact.suffix}`, studyCompact.value, {
+          suffix: studyCompact.suffix,
+          decimals: studyCompact.decimals,
+          duration: 1.2,
+        }),
+        [
+          '含专注打卡 · 共 ',
+          ...studyZhParts.map((part, idx) =>
+            renderKpiCount(`${classKey}-study-zh-${idx}-${part.suffix}`, part.value, {
+              suffix: part.suffix,
+              decimals: part.decimals,
+              duration: 1.0,
+            }),
+          ),
+        ],
         '#38bdf8',
       ),
       onClick: () => {
@@ -348,9 +425,9 @@ function onMainTabChange(val: string) {
 </script>
 
 <template>
-  <div class="cm-page" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
-    <!-- 圈子专属 WebGL 棱镜晶簇氛围背景（对齐 AI / 刷题页亮度与流光质感） -->
-    <div class="cm-bg-stage" aria-hidden="true">
+  <div class="cm-page" :class="[theme === 'dark' ? 'is-dark' : 'is-light', { 'is-minimal': isMinimalActive }]">
+    <!-- 圈子专属 WebGL 棱镜晶簇氛围背景（极简模式彻底卸载） -->
+    <div v-if="!isMinimalActive" class="cm-bg-stage" aria-hidden="true">
       <AeroShards
         :background-color="bgPalette.background"
         :shard-color="bgPalette.shard"
@@ -440,7 +517,7 @@ function onMainTabChange(val: string) {
           :class="{ active: activeTab === 'moments' }"
           @click="activeTab = 'moments'"
         >
-          <span>✨ 全部学友朋友圈</span>
+          <span>{{ isMinimalActive ? '全部学友朋友圈' : '✨ 全部学友朋友圈' }}</span>
           <span class="shortcut-arrow">→</span>
         </button>
 
@@ -449,7 +526,7 @@ function onMainTabChange(val: string) {
           class="moments-shortcut"
           @click="router.push('/message-wall')"
         >
-          <span>📌 无限便签留言墙</span>
+          <span>{{ isMinimalActive ? '无限便签留言墙' : '📌 无限便签留言墙' }}</span>
           <span class="shortcut-arrow">→</span>
         </button>
 
@@ -487,7 +564,7 @@ function onMainTabChange(val: string) {
         />
 
         <div v-if="community.serviceHint.value" class="cm-banner cm-banner--warn">
-          <span>⚠️ {{ community.serviceHint.value }}</span>
+          <span>{{ isMinimalActive ? community.serviceHint.value : `⚠️ ${community.serviceHint.value}` }}</span>
           <button type="button" class="banner-retry" @click="community.init">重试连接</button>
         </div>
 
@@ -523,20 +600,45 @@ function onMainTabChange(val: string) {
                 </div>
 
                 <div class="hero-actions">
-                  <button
-                    v-if="community.activeClass.value.inviteCode"
-                    type="button"
-                    class="code-pill"
-                    title="点击复制班级邀请码"
-                    @click="copyInviteCode"
-                  >
-                    <span class="code-pill__label">邀请码</span>
-                    <strong>{{ community.activeClass.value.inviteCode }}</strong>
-                    <span class="code-pill__copy">{{ copiedCode ? '已复制' : '复制' }}</span>
-                  </button>
-                  <button type="button" class="leave-btn" @click="handleLeaveClass">
-                    退出班级
-                  </button>
+                  <template v-if="isMinimalActive">
+                    <MinimalMoreMenu label="班级操作">
+                      <template #default="{ close }">
+                        <button
+                          v-if="community.activeClass.value.inviteCode"
+                          type="button"
+                          class="min-menu-item"
+                          @click="copyInviteCode(); close()"
+                        >
+                          <span>{{ copiedCode ? '已复制邀请码 ✓' : '复制班级邀请码' }}</span>
+                          <span class="min-menu-meta">{{ community.activeClass.value.inviteCode }}</span>
+                        </button>
+                        <div v-if="community.activeClass.value.inviteCode" class="min-menu-divider" />
+                        <button
+                          type="button"
+                          class="min-menu-item is-danger"
+                          @click="close(); handleLeaveClass()"
+                        >
+                          <span>退出当前班级</span>
+                        </button>
+                      </template>
+                    </MinimalMoreMenu>
+                  </template>
+                  <template v-else>
+                    <button
+                      v-if="community.activeClass.value.inviteCode"
+                      type="button"
+                      class="code-pill"
+                      title="点击复制班级邀请码"
+                      @click="copyInviteCode"
+                    >
+                      <span class="code-pill__label">邀请码</span>
+                      <strong>{{ community.activeClass.value.inviteCode }}</strong>
+                      <span class="code-pill__copy">{{ copiedCode ? '已复制' : '复制' }}</span>
+                    </button>
+                    <button type="button" class="leave-btn" @click="handleLeaveClass">
+                      退出班级
+                    </button>
+                  </template>
                 </div>
               </div>
 
@@ -550,7 +652,23 @@ function onMainTabChange(val: string) {
                   <span>班主任：{{ community.activeClass.value.teacherName }}</span>
                 </div>
 
+                <div v-if="isMinimalActive" class="cm-min-tabs" role="tablist" aria-label="班级功能切换">
+                  <button
+                    v-for="tabItem in mainTabs"
+                    :key="String(tabItem.value)"
+                    type="button"
+                    role="tab"
+                    class="cm-min-tab"
+                    :class="{ 'is-active': activeTab === tabItem.value }"
+                    :aria-selected="activeTab === tabItem.value"
+                    @click="onMainTabChange(tabItem.value)"
+                  >
+                    {{ tabItem.label }}
+                  </button>
+                </div>
+
                 <JellyRadio
+                  v-else
                   :items="mainTabs"
                   :value="activeTab"
                   size="md"
@@ -654,7 +772,7 @@ function onMainTabChange(val: string) {
                   创建班级担任老师发布随堂习题，或输入邀请码加入同学班级，一起比拼刷题时长与学习时长；你也可以直接逛逛下方的全站学友朋友圈！
                 </p>
               </div>
-              <div class="welcome-btns">
+              <div v-if="!isMinimalActive" class="welcome-btns">
                 <button type="button" class="rail-btn rail-btn--primary" @click="openCreateClass">
                   + 创建我的班级
                 </button>
@@ -1285,6 +1403,176 @@ function onMainTabChange(val: string) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px rgba(0, 0, 0, 0.26);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
+}
+
+.cm-page.is-minimal .cm-rail {
+  top: 72px;
+  padding: 16px;
+  gap: 14px;
+}
+
+.cm-page.is-minimal .rail-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cm-page.is-minimal .rail-sub {
+  margin: 4px 0 12px;
+}
+
+.cm-page.is-minimal .rail-btn {
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.cm-page.is-minimal .rail-btn--primary {
+  background: var(--min-accent);
+  border-color: var(--min-accent);
+  color: var(--min-accent-contrast);
+}
+
+.cm-page.is-minimal .rail-btn--primary:hover {
+  filter: none;
+  opacity: 0.88;
+}
+
+.cm-page.is-minimal .rail-btn--ghost {
+  background: var(--min-elevated);
+  border-color: var(--min-border);
+  color: var(--text-primary);
+}
+
+.cm-page.is-minimal .rail-btn--ghost:hover {
+  border-color: var(--min-border-strong);
+  background: var(--min-surface-hover);
+  color: var(--text-primary);
+}
+
+.cm-page.is-minimal .rail-empty,
+.cm-page.is-minimal .discover-card {
+  border-radius: 9px;
+  background: var(--min-elevated);
+  border: 1px solid var(--min-border);
+}
+
+.cm-page.is-minimal .class-item {
+  border-radius: 9px;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.cm-page.is-minimal .class-item:hover {
+  background: var(--min-surface-hover);
+  border-color: var(--min-border);
+}
+
+.cm-page.is-minimal .class-item.active {
+  background: var(--min-accent-soft);
+  border-color: var(--min-border-strong);
+}
+
+.cm-page.is-minimal .moments-shortcut {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border-color: var(--min-border);
+  background: var(--min-elevated);
+  font-weight: 500;
+}
+
+.cm-page.is-minimal .moments-shortcut.active,
+.cm-page.is-minimal .moments-shortcut:hover {
+  border-color: var(--min-border-strong);
+  background: var(--min-accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.cm-page.is-minimal .join-mini-btn {
+  border-radius: 7px;
+  border-color: var(--min-accent);
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+}
+
+.cm-page.is-minimal .join-mini-btn:hover {
+  opacity: 0.88;
+}
+
+.cm-page.is-minimal .cm-banner {
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cm-page.is-minimal .cm-banner--warn,
+.cm-page.is-minimal .cm-banner--ok {
+  background: var(--min-surface);
+  border: 1px solid var(--min-border);
+  color: var(--text-secondary);
+}
+
+.cm-page.is-minimal .banner-retry {
+  border-color: var(--min-border-strong);
+  color: var(--text-primary);
+}
+
+.cm-page.is-minimal .welcome-card {
+  padding: 18px 20px;
+}
+
+.cm-page.is-minimal .hero-name {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.cm-page.is-minimal .hero-tone-pill {
+  background: var(--min-surface) !important;
+  color: var(--text-secondary) !important;
+  border: 1px solid var(--min-border);
+}
+
+.cm-page.is-minimal .cm-stage {
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--min-elevated);
+  border: 1px solid var(--min-border);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.cm-min-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--min-border);
+  background: var(--min-surface);
+}
+
+.cm-min-tab {
+  appearance: none;
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cm-min-tab:hover {
+  color: var(--text-primary);
+}
+
+.cm-min-tab.is-active {
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+  font-weight: 600;
 }
 
 @media (max-width: 1020px) {

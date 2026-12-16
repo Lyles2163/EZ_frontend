@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ShinyText from '../text/ShinyText.vue'
 import HoloCard from '../vuebits/HoloCard.vue'
@@ -32,6 +32,28 @@ const shinyTitle = computed(() =>
     ? { color: '#d4d4d8', shineColor: '#ffffff', eyebrow: '#c084fc' }
     : { color: '#1d1d1f', shineColor: '#7c3aed', eyebrow: '#6d28d9' },
 )
+
+const viewportWidth = ref(typeof window === 'undefined' ? 1440 : window.innerWidth)
+const cardWidth = computed(() => {
+  if (viewportWidth.value >= 1180) return 322
+  if (viewportWidth.value >= 1040) return 286
+  return Math.min(336, Math.max(248, viewportWidth.value - 44))
+})
+
+function onViewportResize(): void {
+  if (typeof window !== 'undefined') {
+    viewportWidth.value = window.innerWidth
+  }
+}
+
+onMounted(() => {
+  onViewportResize()
+  window.addEventListener('resize', onViewportResize, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onViewportResize)
+})
 
 const renderedCards = computed(() =>
   HOLO_FEATURE_CARDS.map((card) => ({
@@ -103,7 +125,7 @@ const renderedCards = computed(() =>
               :intensity="theme === 'dark' ? 0.85 : 0.6"
               :glare="theme === 'dark' ? 0.5 : 0.34"
               :edge-sparkle="0.82"
-              :width="322"
+              :width="cardWidth"
               :radius="20"
               :tilt-max="13"
               :hover-scale="1.03"
@@ -296,7 +318,7 @@ const renderedCards = computed(() =>
 /* 精密金属高光底座：替代重型 13 层阴影 + mask-composite 的 BorderGlow，保持极简高级感与零掉帧 */
 .holo-dock {
   width: 100%;
-  max-width: 322px;
+  max-width: min(336px, 100%);
   border-radius: 18px;
   background: var(--apple-surface);
   border: 1px solid var(--apple-hairline-strong);
@@ -361,22 +383,31 @@ const renderedCards = computed(() =>
   transform: translateX(3px);
 }
 
-@media (max-width: 920px) {
-  .holo-gallery {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
+@media (max-width: 1039px) {
   .apple-act {
-    padding: 88px 20px 108px;
+    padding: 92px 20px 108px;
   }
   .apple-header {
-    margin-bottom: 44px;
+    margin-bottom: 48px;
   }
   .holo-gallery {
     grid-template-columns: 1fr;
-    gap: 44px;
+    gap: 40px;
+  }
+}
+
+@media (max-width: 639px) {
+  .apple-act {
+    padding: 64px 16px 76px;
+  }
+  .apple-header {
+    margin-bottom: 34px;
+  }
+  .holo-gallery {
+    gap: 32px;
+  }
+  .holo-caption {
+    padding: 12px 14px;
   }
 }
 </style>

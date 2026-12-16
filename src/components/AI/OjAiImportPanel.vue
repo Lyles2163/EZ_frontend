@@ -12,6 +12,7 @@ import {
 } from '../../api/aiQuestionImport'
 import type { ChatModel } from '../../api/chat'
 import { HttpError } from '../../api/request'
+import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 
 const props = defineProps<{
   models: ChatModel[]
@@ -84,6 +85,12 @@ function onDrop(e: DragEvent): void {
 
 async function runExtract(): Promise<void> {
   if (!pickedFile.value || extracting.value) return
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-oj-import',
+    title: '编程题识别安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并开始提取编程题',
+  })
+  if (!cfToken) return
   extracting.value = true
   errorMsg.value = null
   commitResult.value = null
@@ -93,6 +100,7 @@ async function runExtract(): Promise<void> {
       modelKey: selectedModelKey.value || props.defaultModelKey || undefined,
       maxProblems: maxProblems.value,
       instruction: instruction.value.trim() || undefined,
+      turnstileToken: cfToken,
     })
     extractMeta.value = {
       fileName: res.fileName,

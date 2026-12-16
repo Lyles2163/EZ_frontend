@@ -9,6 +9,8 @@ import {
   loadAuthedMediaUrl,
   parseAnswerDisplay,
   questionTypeLabel,
+  splitCompactHours,
+  splitDurationZh,
   toggleSelectAllBankQuestions,
   type QuestionBankPickVO,
 } from '../community'
@@ -28,6 +30,17 @@ describe('community api formatters & helpers', () => {
     expect(formatCompactHours(30)).toBe('1m')
     expect(formatCompactHours(1500)).toBe('25m')
     expect(formatCompactHours(5400)).toBe('1.5h')
+    expect(formatCompactHours(7200)).toBe('2.0h')
+
+    expect(splitCompactHours(0)).toEqual({ value: 0, suffix: 'm', decimals: 0 })
+    expect(splitCompactHours(780)).toEqual({ value: 13, suffix: 'm', decimals: 0 })
+    expect(splitCompactHours(5400)).toEqual({ value: 1.5, suffix: 'h', decimals: 1 })
+    expect(splitCompactHours(7200)).toEqual({ value: 2, suffix: 'h', decimals: 1 })
+
+    expect(splitDurationZh(5400)).toEqual([
+      { value: 1, suffix: '小时', decimals: 0 },
+      { value: 30, suffix: '分', decimals: 0 },
+    ])
   })
 
   it('formats relative Chinese timestamps for Moments feed and comments', () => {

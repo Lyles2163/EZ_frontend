@@ -112,7 +112,7 @@ const overlayStyle = computed(() => ({
 
 .ez-sub-arc {
   transform-origin: 16px 16px;
-  animation: ez-sub-spin 0.9s cubic-bezier(0.55, 0.1, 0.45, 0.9) infinite;
+  animation: ez-sub-spin 560ms cubic-bezier(0.55, 0.1, 0.45, 0.9) infinite;
 }
 
 .ez-sub-label {

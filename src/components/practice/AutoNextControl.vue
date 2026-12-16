@@ -13,8 +13,10 @@ import {
 const props = withDefaults(defineProps<{
   modelValue: number
   variant?: 'toolbar' | 'inline'
+  calm?: boolean
 }>(), {
   variant: 'toolbar',
+  calm: false,
 })
 
 const emit = defineEmits<{
@@ -52,8 +54,23 @@ const inlineRadioItems = computed<JellyRadioItem[]>(() => {
   return base
 })
 
-const radioPalette = computed(() =>
-  theme.value === 'dark'
+const radioPalette = computed(() => {
+  if (props.calm) {
+    return theme.value === 'dark'
+      ? {
+          chip: 'rgba(255, 255, 255, 0.06)',
+          active: '#fafafa',
+          text: '#a1a1aa',
+          activeText: '#080808',
+        }
+      : {
+          chip: 'rgba(9, 9, 11, 0.06)',
+          active: '#09090b',
+          text: '#52525b',
+          activeText: '#ffffff',
+        }
+  }
+  return theme.value === 'dark'
     ? {
         chip: 'rgba(255, 255, 255, 0.065)',
         active: '#34d399',
@@ -65,14 +82,19 @@ const radioPalette = computed(() =>
         active: '#059669',
         text: '#52525b',
         activeText: '#ffffff',
-      },
-)
+      }
+})
 
-const popoverGlow = computed(() =>
-  theme.value === 'dark'
+const popoverGlow = computed(() => {
+  if (props.calm) {
+    return theme.value === 'dark'
+      ? { bg: '#111111', glowColor: '0 0 50', colors: ['#52525b', '#71717a', '#3f3f46'] }
+      : { bg: '#ffffff', glowColor: '0 0 30', colors: ['#a1a1aa', '#71717a', '#d4d4d8'] }
+  }
+  return theme.value === 'dark'
     ? { bg: '#0f1626', glowColor: '158 76 58', colors: ['#34d399', '#38bdf8', '#818cf8'] }
-    : { bg: '#ffffff', glowColor: '158 68 42', colors: ['#10b981', '#0284c7', '#6366f1'] },
-)
+    : { bg: '#ffffff', glowColor: '158 68 42', colors: ['#10b981', '#0284c7', '#6366f1'] }
+})
 
 function presetLabel(sec: number): string {
   if (sec === 0) return props.variant === 'inline' ? '关闭' : '关闭（手动）'
@@ -142,7 +164,12 @@ onBeforeUnmount(unbindListeners)
 
 <template>
   <!-- 顶部工具栏胶囊 + 浮层 -->
-  <div v-if="variant === 'toolbar'" ref="rootRef" class="auto-ctrl" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
+  <div
+    v-if="variant === 'toolbar'"
+    ref="rootRef"
+    class="auto-ctrl"
+    :class="[theme === 'dark' ? 'is-dark' : 'is-light', { 'is-calm': calm }]"
+  >
     <button
       type="button"
       class="auto-trigger"
@@ -167,10 +194,10 @@ onBeforeUnmount(unbindListeners)
           :background-color="popoverGlow.bg"
           :glow-color="popoverGlow.glowColor"
           :colors="popoverGlow.colors"
-          :border-radius="18"
+          :border-radius="calm ? 14 : 18"
           :glow-radius="30"
-          :glow-intensity="theme === 'dark' ? 0.9 : 0.6"
-          :fill-opacity="theme === 'dark' ? 0.3 : 0.18"
+          :glow-intensity="calm ? 0 : theme === 'dark' ? 0.9 : 0.6"
+          :fill-opacity="calm ? 0 : theme === 'dark' ? 0.3 : 0.18"
           class-name="auto-popover-glow"
         >
           <div class="auto-popover">
@@ -222,7 +249,12 @@ onBeforeUnmount(unbindListeners)
   </div>
 
   <!-- 弹窗内联紧凑调节栏（基于 JellyRadio 弹簧胶囊） -->
-  <div v-else class="inline-ctrl" :class="theme === 'dark' ? 'is-dark' : 'is-light'" aria-label="快捷调整答对自动切题秒数">
+  <div
+    v-else
+    class="inline-ctrl"
+    :class="[theme === 'dark' ? 'is-dark' : 'is-light', { 'is-calm': calm }]"
+    aria-label="快捷调整答对自动切题秒数"
+  >
     <div class="inline-meta">
       <svg class="inline-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="13" r="8" />
@@ -406,11 +438,11 @@ onBeforeUnmount(unbindListeners)
 .preset-chip--on {
   border-color: var(--p-accent);
   background: var(--p-accent);
-  color: #052e16;
+  color: var(--p-accent-contrast, #052e16);
 }
 
 .is-light .preset-chip--on {
-  color: #ffffff;
+  color: var(--p-accent-contrast, #ffffff);
 }
 
 .custom-row {
@@ -490,11 +522,11 @@ onBeforeUnmount(unbindListeners)
 
 .apply-btn:hover {
   background: var(--p-accent);
-  color: #052e16;
+  color: var(--p-accent-contrast, #052e16);
 }
 
 .is-light .apply-btn:hover {
-  color: #ffffff;
+  color: var(--p-accent-contrast, #ffffff);
 }
 
 /* ============ 弹窗内联紧凑版 ============ */
@@ -627,5 +659,48 @@ onBeforeUnmount(unbindListeners)
   .auto-pop-leave-to {
     transform: none;
   }
+}
+
+/* ============ 沉静黑白极简自动切题控件 ============ */
+.auto-ctrl.is-calm .auto-trigger {
+  height: 34px;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 12.5px;
+}
+
+.auto-ctrl.is-calm .auto-trigger.is-active {
+  border-color: var(--text-primary);
+  background: var(--p-accent-soft);
+  color: var(--text-primary);
+}
+
+.auto-ctrl.is-calm .auto-popover-glow {
+  border: 1px solid var(--p-border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+.auto-ctrl.is-calm .pop-badge.is-on {
+  background: var(--p-accent-soft);
+  border-color: var(--p-border-strong);
+  color: var(--text-primary);
+}
+
+.auto-ctrl.is-calm .apply-btn {
+  border-color: var(--p-border-strong);
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.auto-ctrl.is-calm .apply-btn:hover {
+  background: var(--p-accent);
+  border-color: var(--p-accent);
+  color: var(--p-accent-contrast);
+}
+
+.inline-ctrl.is-calm {
+  border-radius: 12px;
+  background: var(--p-surface-2);
 }
 </style>

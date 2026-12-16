@@ -365,8 +365,8 @@ onBeforeUnmount(() => {
                 <Stepper
                   :key="activePlan.id"
                   :step="activePlan.step"
-                  orientation="vertical"
-                  indicator="numbers"
+                  orientation="horizontal"
+                  indicator="timeline"
                   transition="slide"
                   :linear="false"
                   :theme="theme"
@@ -374,6 +374,7 @@ onBeforeUnmount(() => {
                   :frame="false"
                   :radius="18"
                   width="100%"
+                  class-name="study-plan-stepper"
                   back-button-text="上一步"
                   :next-button-text="nextButtonText"
                   complete-button-text="完成并归档复盘"
@@ -1134,7 +1135,19 @@ onBeforeUnmount(() => {
 .stepper-wrap {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
+
+.stepper-wrap :deep(.study-plan-stepper .stepper__timeline) {
+  --stepper-tl-bg: var(--pm-soft);
+  --stepper-tl-border: var(--pm-line);
+  --stepper-tl-node-bg: var(--pm-bg);
+  --stepper-tl-node-border: var(--pm-line-strong);
+  --stepper-tl-line: var(--pm-line);
+}
+
+.stepper-wrap :deep(.study-plan-stepper .stepper__body) {
+  padding-top: 16px;
 }
 
 .step-error {

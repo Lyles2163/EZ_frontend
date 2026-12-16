@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useStudyPlanStore } from '../../stores/studyPlan'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import {
   computeExecutionProgress,
   computeRemainingMs,
@@ -17,6 +18,7 @@ const props = defineProps<{
 }>()
 
 const store = useStudyPlanStore()
+const { isMinimalActive } = useMinimalMode()
 
 const cardGlow = computed(() =>
   props.theme === 'dark'
@@ -81,10 +83,10 @@ function openPlanEvaluation(plan: StudyPlan): void {
     :fill-opacity="theme === 'dark' ? 0.3 : 0.2"
     class-name="plan-shell"
   >
-    <section class="plan-overview" :class="`is-${theme}`">
+    <section class="plan-overview" :class="[`is-${theme}`, { 'is-minimal': isMinimalActive }]">
       <header class="ov-head">
         <div>
-          <div class="ov-eyebrow">STUDY PLAN · POPUP WORKFLOW & FLOATING COMPANION</div>
+          <div v-if="!isMinimalActive" class="ov-eyebrow">STUDY PLAN · POPUP WORKFLOW & FLOATING COMPANION</div>
           <div class="ov-title-row">
             <h2 class="ov-title">学习计划与复盘</h2>
             <span v-if="store.runningPlans.length > 0" class="live-pill">
@@ -92,7 +94,7 @@ function openPlanEvaluation(plan: StudyPlan): void {
               {{ store.runningPlans.length }} 个执行中
             </span>
             <button
-              v-if="store.runningPlans.length > 0 && store.floatingHidden"
+              v-if="!isMinimalActive && store.runningPlans.length > 0 && store.floatingHidden"
               type="button"
               class="restore-float-btn"
               @click="store.showFloating()"
@@ -121,13 +123,14 @@ function openPlanEvaluation(plan: StudyPlan): void {
         </div>
       </header>
 
-      <!-- 空态：紧凑精致引导条 -->
+      <!-- 空态：紧凑精致引导条（极简态避免与顶栏按钮重复） -->
       <div v-if="store.plans.length === 0" class="ov-empty">
         <div class="ov-empty-copy">
-          <strong>弹窗制定目标，浮窗 + 桌宠全程伴学</strong>
-          <p>设定目标与结束时间后，支持跨页可拖动小浮窗倒计时、AI 桌宠状态同步与到点弹窗提醒，完成后进行星级自评与总结复盘。</p>
+          <strong>{{ isMinimalActive ? '尚未制定学习计划' : '弹窗制定目标，浮窗 + 桌宠全程伴学' }}</strong>
+          <p>{{ isMinimalActive ? '点击右上角「+ 制定新计划」设定目标、截止时间与清单，完成后自动归档复盘。' : '设定目标与结束时间后，支持跨页可拖动小浮窗倒计时、AI 桌宠状态同步与到点弹窗提醒，完成后进行星级自评与总结复盘。' }}</p>
         </div>
         <button
+          v-if="!isMinimalActive"
           type="button"
           class="primary-btn"
           @click="store.openModal({ createNew: true })"
@@ -287,6 +290,41 @@ function openPlanEvaluation(plan: StudyPlan): void {
   --ov-accent-soft: rgba(2, 132, 199, 0.11);
   --ov-ok: #059669;
   --ov-warn: #d97706;
+}
+
+.plan-overview.is-minimal {
+  --ov-ink: var(--text-primary);
+  --ov-muted: var(--text-secondary);
+  --ov-faint: var(--text-muted);
+  --ov-line: var(--min-border);
+  --ov-line-strong: var(--min-border-strong);
+  --ov-soft: var(--min-surface);
+  --ov-accent: var(--min-accent);
+  --ov-accent-soft: var(--min-accent-soft);
+  padding: 20px 22px;
+}
+
+.plan-overview.is-minimal .ghost-btn,
+.plan-overview.is-minimal .primary-btn {
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.plan-overview.is-minimal .primary-btn {
+  background: var(--min-accent);
+  color: var(--min-accent-contrast);
+}
+
+.plan-overview.is-minimal .primary-btn:hover {
+  transform: none;
+  filter: none;
+  opacity: 0.88;
+}
+
+.plan-overview.is-minimal .ov-empty {
+  border-radius: 10px;
+  border-style: solid;
+  border-color: var(--min-border);
 }
 
 .ov-head {

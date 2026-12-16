@@ -21,6 +21,7 @@ export interface SubjectItem {
   ownerId?: number;
   personal?: boolean;
   shared?: boolean;
+  canDelete?: boolean;
   authorName?: string | null;
   shareStatus?: string | null;
   questionCount: number; myTotal: number; myCorrect: number;
@@ -189,6 +190,7 @@ export function parseSubjectList(data: unknown): SubjectItem[] {
       ownerId: optNum(o, 'ownerId', where) ?? 1,
       personal: optBool(o, 'personal', where) ?? false,
       shared: optBool(o, 'shared', where) ?? false,
+      canDelete: optBool(o, 'canDelete', where) ?? undefined,
       authorName: optStr(o, 'authorName', where),
       shareStatus: optStr(o, 'shareStatus', where),
       questionCount: needNum(o, 'questionCount', where), myTotal: needNum(o, 'myTotal', where),

@@ -58,6 +58,8 @@ interface PromptBarProps {
   busy?: boolean;
   /** 外部挂载了文件附件（例如拖拽到 Chat 输入坞的文档）时允许空文本直接点击发送 */
   hasExternalAttachments?: boolean;
+  /** 发送前拦截钩子（如 Turnstile 弹窗验证）：返回 false 时保留草稿与附件不清空 */
+  onBeforeSend?: () => boolean | Promise<boolean>;
   onAttach?: (sourceKey?: string) => AttachResult;
   onDictate?: () => DictateResult;
   background?: string;
@@ -162,6 +164,7 @@ const props = withDefaults(defineProps<PromptBarProps>(), {
   defaultEffort: '',
   busy: false,
   hasExternalAttachments: false,
+  onBeforeSend: undefined,
   onAttach: undefined,
   onDictate: undefined,
   background: '#27272a',
@@ -218,6 +221,7 @@ const dismissed = ref(false);
 const active = ref(0);
 const listening = ref(false);
 const pressed = ref(false);
+const awaitingGuard = ref(false);
 
 const model = computed(() => modelList.value.find(m => m.key === modelKey.value) ?? modelList.value[0]);
 const token = computed(() => (dismissed.value ? null : parseToken(draft.value)));
@@ -517,8 +521,17 @@ const pick = (row: Row) => {
   focusInput();
 };
 
-const send = () => {
-  if (!canSend.value || props.busy) return;
+const send = async () => {
+  if (!canSend.value || props.busy || awaitingGuard.value) return;
+  if (props.onBeforeSend) {
+    awaitingGuard.value = true;
+    try {
+      const ok = await props.onBeforeSend();
+      if (!ok) return;
+    } finally {
+      awaitingGuard.value = false;
+    }
+  }
   emit('send', draft.value.trim(), {
     attachments: attachments.value,
     model: model.value,

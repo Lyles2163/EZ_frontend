@@ -70,4 +70,51 @@ describe('studyHoloCardSvg', () => {
     expect(wrapped.truncated).toBe(true)
     expect(wrapped.lines[1]?.endsWith('…')).toBe(true)
   })
+
+  it('omits decorative dots, aura gradients, and dashed inner frame when plain is true', () => {
+    const res = buildStudyHoloCardSvg(SAMPLE_CARD, 'light', {
+      hideOptions: false,
+      mastered: false,
+      cardPosition: 2,
+      totalCards: 10,
+      plain: true,
+    })
+    const frontSvg = decodeURIComponent(res.frontUri.replace('data:image/svg+xml;charset=utf-8,', ''))
+    const backSvg = decodeURIComponent(res.backUri.replace('data:image/svg+xml;charset=utf-8,', ''))
+
+    expect(frontSvg).toContain('数据不一致的根本原因是？')
+    expect(frontSvg).toContain('数据冗余')
+    expect(frontSvg).not.toContain('dots-front')
+    expect(frontSvg).not.toContain('aura-front')
+    expect(frontSvg).not.toContain('stroke-dasharray="8 8"')
+    expect(frontSvg).not.toContain('HOLO STUDY CARD')
+
+    expect(backSvg).toContain('STANDARD ANSWER')
+    expect(backSvg).not.toContain('dots-back')
+    expect(backSvg).not.toContain('aura-back')
+  })
+
+  it('uses pure monochrome ink-and-paper palette when monochrome is true', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const res = buildStudyHoloCardSvg(SAMPLE_CARD, theme, {
+        hideOptions: false,
+        mastered: true,
+        cardPosition: 1,
+        totalCards: 8,
+        monochrome: true,
+      })
+      const frontSvg = decodeURIComponent(res.frontUri.replace('data:image/svg+xml;charset=utf-8,', ''))
+      const backSvg = decodeURIComponent(res.backUri.replace('data:image/svg+xml;charset=utf-8,', ''))
+
+      expect(frontSvg).not.toContain('#34d399')
+      expect(frontSvg).not.toContain('#059669')
+      expect(frontSvg).not.toContain('#38bdf8')
+      expect(frontSvg).not.toContain('#4ade80')
+      expect(frontSvg).not.toContain('dots-front')
+
+      expect(backSvg).not.toContain('#34d399')
+      expect(backSvg).not.toContain('#059669')
+      expect(backSvg).toContain('STANDARD ANSWER')
+    }
+  })
 })

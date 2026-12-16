@@ -208,12 +208,9 @@ onBeforeUnmount(() => {
   --apple-headline-grad: linear-gradient(180deg, #ffffff 18%, #a1a1aa 100%);
   --apple-card-shadow: 0 24px 54px -28px rgba(0, 0, 0, 0.85);
 
-  width: calc(100% + 40px);
-  margin-left: -20px;
-  margin-right: -20px;
-  margin-bottom: -40px;
+  width: 100%;
+  margin: 0;
   overflow-x: clip;
-  justify-self: stretch;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -261,8 +258,8 @@ onBeforeUnmount(() => {
 .scroll-cue-wrap {
   display: flex;
   justify-content: center;
-  margin-top: -110px;
-  margin-bottom: 18px;
+  margin-top: clamp(-68px, -7vh, -44px);
+  margin-bottom: 12px;
   padding: 0 16px;
   position: relative;
   z-index: 2;
@@ -495,9 +492,10 @@ onBeforeUnmount(() => {
   background: var(--apple-surface-elevated);
   border: 1px solid var(--apple-hairline-strong);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
 }
 
 .footer-phone-row__label {
@@ -559,15 +557,21 @@ onBeforeUnmount(() => {
   }
 }
 
+@media (max-height: 680px) {
+  .scroll-cue-wrap {
+    margin-top: 0;
+  }
+}
+
 @media (max-width: 767px) {
   .scroll-cue-wrap {
-    margin-top: -90px;
+    margin-top: clamp(-54px, -6vh, -32px);
   }
   .cinema-curtain {
-    height: 84px;
+    height: 72px;
   }
   .site-footer {
-    padding: 28px 18px 44px;
+    padding: 28px 16px 40px;
   }
   .site-footer__inner {
     flex-direction: column;
@@ -580,6 +584,14 @@ onBeforeUnmount(() => {
   }
   .site-footer__actions {
     justify-content: center;
+  }
+  .footer-phone-row {
+    justify-content: center;
+    padding: 12px 14px;
+  }
+  .footer-phone-row__num {
+    margin: 0;
+    font-size: 16px;
   }
 }
 

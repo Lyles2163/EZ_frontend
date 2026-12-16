@@ -486,21 +486,45 @@ export function clearAuthedMediaCache(): void {
 
 // ==================== 纯展示格式化工具 ====================
 
-export function formatDurationZh(rawSeconds: number | null | undefined): string {
+export interface CommunityDurationPart {
+  value: number
+  suffix: string
+  decimals: number
+}
+
+export function splitDurationZh(rawSeconds: number | null | undefined): CommunityDurationPart[] {
   const sec = Math.max(0, Math.floor(rawSeconds ?? 0))
-  if (sec < 60) return `${sec}秒`
+  if (sec < 60) return [{ value: sec, suffix: '秒', decimals: 0 }]
   const hours = Math.floor(sec / 3600)
   const mins = Math.floor((sec % 3600) / 60)
-  if (hours <= 0) return `${mins}分钟`
-  return mins > 0 ? `${hours}小时${mins}分` : `${hours}小时`
+  if (hours <= 0) return [{ value: mins, suffix: '分钟', decimals: 0 }]
+  return mins > 0
+    ? [
+        { value: hours, suffix: '小时', decimals: 0 },
+        { value: mins, suffix: '分', decimals: 0 },
+      ]
+    : [{ value: hours, suffix: '小时', decimals: 0 }]
+}
+
+export function formatDurationZh(rawSeconds: number | null | undefined): string {
+  return splitDurationZh(rawSeconds)
+    .map((p) => `${p.value}${p.suffix}`)
+    .join('')
+}
+
+export function splitCompactHours(rawSeconds: number | null | undefined): CommunityDurationPart {
+  const sec = Math.max(0, Math.floor(rawSeconds ?? 0))
+  if (sec === 0) return { value: 0, suffix: 'm', decimals: 0 }
+  if (sec < 3600) return { value: Math.max(1, Math.round(sec / 60)), suffix: 'm', decimals: 0 }
+  const hours = Number((sec / 3600).toFixed(1))
+  return { value: hours, suffix: 'h', decimals: 1 }
 }
 
 export function formatCompactHours(rawSeconds: number | null | undefined): string {
-  const sec = Math.max(0, Math.floor(rawSeconds ?? 0))
-  if (sec === 0) return '0m'
-  if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))}m`
-  const hours = sec / 3600
-  return hours >= 10 ? `${hours.toFixed(1)}h` : `${hours.toFixed(1)}h`
+  const part = splitCompactHours(rawSeconds)
+  return part.decimals > 0
+    ? `${part.value.toFixed(part.decimals)}${part.suffix}`
+    : `${part.value}${part.suffix}`
 }
 
 export function formatRelativeTimeZh(

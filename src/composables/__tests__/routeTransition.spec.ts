@@ -113,7 +113,7 @@ describe('createRouteTransitionController 完整周期状态机', () => {
     return { ctrl, advance, getNow: () => Date.now() }
   }
 
-  it('快速切页时必须播满完整一个动画周期（560ms）后才开始退场', () => {
+  it('快速切页时必须播满至少两个完整动画周期（1120ms）后才开始退场', () => {
     const { ctrl, advance } = createHarness()
 
     const token = ctrl.beginTopLevel('/practice/subject')
@@ -121,42 +121,47 @@ describe('createRouteTransitionController 完整周期状态机', () => {
     expect(ctrl.state.activeModule.value.group).toBe('practice')
     expect(ctrl.state.slowMode.value).toBe(false)
     expect(ctrl.state.beamVisible.value).toBe(true)
+    expect(ROUTE_TRANSITION_TIMING.VEIL_CYCLE_MS).toBe(
+      ROUTE_TRANSITION_TIMING.VEIL_SINGLE_CYCLE_MS * ROUTE_TRANSITION_TIMING.VEIL_MIN_CYCLES,
+    )
 
     // 40ms 时路由组件就已加载完毕
     advance(40)
     ctrl.completeNavigation(token)
 
-    // 双帧渲染（32ms）到达 72ms，仍远小于一个完整周期 560ms，绝不能提前退场
-    advance(300)
+    // 走完第 1 个完整周期（560ms）时仍在播放第 2 个周期，绝不能提前退场
+    advance(ROUTE_TRANSITION_TIMING.VEIL_SINGLE_CYCLE_MS)
     expect(ctrl.state.veilPhase.value).toBe('active')
     expect(ctrl.state.slowMode.value).toBe(false)
 
-    // 在 550ms 时仍处于第一周期尾声，未退场
-    advance(210)
+    // 在 1100ms（第 2 个周期尾声）仍处于 active
+    advance(ROUTE_TRANSITION_TIMING.VEIL_CYCLE_MS - ROUTE_TRANSITION_TIMING.VEIL_SINGLE_CYCLE_MS - 60)
     expect(ctrl.state.veilPhase.value).toBe('active')
 
-    // 到达完整一周期 560ms 后，进入 leaving 退场阶段
-    advance(20)
+    // 播满完整两个周期（1120ms）后，进入 leaving 退场阶段
+    advance(40)
     expect(ctrl.state.veilPhase.value).toBe('leaving')
     expect(ctrl.state.beamProgress.value).toBe(100)
 
-    // 退场动画 240ms 结束后彻底归零 idle
+    // 退场动画 240ms 结束后彻底归零 idle，此时 pageRevealed 才切为 true
+    expect(ctrl.state.pageRevealed.value).toBe(false)
     advance(ROUTE_TRANSITION_TIMING.EXIT_MS + 10)
     expect(ctrl.state.veilPhase.value).toBe('idle')
     expect(ctrl.state.beamVisible.value).toBe(false)
+    expect(ctrl.state.pageRevealed.value).toBe(true)
   })
 
-  it('慢加载超过单周期时自动切入续播巡航态，就绪后先定格收尾再退场', () => {
+  it('慢加载超过最少两个周期时自动切入续播巡航态，就绪后先定格收尾再退场', () => {
     const { ctrl, advance } = createHarness()
 
     const token = ctrl.beginTopLevel('/ai')
-    // 超过第一周期 560ms 路由仍未返回
+    // 超过两个完整周期（1120ms）路由仍未返回
     advance(ROUTE_TRANSITION_TIMING.VEIL_CYCLE_MS + 40)
     expect(ctrl.state.veilPhase.value).toBe('active')
     expect(ctrl.state.slowMode.value).toBe(true)
     expect(ctrl.state.beamProgress.value).toBeLessThan(100)
 
-    // 到 1100ms 时路由才加载完成
+    // 到 1660ms 时路由才加载完成
     advance(500)
     ctrl.completeNavigation(token)
 
@@ -271,10 +276,14 @@ describe('createRouteTransitionController 完整周期状态机', () => {
     expect(ctrl.state.veilPhase.value).toBe('idle')
   })
 
-  it('冷启动开屏同样遵守最少播放完整一周期后再移除', () => {
+  it('冷启动开屏同样遵守最少播放完整两个周期（1700ms）后再移除', () => {
     const { ctrl, advance } = createHarness()
     const onLeave = vi.fn()
     const onRemove = vi.fn()
+
+    expect(ROUTE_TRANSITION_TIMING.SPLASH_CYCLE_MS).toBe(
+      ROUTE_TRANSITION_TIMING.SPLASH_SINGLE_CYCLE_MS * ROUTE_TRANSITION_TIMING.SPLASH_MIN_CYCLES,
+    )
 
     // 假设页面在 t=1000 打开，1050ms 时 Vue 已就绪
     advance(50)
@@ -284,17 +293,55 @@ describe('createRouteTransitionController 完整周期状态机', () => {
       onRemove,
     })
 
-    // 还没播完一个完整开屏周期（850ms）前不应开始退场
-    advance(400)
+    // 播完第 1 个开屏周期（850ms）时仍在播放第 2 圈，不应退场
+    advance(ROUTE_TRANSITION_TIMING.SPLASH_SINGLE_CYCLE_MS)
     expect(onLeave).not.toHaveBeenCalled()
 
-    // 满 850ms + 双帧后触发退场
-    advance(450)
+    // 满 1700ms（完整两周期）+ 双帧后触发退场
+    advance(ROUTE_TRANSITION_TIMING.SPLASH_SINGLE_CYCLE_MS + 40)
     expect(onLeave).toHaveBeenCalledTimes(1)
     expect(onRemove).not.toHaveBeenCalled()
 
     // 退场淡出 340ms 后彻底移除开屏节点
+    expect(ctrl.state.bootSplashPhase.value).toBe('leaving')
+    expect(ctrl.state.pageRevealed.value).toBe(false)
     advance(ROUTE_TRANSITION_TIMING.SPLASH_EXIT_MS + 20)
     expect(onRemove).toHaveBeenCalledTimes(1)
+    expect(ctrl.state.bootSplashPhase.value).toBe('idle')
+    expect(ctrl.state.pageRevealed.value).toBe(true)
+  })
+
+  it('存在冷启动开屏时 pageRevealed 初始为 false，且中途路由切换不会中断开屏释放', () => {
+    vi.setSystemTime(1000)
+    const ctrl = createRouteTransitionController({
+      now: () => Date.now(),
+      scheduleFrame: (cb) => {
+        const id = setTimeout(() => cb(), 16)
+        return () => clearTimeout(id)
+      },
+      isReducedMotion: () => false,
+      hasBootSplash: () => true,
+    })
+
+    expect(ctrl.state.bootSplashPhase.value).toBe('active')
+    expect(ctrl.state.pageRevealed.value).toBe(false)
+
+    const onLeave = vi.fn()
+    const onRemove = vi.fn()
+    ctrl.dismissBootSplash({ bootStartedAt: 1000, onLeave, onRemove })
+
+    // 冷启动尚未结束时发生顶层切页，不应取消开屏计时器导致永久遮挡
+    const token = ctrl.beginTopLevel('/user')
+    vi.advanceTimersByTime(50)
+    ctrl.completeNavigation(token)
+
+    vi.advanceTimersByTime(
+      ROUTE_TRANSITION_TIMING.SPLASH_CYCLE_MS + ROUTE_TRANSITION_TIMING.SPLASH_EXIT_MS + 100,
+    )
+    expect(onLeave).toHaveBeenCalledTimes(1)
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    expect(ctrl.state.bootSplashPhase.value).toBe('idle')
+    expect(ctrl.state.veilPhase.value).toBe('idle')
+    expect(ctrl.state.pageRevealed.value).toBe(true)
   })
 })

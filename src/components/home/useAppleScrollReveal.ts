@@ -233,8 +233,18 @@ export function computeElementMetrics(
 }
 
 /**
+ * 根据视口宽度收敛水平入场位移系数，避免平板/手机窄屏下大幅横滑产生侧边裁切或不适。
+ */
+export function computeMotionScaleForViewport(viewportWidth: number): number {
+  if (!Number.isFinite(viewportWidth) || viewportWidth >= 960) return 1
+  if (viewportWidth >= 640) return 0.45
+  return 0.2
+}
+
+/**
  * 纯函数：将双向滚动进度 + 连续视差映射为纯 GPU 合成层样式（仅 transform / opacity）。
  * `deckOffsetX` 专供 `'card'` 卡堆发牌模式使用，表示该卡槽位中心到中央主卡中心的水平像素偏移。
+ * `horizontalScale` 在窄屏视口按比例收敛左右横移幅度。
  */
 export function computeAppleMotionStyle(
   role: AppleMotionRole,
@@ -242,10 +252,12 @@ export function computeAppleMotionStyle(
   index = 0,
   total = 1,
   deckOffsetX?: number,
+  horizontalScale = 1,
 ): MotionVisualStyle {
   const { enter, presence, travel } = metrics
   const inv = 1 - presence
   const centerFocus = 1 - Math.abs(travel)
+  const hScale = Number.isFinite(horizontalScale) ? clamp01(horizontalScale) : 1
 
   switch (role) {
     case 'divider': {
@@ -304,9 +316,9 @@ export function computeAppleMotionStyle(
 
     case 'split-left': {
       // 苹果大片级左翼分镜：从左下方大幅斜向滑入汇聚，阅读中与右翼保持柔和反视差
-      const x = -inv * 112
+      const x = -inv * 112 * hScale
       const y = inv * 84 - travel * 16
-      const ry = inv * 7
+      const ry = inv * 7 * hScale
       const s = 0.84 + 0.16 * presence
       return {
         opacity: presence,
@@ -316,9 +328,9 @@ export function computeAppleMotionStyle(
 
     case 'split-right': {
       // 苹果大片级右翼分镜：从右下方大幅斜向滑入汇聚，反向滚动同步舒展撤回
-      const x = inv * 112
+      const x = inv * 112 * hScale
       const y = inv * 92 + travel * 12
-      const ry = -inv * 7
+      const ry = -inv * 7 * hScale
       const s = 0.85 + 0.15 * presence
       return {
         opacity: presence,
@@ -383,7 +395,7 @@ export function computeAppleMotionStyle(
       const microDelay = Math.min(0.16, index * 0.045)
       const p = easeOutCubic(clamp01((presence - microDelay) / Math.max(0.01, 1 - microDelay)))
       const stepInv = 1 - p
-      const x = -stepInv * 96
+      const x = -stepInv * 96 * hScale
       const y = stepInv * 68 - travel * (6 + index * 2)
       const s = 0.91 + 0.09 * p
       return {
@@ -660,6 +672,7 @@ export function useAppleScrollReveal(
     let sectionActiveFlag = false
 
     const applyNode = (item: TrackedMotionNode) => {
+      const hScale = typeof window === 'undefined' ? 1 : computeMotionScaleForViewport(window.innerWidth)
       const style = computeAppleMotionStyle(
         item.role,
         {
@@ -670,6 +683,7 @@ export function useAppleScrollReveal(
         item.index,
         item.total,
         item.role === 'card' ? item.deckOffsetX : undefined,
+        hScale,
       )
       const opacityStr = style.opacity.toFixed(3)
       if (style.transform !== item.lastTransform) {
@@ -781,6 +795,7 @@ export interface HeroMotionRefs {
   titleRef: Ref<HTMLElement | null>
   subRef: Ref<HTMLElement | null>
   actionsRef: Ref<HTMLElement | null>
+  statRef?: Ref<HTMLElement | null>
   bgRef?: Ref<HTMLElement | null>
 }
 
@@ -824,6 +839,14 @@ export function useAppleHeroChoreography(refs: HeroMotionRefs) {
         const s = 1 - p * 0.035
         actions.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) scale3d(${s.toFixed(4)}, ${s.toFixed(4)}, 1)`
         actions.style.opacity = (1 - p * 0.92).toFixed(3)
+      }
+
+      const stat = refs.statRef?.value
+      if (stat) {
+        const y = -p * 14
+        const s = 1 - p * 0.025
+        stat.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) scale3d(${s.toFixed(4)}, ${s.toFixed(4)}, 1)`
+        stat.style.opacity = (1 - Math.min(1, p * 1.08)).toFixed(3)
       }
 
       const bg = refs.bgRef?.value

@@ -9,6 +9,7 @@ const props = defineProps<{
   currentId: number | null
   total?: number
   loadingMore?: boolean
+  calm?: boolean
 }>()
 const emit = defineEmits<{ select: [questionId: number] }>()
 
@@ -60,7 +61,7 @@ function scrollToQuestion(questionId: number): void {
 </script>
 
 <template>
-  <div v-if="cells.length" class="card-area">
+  <div v-if="cells.length" class="card-area" :class="{ 'card-area--calm': calm }">
     <p class="legend">
       <span v-for="(text, state) in TITLE" :key="state" class="legend-item">
         <i class="dot" :class="`dot--${state}`" />{{ text }}
@@ -173,5 +174,85 @@ function scrollToQuestion(questionId: number): void {
   font-size: 11.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* ============ 沉静黑白极简答题卡：纯黑白几何纹理区分四态 ============ */
+.card-area--calm .dot--idle {
+  background: transparent;
+  border: 1px solid var(--p-border-strong);
+}
+
+.card-area--calm .dot--correct {
+  background: var(--p-accent);
+}
+
+.card-area--calm .dot--wrong {
+  background: transparent;
+  border: 2px solid var(--text-primary);
+}
+
+.card-area--calm .dot--pending {
+  background: var(--p-surface-2);
+  border: 1.5px dashed var(--p-border-strong);
+}
+
+.card-area--calm .range-chip {
+  border-radius: 7px;
+  background: transparent;
+}
+
+.card-area--calm .range-chip--now {
+  border-color: var(--text-primary);
+  background: var(--p-accent-soft);
+  color: var(--text-primary);
+}
+
+.card-area--calm .cell {
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid var(--p-border);
+  color: var(--text-secondary);
+}
+
+.card-area--calm .cell:hover {
+  transform: none;
+  border-color: var(--text-primary);
+  background: var(--p-surface-hover);
+  color: var(--text-primary);
+}
+
+.card-area--calm .cell--correct {
+  background: var(--p-accent);
+  border-color: var(--p-accent);
+  color: var(--p-accent-contrast);
+}
+
+.card-area--calm .cell--wrong {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--p-border) 4px,
+    var(--p-border) 6px
+  );
+  border: 1.5px dashed var(--text-primary);
+  color: var(--text-primary);
+}
+
+.card-area--calm .cell--pending {
+  background: var(--p-surface-2);
+  border: 1.5px dotted var(--p-border-strong);
+  color: var(--text-secondary);
+}
+
+.card-area--calm .cell--now {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+}
+
+.card-area--calm .cell--correct.cell--now {
+  color: var(--p-accent-contrast);
 }
 </style>

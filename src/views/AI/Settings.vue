@@ -14,10 +14,14 @@ import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import ProviderCard from '../../components/AI/ProviderCard.vue'
 import ProviderForm from '../../components/AI/ProviderForm.vue'
 import type { ProviderModel } from '../../api/provider'
+import { usePetSize } from '../../composables/usePetSize'
 import { useProviders, type ModelDraft, type ProviderDraft } from '../../composables/useProviders'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
+const { petSize, petHidden, options: petSizeOptions, setPetSize, togglePetHidden } = usePetSize()
 const store = useProviders()
 const { providers, loading, saving, error, notice, testingId, probes } = store
 
@@ -133,7 +137,9 @@ function removeModel(providerId: number, model: ProviderModel): Promise<boolean>
           <div class="head-copy">
             <span class="eyebrow">SYSTEM &amp; PROVIDERS</span>
             <h2 class="page-title">
+              <span v-if="isMinimalActive">模型与设置</span>
               <ShinyText
+                v-else
                 text="Settings"
                 :color="titleShine.color"
                 :shine-color="titleShine.shineColor"
@@ -175,6 +181,42 @@ function removeModel(providerId: number, model: ProviderModel): Promise<boolean>
               <p class="row-desc">在顶部导航栏切换亮色 / 暗色模式。</p>
             </div>
             <span class="badge">{{ theme === 'dark' ? '暗色' : '亮色' }}</span>
+          </div>
+
+          <div class="row">
+            <div class="row-text">
+              <p class="row-name">桌宠大小</p>
+              <p class="row-desc">实时调节桌面萌宠的显示尺寸（小 / 中 / 大），也可直接右键桌宠切换。</p>
+            </div>
+            <div class="pet-size-seg" role="radiogroup" aria-label="桌宠大小">
+              <button
+                v-for="opt in petSizeOptions"
+                :key="opt.key"
+                type="button"
+                role="radio"
+                class="pet-size-btn"
+                :class="{ 'is-active': petSize === opt.key }"
+                :aria-checked="petSize === opt.key"
+                @click="setPetSize(opt.key)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="row-text">
+              <p class="row-name">隐藏桌宠</p>
+              <p class="row-desc">隐藏后桌宠会收入星海精灵球，精灵球可自由拖动，双击或右键点击「显示桌宠」即可释放。</p>
+            </div>
+            <button
+              type="button"
+              class="ghost"
+              :aria-pressed="petHidden"
+              @click="togglePetHidden"
+            >
+              {{ petHidden ? '显示桌宠' : '隐藏桌宠' }}
+            </button>
           </div>
         </div>
       </BorderGlow>
@@ -506,6 +548,51 @@ function removeModel(providerId: number, model: ProviderModel): Promise<boolean>
   background: var(--main-bg);
   color: var(--text-muted);
   font-weight: 500;
+}
+
+.pet-size-seg {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--main-bg);
+}
+
+.pet-size-btn {
+  appearance: none;
+  min-width: 40px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.16s ease;
+}
+
+.pet-size-btn:hover {
+  color: var(--text);
+}
+
+.pet-size-btn.is-active {
+  background: var(--ai-accent-soft);
+  border-color: color-mix(in srgb, var(--ai-accent) 44%, transparent);
+  color: var(--ai-accent);
+}
+
+.pet-size-btn:active {
+  transform: scale(0.96);
 }
 
 .alert {

@@ -321,9 +321,532 @@
       body.is-browser-mode .dsh-pet-chat-actions {
         display: none !important;
       }
+
+      /* ============ 星海精灵球（收起 / 拖拽 / 释放，契合小鲸鱼女仆赛璐璐风格） ============ */
+      .pet-sprite.is-captured {
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .pet-sprite.is-capturing {
+        pointer-events: none;
+        transform-origin: var(--cap-ox, 50%) var(--cap-oy, 58%);
+        animation: ezPetCaptureIn 500ms cubic-bezier(0.55, 0.04, 0.68, 0.34) forwards;
+        will-change: transform, opacity, filter;
+      }
+      .pet-sprite.is-releasing {
+        pointer-events: none;
+        transform-origin: var(--cap-ox, 50%) var(--cap-oy, 58%);
+        animation: ezPetReleaseOut 600ms cubic-bezier(0.22, 1.24, 0.36, 1) forwards;
+        will-change: transform, opacity, filter;
+      }
+
+      .pet-capsule {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 58px;
+        height: 58px;
+        z-index: 30;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        pointer-events: auto;
+        cursor: grab;
+        touch-action: none;
+        outline: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .pet-capsule.is-visible {
+        display: flex;
+      }
+      .pet-capsule.is-gliding {
+        transition:
+          left 360ms cubic-bezier(0.22, 1, 0.36, 1),
+          top 360ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .pet-capsule.is-dragging {
+        cursor: grabbing;
+      }
+      .pet-capsule.is-busy {
+        pointer-events: none;
+      }
+      .pet-capsule-body {
+        position: relative;
+        width: 58px;
+        height: 58px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transform-origin: 50% 60%;
+        will-change: transform, opacity;
+      }
+      .pet-capsule-svg {
+        width: 58px;
+        height: 58px;
+        display: block;
+        overflow: visible;
+        filter: drop-shadow(0 8px 16px rgba(15, 25, 58, 0.38))
+          drop-shadow(0 0 8px rgba(96, 165, 250, 0.24));
+        transition: filter 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .pet-capsule.is-resting:not(.is-dragging) .pet-capsule-body {
+        animation: ezCapsuleFloat 3.4s ease-in-out infinite;
+      }
+      .pet-capsule.is-resting:hover:not(.is-dragging) .pet-capsule-svg {
+        transform: scale(1.08);
+        filter: drop-shadow(0 10px 20px rgba(15, 25, 58, 0.44))
+          drop-shadow(0 0 14px rgba(125, 211, 252, 0.56));
+      }
+      .pet-capsule.is-dragging .pet-capsule-svg {
+        transform: scale(1.1) rotate(var(--cap-tilt, 0deg));
+        filter: drop-shadow(0 14px 24px rgba(15, 25, 58, 0.48))
+          drop-shadow(0 0 16px rgba(125, 211, 252, 0.58));
+      }
+      .pet-capsule.is-landed .pet-capsule-body {
+        animation: ezCapsuleLandSquash 340ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      /* 精灵球上下壳铰链与核心星光 */
+      .pet-capsule .capsule-top,
+      .pet-capsule .capsule-bottom,
+      .pet-capsule .capsule-clasp,
+      .pet-capsule .capsule-inner-core,
+      .pet-capsule .capsule-gem {
+        transform-origin: 32px 32px;
+        transition:
+          transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 200ms ease,
+          filter 220ms ease;
+      }
+      .pet-capsule .capsule-inner-core {
+        opacity: 0;
+        transform: scale(0.45);
+      }
+      .pet-capsule.is-resting .capsule-gem {
+        animation: ezCapsuleGemBreathe 2.8s ease-in-out infinite;
+      }
+      .pet-capsule.is-open .capsule-top {
+        transform: translateY(-7.5px) rotate(-14deg);
+      }
+      .pet-capsule.is-open .capsule-bottom {
+        transform: translateY(2.2px) rotate(4deg);
+      }
+      .pet-capsule.is-open .capsule-clasp {
+        transform: translateY(-1px) scale(1.14);
+      }
+      .pet-capsule.is-open .capsule-inner-core {
+        opacity: 1;
+        transform: scale(1.18);
+      }
+      .pet-capsule.is-open .capsule-gem {
+        filter: drop-shadow(0 0 8px #bae6fd) brightness(1.35);
+      }
+
+      /* 收入 / 释放各阶段球体动效 */
+      .pet-capsule.is-pop-in .pet-capsule-body {
+        animation: ezCapsulePopIn 280ms cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+      }
+      .pet-capsule.is-wiggle .pet-capsule-body {
+        animation: ezCapsuleWiggle 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) forwards;
+      }
+      .pet-capsule.is-charge .pet-capsule-body {
+        animation: ezCapsuleChargeHop 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .pet-capsule.is-charge .capsule-gem {
+        filter: drop-shadow(0 0 10px #7dd3fc) brightness(1.45);
+      }
+      .pet-capsule.is-release-fade .pet-capsule-body {
+        animation: ezCapsuleDissolve 300ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+      }
+
+      /* 精灵球悬浮气泡提示（沿用桌宠软糖体） */
+      .pet-capsule-tip {
+        position: absolute;
+        left: 50%;
+        bottom: calc(100% + 9px);
+        transform: translateX(-50%) translateY(4px);
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 46, 0.88);
+        border: 1px solid rgba(147, 197, 253, 0.38);
+        color: #f0f9ff;
+        font-family: var(
+          --dsh-pet-font-family,
+          'ShangshouSoftCandy',
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif
+        );
+        font-size: 11.5px;
+        line-height: 1.35;
+        white-space: nowrap;
+        pointer-events: none;
+        opacity: 0;
+        box-shadow: 0 6px 16px rgba(10, 16, 36, 0.32);
+        transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .pet-capsule-tip.is-below {
+        bottom: auto;
+        top: calc(100% + 9px);
+        transform: translateX(-50%) translateY(-4px);
+      }
+      .pet-capsule.is-resting:hover:not(.is-dragging):not(.is-menu-open) .pet-capsule-tip {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      /* 收入 / 释放星海光环与星芒粒子层 */
+      .pet-capsule-fx {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 0;
+        height: 0;
+        pointer-events: none;
+        z-index: 35;
+      }
+      .capsule-fx-flash {
+        position: absolute;
+        left: -46px;
+        top: -46px;
+        width: 92px;
+        height: 92px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(255, 255, 255, 0.96) 0%,
+          rgba(165, 243, 252, 0.78) 38%,
+          rgba(96, 165, 250, 0.28) 68%,
+          rgba(96, 165, 250, 0) 100%
+        );
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+      .capsule-fx-ring {
+        position: absolute;
+        left: -58px;
+        top: -58px;
+        width: 116px;
+        height: 116px;
+        border-radius: 50%;
+        border: 2.2px solid rgba(186, 230, 253, 0.92);
+        box-shadow:
+          0 0 14px rgba(125, 211, 252, 0.7),
+          inset 0 0 10px rgba(255, 255, 255, 0.55);
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+      .capsule-fx-ring.is-outer {
+        border-width: 1.5px;
+        border-style: dashed;
+        border-color: rgba(254, 240, 138, 0.85);
+      }
+      .capsule-fx-particle {
+        position: absolute;
+        left: 0;
+        top: 0;
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+      .capsule-fx-star {
+        width: var(--ps, 12px);
+        height: var(--ps, 12px);
+        margin-left: calc(var(--ps, 12px) * -0.5);
+        margin-top: calc(var(--ps, 12px) * -0.5);
+        background: var(--pc, #bae6fd);
+        clip-path: polygon(50% 0%, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0% 50%, 37% 37%);
+        filter: drop-shadow(0 0 5px var(--pc, #7dd3fc));
+      }
+      .capsule-fx-bubble {
+        width: var(--ps, 9px);
+        height: var(--ps, 9px);
+        margin-left: calc(var(--ps, 9px) * -0.5);
+        margin-top: calc(var(--ps, 9px) * -0.5);
+        border-radius: 50%;
+        background: radial-gradient(
+          circle at 32% 30%,
+          rgba(255, 255, 255, 0.95) 0%,
+          rgba(186, 230, 253, 0.52) 55%,
+          rgba(56, 189, 248, 0.16) 100%
+        );
+        border: 1px solid rgba(224, 242, 254, 0.85);
+      }
+
+      /* 收入模式特效：星光向球心聚拢 + 收服成功星芒 */
+      .pet-capsule-fx.is-capture .capsule-fx-flash {
+        animation: ezFxFlashIn 480ms ease-out 80ms forwards;
+      }
+      .pet-capsule-fx.is-capture .capsule-fx-ring {
+        animation: ezFxRingIn 440ms cubic-bezier(0.5, 0, 0.75, 0.25) 40ms forwards;
+      }
+      .pet-capsule-fx.is-capture .capsule-fx-ring.is-outer {
+        animation: ezFxRingIn 480ms cubic-bezier(0.5, 0, 0.75, 0.25) 0ms forwards;
+      }
+      .pet-capsule-fx.is-capture .capsule-fx-particle {
+        animation: ezFxSwirlIn 440ms cubic-bezier(0.52, 0.04, 0.75, 0.25) var(--pd, 0ms) forwards;
+      }
+      .pet-capsule-fx.is-caught .capsule-fx-particle {
+        animation: ezFxCaughtPop 520ms cubic-bezier(0.16, 1, 0.3, 1) var(--pd, 0ms) forwards;
+      }
+
+      /* 释放模式特效：星海光环与水珠星芒爆发 */
+      .pet-capsule-fx.is-release .capsule-fx-flash {
+        animation: ezFxFlashOut 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .pet-capsule-fx.is-release .capsule-fx-ring {
+        animation: ezFxRingOut 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .pet-capsule-fx.is-release .capsule-fx-ring.is-outer {
+        animation: ezFxRingOut 640ms cubic-bezier(0.16, 1, 0.3, 1) 45ms forwards;
+      }
+      .pet-capsule-fx.is-release .capsule-fx-particle {
+        animation: ezFxBurstOut 640ms cubic-bezier(0.16, 1, 0.3, 1) var(--pd, 0ms) forwards;
+      }
+
+      @keyframes ezPetCaptureIn {
+        0% {
+          transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+          opacity: 1;
+          filter: brightness(1) drop-shadow(0 0 0 rgba(125, 211, 252, 0));
+        }
+        28% {
+          transform: translate3d(0, -10px, 0) scale(1.06, 0.96) rotate(-4deg);
+          opacity: 1;
+          filter: brightness(1.65) saturate(0.7) drop-shadow(0 0 20px rgba(125, 211, 252, 0.95));
+        }
+        70% {
+          transform: translate3d(var(--cap-dx, 0px), var(--cap-dy, 8px), 0) scale(0.32) rotate(16deg);
+          opacity: 0.92;
+          filter: brightness(2.5) saturate(0.25) drop-shadow(0 0 26px rgba(224, 242, 254, 1));
+        }
+        100% {
+          transform: translate3d(var(--cap-dx, 0px), var(--cap-dy, 8px), 0) scale(0.05) rotate(28deg);
+          opacity: 0;
+          filter: brightness(3) saturate(0) drop-shadow(0 0 18px rgba(255, 255, 255, 1));
+        }
+      }
+
+      @keyframes ezPetReleaseOut {
+        0% {
+          transform: translate3d(var(--cap-dx, 0px), var(--cap-dy, 14px), 0) scale(0.08) rotate(-14deg);
+          opacity: 0;
+          filter: brightness(2.8) saturate(0.2) drop-shadow(0 0 28px rgba(186, 230, 253, 1));
+        }
+        38% {
+          transform: translate3d(0, -10px, 0) scale(1.08, 0.96) rotate(3deg);
+          opacity: 1;
+          filter: brightness(1.65) saturate(0.75) drop-shadow(0 0 22px rgba(125, 211, 252, 0.9));
+        }
+        72% {
+          transform: translate3d(0, 3px, 0) scale(0.96, 1.04) rotate(-1deg);
+          opacity: 1;
+          filter: brightness(1.08) drop-shadow(0 0 6px rgba(125, 211, 252, 0.25));
+        }
+        100% {
+          transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+          opacity: 1;
+          filter: brightness(1) drop-shadow(0 0 0 rgba(125, 211, 252, 0));
+        }
+      }
+
+      @keyframes ezCapsulePopIn {
+        0% {
+          transform: scale(0.22) translateY(16px);
+          opacity: 0;
+        }
+        65% {
+          transform: scale(1.12) translateY(-4px);
+          opacity: 1;
+        }
+        100% {
+          transform: scale(1) translateY(0);
+          opacity: 1;
+        }
+      }
+
+      @keyframes ezCapsuleWiggle {
+        0% {
+          transform: scale(1.08, 0.92) rotate(0deg);
+        }
+        22% {
+          transform: scale(0.96, 1.05) rotate(-18deg);
+        }
+        48% {
+          transform: scale(1.03, 0.97) rotate(15deg);
+        }
+        72% {
+          transform: scale(0.98, 1.02) rotate(-7deg);
+        }
+        100% {
+          transform: scale(1) rotate(0deg);
+        }
+      }
+
+      @keyframes ezCapsuleChargeHop {
+        0% {
+          transform: scale(1) translateY(0) rotate(0deg);
+        }
+        35% {
+          transform: scale(1.14, 0.84) translateY(5px) rotate(-6deg);
+        }
+        72% {
+          transform: scale(0.94, 1.1) translateY(-13px) rotate(8deg);
+        }
+        100% {
+          transform: scale(1.05) translateY(-9px) rotate(0deg);
+        }
+      }
+
+      @keyframes ezCapsuleDissolve {
+        0% {
+          transform: scale(1.06) translateY(-9px);
+          opacity: 1;
+        }
+        100% {
+          transform: scale(0.32) translateY(8px);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezCapsuleFloat {
+        0%,
+        100% {
+          transform: translate3d(0, 0, 0);
+        }
+        50% {
+          transform: translate3d(0, -4px, 0);
+        }
+      }
+
+      @keyframes ezCapsuleLandSquash {
+        0% {
+          transform: scale(1.14, 0.86);
+        }
+        48% {
+          transform: scale(0.94, 1.06);
+        }
+        100% {
+          transform: scale(1, 1);
+        }
+      }
+
+      @keyframes ezCapsuleGemBreathe {
+        0%,
+        100% {
+          filter: drop-shadow(0 0 2px rgba(125, 211, 252, 0.45));
+        }
+        50% {
+          filter: drop-shadow(0 0 7px rgba(186, 230, 253, 0.95)) brightness(1.18);
+        }
+      }
+
+      @keyframes ezFxFlashIn {
+        0% {
+          transform: scale(0.3);
+          opacity: 0;
+        }
+        45% {
+          transform: scale(1.12);
+          opacity: 0.92;
+        }
+        100% {
+          transform: scale(0.18);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezFxFlashOut {
+        0% {
+          transform: scale(0.25);
+          opacity: 0.96;
+        }
+        40% {
+          transform: scale(1.55);
+          opacity: 0.85;
+        }
+        100% {
+          transform: scale(2.15);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezFxRingIn {
+        0% {
+          transform: scale(1.25) rotate(0deg);
+          opacity: 0;
+        }
+        30% {
+          opacity: 0.92;
+        }
+        100% {
+          transform: scale(0.12) rotate(95deg);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezFxRingOut {
+        0% {
+          transform: scale(0.18) rotate(0deg);
+          opacity: 0.95;
+        }
+        65% {
+          opacity: 0.52;
+        }
+        100% {
+          transform: scale(1.55) rotate(-75deg);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezFxSwirlIn {
+        0% {
+          transform: translate3d(var(--px, 0px), var(--py, 0px), 0) scale(1.1) rotate(0deg);
+          opacity: 0;
+        }
+        25% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(0, 0, 0) scale(0.25) rotate(130deg);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezFxCaughtPop {
+        0% {
+          transform: translate3d(0, -8px, 0) scale(0.3) rotate(0deg);
+          opacity: 0;
+        }
+        32% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(var(--px, 0px), var(--py, -34px), 0) scale(1.05) rotate(75deg);
+          opacity: 0;
+        }
+      }
+
+      @keyframes ezFxBurstOut {
+        0% {
+          transform: translate3d(0, 0, 0) scale(0.35) rotate(0deg);
+          opacity: 0;
+        }
+        20% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(var(--px, 0px), var(--py, 0px), 0) scale(0.95) rotate(110deg);
+          opacity: 0;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         video.pet-video {
           transition: none;
+        }
+        .pet-capsule.is-resting:not(.is-dragging) .pet-capsule-body,
+        .pet-capsule.is-resting .capsule-gem {
+          animation: none;
         }
       }
     </style>
@@ -343,6 +866,7 @@
     <script src="./sprite/input.js"></script>
     <script src="./sprite/bubble.js"></script>
     <script src="./sprite/menu.js"></script>
+    <script src="./sprite/capsule.js"></script>
     <script src="./events.js"></script>
     <script src="./renderer.js"></script>
   </body>

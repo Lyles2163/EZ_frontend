@@ -504,25 +504,38 @@ const selectFeature = (idx: number) => {
   gap: 14px;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 959px) {
+  .apple-act {
+    padding: 96px 20px 112px;
+  }
+  .apple-header {
+    margin-bottom: 48px;
+  }
   .coach-stage {
     grid-template-columns: 1fr;
-    gap: 44px;
+    gap: 36px;
+  }
+  .orb-canvas-wrap {
+    max-width: min(360px, 88vw);
+    height: clamp(220px, 56vw, 330px);
   }
   .coach-actions {
     justify-content: center;
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 639px) {
   .apple-act {
-    padding: 96px 20px 116px;
+    padding: 64px 16px 76px;
   }
   .apple-header {
-    margin-bottom: 48px;
+    margin-bottom: 32px;
   }
   .feature-row {
-    padding: 18px 10px 18px 18px;
+    padding: 16px 10px 16px 16px;
+  }
+  .feature-row__title {
+    font-size: 16.5px;
   }
 }
 </style>

@@ -91,7 +91,7 @@ export function useImageStudio() {
     form.count = Math.min(MAX_IMAGES_PER_REQUEST, Math.max(1, form.count + delta))
   }
 
-  async function generate(): Promise<void> {
+  async function generate(turnstileToken?: string): Promise<void> {
     if (generating.value) return
     const problem = promptProblem()
     if (problem) {
@@ -107,6 +107,7 @@ export function useImageStudio() {
         prompt: form.prompt.trim(),
         size: form.size === '' ? undefined : form.size,
         n: form.count,
+        turnstileToken,
       })
       record.modelName = selectedModel.value?.name ?? form.modelKey
       records.value = [record, ...records.value]

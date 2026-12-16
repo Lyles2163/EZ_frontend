@@ -19,6 +19,7 @@ PetSprite.prototype.onWorkTick = function onWorkTick(snapshot, tick) {
   // 判在 tick 消费之后：占用期间的变化当过去了，解冻时由 applyFreeze 重新对齐当前状态。
   // 宿主侧不挡这个全局段：sections.workStatus 是所有宠物共用一份，跳过写入会连带静音别的宠物。
   if (this.frozen) return;
+  if (this.isPetDormant && this.isPetDormant()) return;
   const state = snapshot && snapshot.state ? snapshot.state : null;
   this.workState = state; // 当前工作状态：互动/事件动画播完恢复档位循环用
   const stateChanged = this.prevWorkState !== state;
@@ -106,6 +107,7 @@ PetSprite.prototype.onBalanceTick = function onBalanceTick(state, tick, manual) 
   // 占用锁：锁生效时不看自动余额（那是宠物自己的行为），手动请求照常（用户交互优先）。
   // 判在 tick 消费之后：占用期间这一拍就当过去了，解冻后不补播（事件是瞬时的）。
   if (this.frozen && !manual) return;
+  if (this.isPetDormant && this.isPetDormant()) return;
   this.showBalanceNow(state, manual);
 };
 
@@ -168,6 +170,7 @@ PetSprite.prototype.clearWhisper = function clearWhisper() {
 // 于是缺 events.whisper 时只弹气泡也走得通。duration === 0 表示这一条不显示，且不动当前气泡
 // （要收起请用 POST /bubble/clear，两件事不重叠）。
 PetSprite.prototype.showWhisper = function showWhisper(text, image, url, duration, anim) {
+  if (this.isPetDormant && this.isPetDormant()) return;
   let name = null;
   if (anim !== false) {
     const pool = this.animations.events?.whisper;

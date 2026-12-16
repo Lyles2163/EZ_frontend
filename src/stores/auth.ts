@@ -1,7 +1,13 @@
 // src/stores/auth.ts
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { login as loginApi, logout as logoutApi, toMillis, type CredentialForm } from '../api/auth'
+import {
+  login as loginApi,
+  logout as logoutApi,
+  toMillis,
+  type CredentialForm,
+  type TimeValue,
+} from '../api/auth'
 import { setTokenGetter } from '../api/request'
 import { decodeJwtClaims } from '../api/user'
 
@@ -136,13 +142,26 @@ export const useAuthStore = defineStore('auth', () => {
     drop(AUTH_KEY)
   }
 
-  async function login(form: CredentialForm & { remember?: boolean }): Promise<void> {
-    const result = await loginApi(form)
+  /** 账号密码登录与第三方 OAuth 登录共用的落盘逻辑，remember 决定写 localStorage 还是 sessionStorage */
+  function applyLogin(result: { token: string; userName: string; exp: TimeValue }, rememberMe: boolean): void {
     token.value = result.token
     userName.value = result.userName
     exp.value = toMillis(result.exp)
-    remember.value = form.remember ?? false
+    remember.value = rememberMe
     persist()
+  }
+
+  async function login(
+    form: CredentialForm & { remember?: boolean; turnstileToken?: string },
+  ): Promise<void> {
+    const { remember: nextRemember, turnstileToken, ...credentials } = form
+    const result = await loginApi(credentials, turnstileToken)
+    applyLogin(result, nextRemember ?? false)
+  }
+
+  /** 第三方 OAuth2（GitHub / QQ）回调换回的凭据，与密码登录写同一份登录态 */
+  function loginByOAuth(result: { token: string; userName: string; exp: TimeValue }, rememberMe = false): void {
+    applyLogin(result, rememberMe)
   }
 
   async function logout(): Promise<void> {
@@ -154,5 +173,5 @@ export const useAuthStore = defineStore('auth', () => {
     clear()
   }
 
-  return { token, userName, exp, remember, isLoggedIn, roleId, isAdmin, login, logout, clear }
+  return { token, userName, exp, remember, isLoggedIn, roleId, isAdmin, login, loginByOAuth, logout, clear }
 })

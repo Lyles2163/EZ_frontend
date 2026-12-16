@@ -4,10 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import AeroShards from '../../components/background/AeroShards.vue'
 import LineSidebar from '../../components/bar/LineSidebar.vue'
 import SpecularButton from '../../components/button/SpecularButton.vue'
+import MinimalMoreMenu from '../../components/common/MinimalMoreMenu.vue'
 import SubpageLoadingOverlay from '../../components/common/SubpageLoadingOverlay.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import ConversationList from '../../components/AI/ConversationList.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 import { useChat } from '../../composables/useChat'
 import { useAuthStore } from '../../stores/auth'
@@ -21,6 +23,7 @@ type NavItem = {
 }
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 const collapsed = ref(false)
 const route = useRoute()
 const router = useRouter()
@@ -53,6 +56,33 @@ const navItems: NavItem[] = [
 const coreNavItems = navItems.filter(item => !item.external)
 const externalNavItems = navItems.filter(item => item.external)
 const coreNavLabels = coreNavItems.map(item => item.label)
+
+const MINIMAL_LABELS: Record<string, string> = {
+  chat: '新建对话',
+  images: '灵感画室',
+  plugins: '扩展插件',
+  rag: '个人知识库',
+  'question-import': '智能导题',
+  settings: '模型与设置',
+  plans: '套餐说明',
+  help: '帮助中心',
+}
+
+const minimalFeatureItems = computed(() =>
+  ['images', 'question-import', 'rag', 'plugins', 'settings']
+    .map(key => coreNavItems.find(item => item.key === key))
+    .filter((item): item is NavItem => Boolean(item)),
+)
+
+const minimalMobileItems = computed(() =>
+  ['chat', 'images', 'question-import', 'rag', 'plugins', 'settings']
+    .map(key => coreNavItems.find(item => item.key === key))
+    .filter((item): item is NavItem => Boolean(item)),
+)
+
+function displayLabel(item: NavItem): string {
+  return isMinimalActive.value ? (MINIMAL_LABELS[item.key] ?? item.label) : item.label
+}
 
 const activeKey = computed(() => navItems.find(item => item.to === route.path)?.key ?? '')
 const activeCoreIndex = computed(() => {
@@ -151,10 +181,11 @@ const loginSpecular = computed(() => {
       dark: theme === 'dark',
       'is-dark': theme === 'dark',
       'is-light': theme === 'light',
+      'is-minimal': isMinimalActive,
     }"
   >
-    <!-- AI 工作室专属 WebGL 棱镜流光氛围背景 + 柔和可读性压暗罩层 -->
-    <div class="ai-bg-stage" aria-hidden="true">
+    <!-- AI 工作室专属 WebGL 棱镜流光氛围背景 + 柔和可读性压暗罩层（极简模式直接卸载） -->
+    <div v-if="!isMinimalActive" class="ai-bg-stage" aria-hidden="true">
       <AeroShards
         :background-color="bgPalette.background"
         :shard-color="bgPalette.shard"
@@ -170,16 +201,18 @@ const loginSpecular = computed(() => {
         :bloom="0.22"
       />
     </div>
-    <div class="ai-bg-scrim" aria-hidden="true" />
+    <div v-if="!isMinimalActive" class="ai-bg-scrim" aria-hidden="true" />
 
     <!-- ===================== 侧边栏 ===================== -->
     <aside class="sidebar">
       <div class="sidebar-top">
         <div class="brand-row">
           <div v-if="!collapsed" class="brand-stack">
-            <span class="brand-eyebrow">NEURAL ATELIER</span>
+            <span v-if="!isMinimalActive" class="brand-eyebrow">NEURAL ATELIER</span>
             <span class="brand">
+              <span v-if="isMinimalActive" class="brand-plain">AI 工作台</span>
               <ShinyText
+                v-else
                 text="EZ-AI"
                 :color="brandShine.color"
                 :shine-color="brandShine.shineColor"
@@ -199,8 +232,51 @@ const loginSpecular = computed(() => {
           </button>
         </div>
 
+        <!-- 极简模式桌面导航：醒目「+ 新建对话」+ 全中文直白功能清单 -->
+        <div v-if="!collapsed && isMinimalActive" class="minimal-desktop-nav">
+          <button
+            type="button"
+            class="min-new-chat-btn"
+            @click="handleNav(navItems[0]!)"
+          >
+            <span class="nav-icon" v-html="ICONS.plus" />
+            <span>新建对话</span>
+          </button>
+
+          <nav class="min-ai-list" aria-label="AI 功能导航">
+            <button
+              v-for="item in minimalFeatureItems"
+              :key="item.key"
+              type="button"
+              class="min-ai-item"
+              :class="{ 'is-active': activeKey === item.key }"
+              @click="handleNav(item)"
+            >
+              <span class="nav-icon" v-html="ICONS[item.icon]" />
+              <span class="nav-label">{{ displayLabel(item) }}</span>
+            </button>
+          </nav>
+
+          <div class="min-ext-row">
+            <MinimalMoreMenu label="其他" align="left" compact>
+              <template #default="{ close }">
+                <button
+                  v-for="item in externalNavItems"
+                  :key="item.key"
+                  type="button"
+                  class="min-menu-item"
+                  @click="close(); handleNav(item)"
+                >
+                  <span>{{ displayLabel(item) }}</span>
+                  <span class="min-menu-meta">↗</span>
+                </button>
+              </template>
+            </MinimalMoreMenu>
+          </div>
+        </div>
+
         <!-- 桌面展开态：LineSidebar 磁吸刻度主导航 + 次级外部链接 -->
-        <div v-if="!collapsed" class="desktop-nav">
+        <div v-else-if="!collapsed" class="desktop-nav">
           <div class="line-nav-wrap">
             <LineSidebar
               :items="coreNavLabels"
@@ -238,16 +314,16 @@ const loginSpecular = computed(() => {
           </nav>
         </div>
 
-        <!-- 收起态：精简图标轨道（保留全部 7 项导航入口） -->
+        <!-- 收起态：精简图标轨道 -->
         <nav v-else class="rail-nav" aria-label="AI 模块导航">
           <button
-            v-for="item in navItems"
+            v-for="item in (isMinimalActive ? minimalMobileItems : navItems)"
             :key="item.key"
             type="button"
             class="rail-item"
             :data-active="activeKey === item.key ? '' : undefined"
-            :title="item.label"
-            :aria-label="item.label"
+            :title="displayLabel(item)"
+            :aria-label="displayLabel(item)"
             @click="handleNav(item)"
           >
             <span class="nav-icon" v-html="ICONS[item.icon]" />
@@ -257,7 +333,7 @@ const loginSpecular = computed(() => {
         <!-- 移动端横向胶囊导航 -->
         <nav class="mobile-nav" aria-label="AI 移动端导航">
           <button
-            v-for="item in navItems"
+            v-for="item in (isMinimalActive ? minimalMobileItems : navItems)"
             :key="item.key"
             type="button"
             class="mobile-pill"
@@ -265,7 +341,7 @@ const loginSpecular = computed(() => {
             @click="handleNav(item)"
           >
             <span class="mobile-pill-icon" v-html="ICONS[item.icon]" />
-            <span>{{ item.label }}</span>
+            <span>{{ displayLabel(item) }}</span>
           </button>
         </nav>
       </div>
@@ -524,6 +600,84 @@ const loginSpecular = computed(() => {
   gap: 4px;
 }
 
+/* 极简模式直白中文导航 */
+.brand-plain {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.minimal-desktop-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.min-new-chat-btn {
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ai-accent);
+  background: var(--ai-accent);
+  color: var(--min-accent-contrast, #ffffff);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.min-new-chat-btn:hover {
+  opacity: 0.88;
+}
+
+.min-ai-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.min-ai-item {
+  appearance: none;
+  width: 100%;
+  height: 35px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.min-ai-item:hover {
+  background: var(--sb-hover);
+  color: var(--text);
+}
+
+.min-ai-item.is-active {
+  background: var(--sb-active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.min-ext-row {
+  padding-top: 2px;
+}
+
 .line-nav-wrap {
   padding-left: 2px;
 }
@@ -754,6 +908,7 @@ const loginSpecular = computed(() => {
 
   .brand-row,
   .desktop-nav,
+  .minimal-desktop-nav,
   .rail-nav,
   .sidebar :deep(.convs),
   .sidebar-bottom {

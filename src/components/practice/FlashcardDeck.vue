@@ -4,17 +4,25 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { formatStudyAnswer, shuffleCards } from '../../api/practice/study'
 import type { StudyQuestion } from '../../api/practice/types'
 import { useTheme } from '../../composables/useTheme'
+import { usePracticeStore, type FlashcardPreset } from '../../stores/practice'
 import HoloCard from '../vuebits/HoloCard.vue'
 import { buildStudyHoloCardSvg } from './studyHoloCardSvg'
 
-type HoloPreset = 'shards' | 'gold' | 'cosmos' | 'rainbow' | 'bursts'
+type HoloShaderPreset = 'shards' | 'gold' | 'cosmos' | 'rainbow' | 'bursts'
 
-const HOLO_PRESETS: ReadonlyArray<{ id: HoloPreset; label: string; foilDark: string; foilLight: string }> = [
-  { id: 'shards', label: '棱晶', foilDark: '#6ee7b7', foilLight: '#a7f3d0' },
-  { id: 'gold', label: '鎏金', foilDark: '#fde68a', foilLight: '#fef08a' },
-  { id: 'cosmos', label: '星穹', foilDark: '#93c5fd', foilLight: '#bae6fd' },
-  { id: 'rainbow', label: '虹彩', foilDark: '#e2e8f0', foilLight: '#e2e8f0' },
-  { id: 'bursts', label: '星芒', foilDark: '#c4b5fd', foilLight: '#ddd6fe' },
+const HOLO_PRESETS: ReadonlyArray<{
+  id: FlashcardPreset
+  label: string
+  title: string
+  foilDark: string
+  foilLight: string
+}> = [
+  { id: 'none', label: '无条纹', title: '纯净素面卡，无全息条纹与反光干扰', foilDark: '#e2e8f0', foilLight: '#e2e8f0' },
+  { id: 'shards', label: '棱晶', title: '棱晶全息折射质感', foilDark: '#6ee7b7', foilLight: '#a7f3d0' },
+  { id: 'gold', label: '鎏金', title: '鎏金蚀刻全息质感', foilDark: '#fde68a', foilLight: '#fef08a' },
+  { id: 'cosmos', label: '星穹', title: '星穹微光全息质感', foilDark: '#93c5fd', foilLight: '#bae6fd' },
+  { id: 'rainbow', label: '虹彩', title: '虹彩光谱全息质感', foilDark: '#e2e8f0', foilLight: '#e2e8f0' },
+  { id: 'bursts', label: '星芒', title: '星芒放射全息质感', foilDark: '#c4b5fd', foilLight: '#ddd6fe' },
 ]
 
 const props = defineProps<{
@@ -22,6 +30,7 @@ const props = defineProps<{
   cards: StudyQuestion[]
   loading?: boolean
   togglingFav?: boolean
+  calm?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -30,6 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const theme = useTheme()
+const practiceStore = usePracticeStore()
 const holoRef = ref<InstanceType<typeof HoloCard> | null>(null)
 
 const flipped = ref(false)
@@ -37,7 +47,10 @@ const hideOptions = ref(false)
 const shuffled = ref(false)
 const onlyUnmastered = ref(false)
 const showFullText = ref(false)
-const activePreset = ref<HoloPreset>('shards')
+const activePreset = computed<FlashcardPreset>({
+  get: () => practiceStore.flashcardPreset,
+  set: val => practiceStore.setFlashcardPreset(val),
+})
 const currentIndex = ref(0)
 const orderIds = ref<number[]>([])
 const masteredIds = ref<Set<number>>(new Set())
@@ -141,6 +154,12 @@ const formattedAnswer = computed(() =>
   currentCard.value ? formatStudyAnswer(currentCard.value) : null,
 )
 
+const isPlainCard = computed(() => Boolean(props.calm) || activePreset.value === 'none')
+
+const holoShaderPreset = computed<HoloShaderPreset>(() =>
+  activePreset.value === 'none' ? 'shards' : activePreset.value,
+)
+
 const presetMeta = computed(
   () => HOLO_PRESETS.find(p => p.id === activePreset.value) ?? HOLO_PRESETS[0]!,
 )
@@ -156,6 +175,8 @@ const holoBundle = computed(() => {
     mastered: isCurrentMastered.value,
     cardPosition: visibleCards.value.length ? safeIndex.value + 1 : 0,
     totalCards: visibleCards.value.length,
+    plain: isPlainCard.value,
+    monochrome: Boolean(props.calm),
   })
 })
 
@@ -285,7 +306,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="flash-wrap">
+  <div class="flash-wrap" :class="{ 'flash-wrap--calm': calm }">
     <!-- 顶部记忆与全息质感控制条 -->
     <div class="deck-bar">
       <div class="deck-progress-group">
@@ -301,19 +322,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </div>
 
       <div class="deck-toggles">
-        <!-- HoloCard WebGL 全息镀膜材质切换 -->
-        <div class="holo-preset-group" role="group" aria-label="全息卡质感">
+        <!-- 卡片质感切换（沉静模式下自动锁定纯净黑白素面） -->
+        <div v-if="!calm" class="holo-preset-group" role="group" aria-label="卡片质感">
           <button
             v-for="p in HOLO_PRESETS"
             :key="p.id"
             type="button"
             class="preset-chip"
             :class="{ 'preset-chip--on': activePreset === p.id }"
+            :title="p.title"
+            :aria-pressed="activePreset === p.id"
             @click="activePreset = p.id"
           >
             {{ p.label }}
           </button>
         </div>
+        <span v-else class="calm-card-tag">纯净无条纹 · 黑白素面</span>
 
         <button
           type="button"
@@ -387,28 +411,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </template>
     </div>
 
-    <!-- ================= HoloCard WebGL 3D 全息翻卡主舞台 ================= -->
+    <!-- ================= 3D 翻卡主舞台（支持纯净无条纹与 WebGL 全息质感） ================= -->
     <template v-else>
       <div class="holo-stage">
         <div class="holo-pedestal">
           <HoloCard
             ref="holoRef"
-            class-name="study-holo-card"
+            :class-name="isPlainCard ? 'study-holo-card study-holo-card--plain' : 'study-holo-card'"
             :image="holoBundle.frontUri"
             :back-image="holoBundle.backUri"
             :alt="`第 ${currentCard.index} 题：${currentCard.title}（点击翻面查看标准答案与解析）`"
-            :preset="activePreset"
+            :preset="holoShaderPreset"
             :foil-color="holoFoilColor"
-            :intensity="theme === 'dark' ? 0.52 : 0.32"
-            :glare="theme === 'dark' ? 0.34 : 0.24"
-            :edge-sparkle="theme === 'dark' ? 0.85 : 0.72"
-            :frame="3"
+            :intensity="isPlainCard ? 0 : (theme === 'dark' ? 0.52 : 0.32)"
+            :glare="isPlainCard ? 0 : (theme === 'dark' ? 0.34 : 0.24)"
+            :edge-sparkle="isPlainCard ? 0 : (theme === 'dark' ? 0.85 : 0.72)"
+            :frame="isPlainCard ? 0 : 3"
             :width="860"
             :radius="22"
-            :tilt-max="8"
-            :hover-scale="1.018"
+            :tilt-max="isPlainCard ? (calm ? 0 : 3) : 8"
+            :hover-scale="isPlainCard ? (calm ? 1 : 1.008) : 1.018"
             :idle="false"
-            :shadow="true"
+            :shadow="!calm"
             @update:flipped="onHoloFlipped"
           />
         </div>
@@ -500,7 +524,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </section>
 
       <p class="kbd-legend">
-        快捷键：<kbd>Space</kbd> 翻转全息卡 · <kbd>←</kbd> / <kbd>→</kbd> 切题 · <kbd>F</kbd> 收藏 · 移动鼠标体验 3D 全息折射光效
+        快捷键：<kbd>Space</kbd> 翻面 · <kbd>←</kbd> / <kbd>→</kbd> 切题 · <kbd>F</kbd> 收藏 ·
+        {{ calm ? '沉静黑白极简背题态' : isPlainCard ? '纯净无条纹阅读态' : '移动鼠标体验 3D 全息折射光效' }}
       </p>
     </template>
   </div>
@@ -672,6 +697,26 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   width: min(860px, 100%) !important;
 }
 
+/* 纯净无条纹态：彻底隐去 WebGL 全息镀膜画布，直出高清 SVG 素面，同时保留 180° 弹簧翻面 */
+:deep(.study-holo-card--plain .holo-card__face canvas) {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.calm-card-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--p-border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
 /* ============ 下方综合操作坞 ============ */
 .action-dock {
   display: flex;
@@ -726,7 +771,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .nav-btn--primary {
   background: var(--p-accent);
   border-color: var(--p-accent);
-  color: #052e16;
+  color: var(--p-accent-contrast, #052e16);
   font-weight: 750;
 }
 
@@ -778,7 +823,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .mark-btn--done.is-checked {
   background: var(--p-accent);
   border-color: var(--p-accent);
-  color: #052e16;
+  color: var(--p-accent-contrast, #052e16);
 }
 
 .mark-btn--text.is-highlight {
@@ -924,5 +969,45 @@ kbd {
   .action-dock {
     justify-content: center;
   }
+}
+
+/* ============ 沉静黑白极简背题覆写 ============ */
+.flash-wrap--calm :deep(.study-holo-card .holo-card__face) {
+  box-shadow: 0 0 0 1px var(--p-border);
+}
+
+.flash-wrap--calm .progress-track {
+  height: 3px;
+}
+
+.flash-wrap--calm .progress-fill {
+  background: var(--text-primary);
+}
+
+.flash-wrap--calm .action-dock {
+  background: var(--p-surface);
+  backdrop-filter: none;
+  border-radius: 14px;
+}
+
+.flash-wrap--calm .mark-btn.is-fav,
+.flash-wrap--calm .mark-btn--review,
+.flash-wrap--calm .mark-btn--done {
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-2);
+  color: var(--text-primary);
+}
+
+.flash-wrap--calm .mark-btn.is-fav,
+.flash-wrap--calm .mark-btn--done.is-checked {
+  background: var(--p-accent);
+  border-color: var(--p-accent);
+  color: var(--p-accent-contrast);
+}
+
+.flash-wrap--calm .empty-badge {
+  background: var(--p-surface-2);
+  border: 1px solid var(--p-border-strong);
+  color: var(--text-primary);
 }
 </style>

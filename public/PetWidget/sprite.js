@@ -42,20 +42,42 @@ const playClickSound = () => {
 class PetSprite {
   constructor(pet) {
     this.pet = pet; // 这只宠物的配置段（拍平后的成品实例，条目级字段已吹入）
-    // 页面级缩放（主进程对窗口 setZoomFactor）统一放大整窗：pet.size 即 CSS 像素基准；
-    // 浏览器内嵌模式按 WEB_SIZE_SCALE 等比缩放到精致陪伴尺寸，命中盒/气泡/边界均基于 this.size 自动对齐。
+    // 配置派生字段：拍平的实例优先，其次全局，最后内置默认。
+    // 拖拽抛掷物理参数
+    this.physics = pet.physics || config.physics || S.DEFAULT_PHYSICS;
+    // 字体：字号按本宠物尺寸算；字体族由 renderer.js 注入 documentElement
+    this.font = pet.font || config.font || S.DEFAULT_FONT;
+    // 抛掷锁定在当前屏幕：true = 只在松手时所在那块屏内弹（屏缝当墙），false = 照常跨屏飞行
+    this.confineToScreen = pet.confineToScreen === true || config.confineToScreen === true;
+    // 素材根按 assetRoot（文件宠物 = 配置文件前缀，多实例共享同一素材目录）或宠物 id 回落
+    this.assetRoot = pet.assetRoot || pet.id;
+    this.assetBase = BASE + '/thumb/' + encodeURIComponent(this.assetRoot) + '/';
+
+    // 宠物包围盒左上角在【工作区】坐标系里的位置（本窗口的位置 = 宠物的位置）
+    this.pos = { x: 0, y: 0 };
+    // 根据当前档位计算全部尺寸、命中区与窗口外扩余量（支持运行期零刷新动态切换小/中/大）
+    this.computeSizeMetrics(WEB_SIZE_SCALE);
+
+    this.initPlayback(pet);
+    this.initMotion();
+    this.initPanels();
+    this.buildDom();
+    this.bindEvents();
+    if (typeof this.initCapsule === 'function') this.initCapsule();
+  }
+
+  /** 根据缩放倍率重算全部几何与物理参数（构造期与运行期切档共用同一套公式，杜绝漂移）。 */
+  computeSizeMetrics(scale) {
     this.size = IS_BROWSER_MODE
-      ? Math.max(150, Math.round(pet.size * WEB_SIZE_SCALE))
-      : pet.size;
+      ? Math.max(130, Math.round(this.pet.size * scale))
+      : this.pet.size;
     this.height = (this.size * 9) / 16;
     this.halfW = this.size / 2;
     this.halfH = this.height / 2;
     this.bottomPad = (this.size * (9 / 16) * (S.CANVAS_H - S.FEET_Y)) / S.CANVAS_H;
     // 窗口高 = 舞台高 + 脚底垫高（stage 被 translateY(bottomPad) 下移的余量，防底部被窗口裁剪）
     this.winH = this.height + this.bottomPad;
-    // 可交互区域 = 身体命中区（像素，窗口坐标）。浏览器只有 .dsh-pet-hit 可交互，桌面严格对齐：
-    // 命中区外（含透明像素）一律穿透到下层应用。HIT_BOX 是 640×360 舞台坐标：x 按窗口宽缩放，
-    // y 除舞台高外还要加 bottomPad（舞台被下移）。
+    // 可交互区域 = 身体命中区（像素，窗口坐标）
     this.hitRect = {
       x: (S.HIT_BOX.x0 / 640) * this.size,
       y: this.bottomPad + (S.HIT_BOX.y0 / 360) * this.height,
@@ -63,14 +85,10 @@ class PetSprite {
       h: ((S.HIT_BOX.y1 - S.HIT_BOX.y0) / 360) * this.height,
     };
     window.__dshPetDebug.hitRect = this.hitRect;
-    // 左右透明边余量（视频盒内宠物身体居中）：让边界按身体贴边——宠物能走到屏幕边缘，但身体永不越界。
     this.sideAllow = (S.HIT_BOX.x0 / 640) * this.size;
     window.__dshPetDebug.sideAllow = this.sideAllow;
-    // 窗口四周外扩：左右下 = WINDOW_MARGIN_RATIO×宠物尺寸；上边距按气泡与待办面板的最大高度算——
-    // 两者都锚字号、窗口余量锚宠物，宠物变小或字号固定时半只宠物的余量装不下，顶端会被窗口上沿切掉。
-    // 余量透明且点击穿透，加高没有副作用；但它自此不再四边相等，所以命中区要由主进程按上报值算。
     const m = this.size * WINDOW_MARGIN_RATIO;
-    const fontConf = pet.font || config.font || S.DEFAULT_FONT;
+    const fontConf = this.font || S.DEFAULT_FONT;
     this.margin = {
       t: Math.max(m, S.bubbleTopMarginPx(fontConf, this.size), S.todoPanelTopMarginPx(fontConf, this.size)),
       r: m,
@@ -78,25 +96,41 @@ class PetSprite {
       l: m,
     };
     window.__dshPetDebug.winMargin = this.margin;
-    // 宠物包围盒左上角在【工作区】坐标系里的位置（本窗口的位置 = 宠物的位置）
-    this.pos = { x: 0, y: 0 };
+    this.space = null;
+  }
 
-    // 配置派生字段：拍平的实例优先，其次全局，最后内置默认。
-    // 拖拽抛掷物理参数
-    this.physics = pet.physics || config.physics || S.DEFAULT_PHYSICS;
-    // 字体：字号按本宠物尺寸算；字体族由 renderer.js 注入 documentElement（fontConf 见上，上边距用的是同一份）
-    this.font = fontConf;
-    // 抛掷锁定在当前屏幕：true = 只在松手时所在那块屏内弹（屏缝当墙），false = 照常跨屏飞行
-    this.confineToScreen = pet.confineToScreen === true || config.confineToScreen === true;
-    // 素材根按 assetRoot（文件宠物 = 配置文件前缀，多实例共享同一素材目录）或宠物 id 回落
-    this.assetRoot = pet.assetRoot || pet.id;
-    this.assetBase = BASE + '/thumb/' + encodeURIComponent(this.assetRoot) + '/';
-
-    this.initPlayback(pet);
-    this.initMotion();
-    this.initPanels();
-    this.buildDom();
-    this.bindEvents();
+  /** 浏览器内嵌模式零刷新即时切换小 / 中 / 大尺寸档位，同步更新 DOM、气泡字号、命中盒与本地持久化。 */
+  applySizePreset(preset, opts) {
+    if (!IS_BROWSER_MODE) return;
+    const resolved = resolveScaleForPreset(preset);
+    currentSizePreset = resolved.preset;
+    WEB_SIZE_SCALE = resolved.scale;
+    try {
+      localStorage.setItem(PET_SIZE_STORAGE_KEY, resolved.preset);
+    } catch {
+      /* 忽略存储受限 */
+    }
+    this.stopThrow();
+    this.stopMove();
+    this.computeSizeMetrics(resolved.scale);
+    if (this.el) {
+      this.el.style.setProperty('--pet-size', this.size + 'px');
+      const fontPx = S.resolveFontPx(this.font, this.size);
+      const bubblePx = Math.max(12.5, fontPx.bubble);
+      const tipPx = Math.max(11, fontPx.tip);
+      this.el.style.setProperty('--dsh-pet-font-bubble', bubblePx + 'px');
+      this.el.style.setProperty('--dsh-pet-font-tip', tipPx + 'px');
+    }
+    if (this.stage) {
+      this.stage.style.transform = 'translateY(' + this.bottomPad + 'px)';
+    }
+    if (!this.isPetDormant || !this.isPetDormant()) {
+      this.position();
+    }
+    this.syncInputRegions();
+    if (!opts || !opts.silent) {
+      postInputState({ action: 'size-preset-changed', preset: resolved.preset });
+    }
   }
 
   dispose() {
@@ -116,6 +150,7 @@ class PetSprite {
     this.stopDragFollow();
     this.stopSquash();
     this.stopMove();
+    if (typeof this.disposeCapsule === 'function') this.disposeCapsule();
     this.el.remove();
   }
 

@@ -8,6 +8,7 @@
  */
 import { apiUrl, request } from './request'
 import { readEventStream, type ChatStreamHandlers } from './sse'
+import { buildTurnstileHeaders } from '../services/turnstile'
 
 export interface ChatModel {
   key: string
@@ -115,11 +116,13 @@ export async function streamChat(
   payload: StreamPayload,
   handlers: StreamHandlers,
   token: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  turnstileToken?: string
 ): Promise<void> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Accept: 'text/event-stream, application/json'
+    Accept: 'text/event-stream, application/json',
+    ...buildTurnstileHeaders(turnstileToken),
   }
   // 网关严格判前缀：必须正好是 "Bearer "（小写或缺空格一律 401）
   if (token) headers.Authorization = `Bearer ${token}`

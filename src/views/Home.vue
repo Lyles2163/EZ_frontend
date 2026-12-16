@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { fetchRegisteredUserCount } from '../api/auth'
+import CountUp from '../components/CountUp.vue'
 import AeroShards from '../components/background/AeroShards.vue'
 import SpecularButton from '../components/button/SpecularButton.vue'
 import HomeFeatureShowcase from '../components/home/HomeFeatureShowcase.vue'
 import { useAppleHeroChoreography } from '../components/home/useAppleScrollReveal'
 import { useScrollActivity } from '../components/home/useViewportActivation'
 import TechText from '../components/vuebits/TechText.vue'
+import { useRouteTransition } from '../composables/useRouteTransition'
 import { useTheme } from '../composables/useTheme'
 import { useAuthStore } from '../stores/auth'
 
 const router = useRouter()
 const theme = useTheme()
 const auth = useAuthStore()
+const routeTransition = useRouteTransition()
 
 // 首屏背景是 position: fixed 铺满视口，滚动到下方不透明章节后已被完全遮挡；
 // 观察 .hero 是否仍在视口内，滚离后暂停并隐藏首屏 AeroShards WebGPU 图层，避免在后台白耗 GPU 与合成带宽。
@@ -21,18 +25,30 @@ const heroBgRef = ref<HTMLElement | null>(null)
 const heroTitleRef = ref<HTMLElement | null>(null)
 const heroSubRef = ref<HTMLElement | null>(null)
 const heroActionsRef = ref<HTMLElement | null>(null)
+const heroStatRef = ref<HTMLElement | null>(null)
 const heroVisible = ref(true)
+const registeredCount = ref<number | null>(null)
 const isScrolling = useScrollActivity()
 let heroObserver: IntersectionObserver | null = null
+let alive = true
 
 useAppleHeroChoreography({
   titleRef: heroTitleRef,
   subRef: heroSubRef,
   actionsRef: heroActionsRef,
+  statRef: heroStatRef,
   bgRef: heroBgRef,
 })
 
 onMounted(() => {
+  void fetchRegisteredUserCount()
+    .then((count) => {
+      if (alive) registeredCount.value = count
+    })
+    .catch(() => {
+      // 首页统计属于增强展示，接口暂不可达时静默隐藏徽章，避免影响首屏体验
+    })
+
   const el = heroRef.value
   if (!el || typeof IntersectionObserver === 'undefined') return
   heroObserver = new IntersectionObserver(
@@ -45,6 +61,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  alive = false
   heroObserver?.disconnect()
   heroObserver = null
 })
@@ -109,7 +126,7 @@ const ghostBtnSpec = computed(() =>
 </script>
 
 <template>
-  <div class="home-page" :style="pageStyle">
+  <div class="home-page" :data-hero-theme="theme" :style="pageStyle">
     <div ref="heroBgRef" class="home-bg" :class="{ 'is-dormant': !heroVisible }">
       <AeroShards
           :background-color="palette.background"
@@ -198,6 +215,31 @@ const ghostBtnSpec = computed(() =>
             {{ auth.isLoggedIn ? auth.userName : '登录' }}
           </SpecularButton>
         </div>
+
+        <div ref="heroStatRef" class="hero-stat-slot">
+          <Transition name="hero-stat-fade">
+            <div
+              v-if="registeredCount !== null"
+              class="hero-stat"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="hero-stat-dot" aria-hidden="true" />
+              <span class="hero-stat-label">累计注册</span>
+              <CountUp
+                :from="0"
+                :to="registeredCount"
+                :duration="1.5"
+                separator=","
+                easing="easeOut"
+                trigger="load"
+                :start-when="routeTransition.pageRevealed.value"
+                class-name="hero-stat-value"
+              />
+              <span class="hero-stat-unit">人</span>
+            </div>
+          </Transition>
+        </div>
       </section>
 
       <section class="slot">
@@ -212,6 +254,8 @@ const ghostBtnSpec = computed(() =>
 /* position: relative 不会成为 fixed 后代的包含块，所以 .home-bg 仍然贴着视口 */
 .home-page {
   position: relative;
+  width: 100%;
+  overflow-x: clip;
 }
 
 /* AeroShards 根节点是 w-full h-full，需要这一层给它确定的视口尺寸 */
@@ -243,13 +287,15 @@ const ghostBtnSpec = computed(() =>
 
 .hero {
   min-height: calc(100vh - 96px);
+  min-height: calc(100svh - 96px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding: 0 20px;
+  padding: 20px 20px clamp(72px, 11vh, 112px);
   text-align: center;
+  box-sizing: border-box;
 }
 
 .hero-title {
@@ -262,7 +308,7 @@ const ghostBtnSpec = computed(() =>
 
 .hero-title-stage {
   width: min(680px, 92vw);
-  height: clamp(144px, 22vw, 206px);
+  height: clamp(88px, 19vw, 196px);
 }
 
 .hero-sub {
@@ -278,6 +324,89 @@ const ghostBtnSpec = computed(() =>
   justify-content: center;
   gap: 16px;
   margin-top: 20px;
+}
+
+.hero-stat-slot {
+  min-height: 40px;
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 8px 24px -12px var(--glass-shadow);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  letter-spacing: 0.04em;
+}
+
+.hero-stat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+  animation: hero-stat-pulse 2.6s ease-in-out infinite;
+}
+
+.home-page[data-hero-theme='dark'] .hero-stat-dot {
+  background: #c084fc;
+  box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.22);
+}
+
+.hero-stat-label,
+.hero-stat-unit {
+  color: var(--text-secondary);
+}
+
+:deep(.hero-stat-value) {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #6d28d9;
+  cursor: default;
+}
+
+.home-page[data-hero-theme='dark'] :deep(.hero-stat-value) {
+  color: #e9d5ff;
+}
+
+.hero-stat-fade-enter-active,
+.hero-stat-fade-leave-active {
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.hero-stat-fade-enter-from,
+.hero-stat-fade-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+@keyframes hero-stat-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
 }
 
 .btn {
@@ -309,10 +438,10 @@ const ghostBtnSpec = computed(() =>
 }
 
 .slot {
+  width: 100%;
   min-height: 70vh;
-  display: grid;
-  place-items: center;
-  padding: 40px 20px;
+  display: block;
+  padding: 0;
 }
 
 .slot-note {
@@ -324,15 +453,67 @@ const ghostBtnSpec = computed(() =>
   color: var(--text-muted);
 }
 
+@media (max-width: 1023px) {
+  .hero {
+    min-height: calc(100vh - 88px);
+    min-height: calc(100svh - 88px);
+    padding: 18px 20px clamp(68px, 10vh, 96px);
+  }
+}
+
 @media (max-width: 767px) {
   .hero {
-    min-height: calc(100vh - 80px);
+    min-height: calc(100vh - 76px);
+    min-height: calc(100svh - 76px);
+    gap: 12px;
+    padding: 16px 16px clamp(64px, 10vh, 88px);
+  }
+  .hero-actions {
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .hero-stat {
+    padding: 6px 14px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 480px) {
+  .hero-title-stage {
+    width: 94vw;
+    height: clamp(82px, 22vw, 126px);
+  }
+  .hero-sub {
+    letter-spacing: 0.14em;
+  }
+}
+
+@media (max-height: 760px) {
+  .hero {
+    gap: 10px;
+    padding-top: 12px;
+    padding-bottom: 64px;
+  }
+  .hero-title-stage {
+    height: clamp(84px, 16vh, 148px);
+  }
+  .hero-actions {
+    margin-top: 10px;
+  }
+  .hero-stat-slot {
+    margin-top: 4px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn {
+  .btn,
+  .hero-stat-fade-enter-active,
+  .hero-stat-fade-leave-active {
     transition: none;
+  }
+
+  .hero-stat-dot {
+    animation: none;
   }
 }
 </style>

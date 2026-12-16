@@ -1,0 +1,23 @@
+[Unit]
+Description=EZ-Up Desktop Pet Production Auth Reverse Proxy
+Documentation=file:///var/www/ez-frontend/deploy/DEPLOY.md
+After=network.target ez-pet-server.service
+Wants=ez-pet-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/ez-frontend
+Environment=DSH_HOME=/var/lib/ez-pet
+Environment=PET_PROXY_HOST=127.0.0.1
+Environment=PET_PROXY_PORT=3081
+Environment=PET_ALLOWED_ORIGINS=https://ezupwork.cn,http://ezupwork.cn,https://www.ezupwork.cn,http://www.ezupwork.cn,http://103.236.98.145,https://103.236.98.145
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env node /var/www/ez-frontend/deploy/pet-proxy.mjs
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ez-pet-proxy
+
+[Install]
+WantedBy=multi-user.target

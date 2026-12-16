@@ -16,12 +16,17 @@ import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import CrystalizedBall from '../../components/vuebits/CrystalizedBall.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
 import { useChat } from '../../composables/useChat'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
+import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 const chat = useChat()
 const { reload: reloadPracticeSubjects } = useSubjects()
+
+let pendingTurnstileToken: string | null = null
 
 // useChat 返回的是「装着 ref 的普通对象」：模板里只有顶层 ref 会自动解构，
 // chat.messages 是嵌套属性，所以一次性解构出来用，避免 .value 与不解构混写。
@@ -212,7 +217,29 @@ const promptPlaceholder = computed(() => {
     : '输入你想围绕这份文档提问的内容，或直接回车总结重点…'
 })
 
+const verifyBeforeSend = async (): Promise<boolean> => {
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-chat',
+    title: 'AI 对话安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并发送消息',
+  })
+  if (!cfToken) return false
+  pendingTurnstileToken = cfToken
+  return true
+}
+
 const send = async (text: string, detail: PromptBarSendDetail): Promise<void> => {
+  let cfToken = pendingTurnstileToken
+  pendingTurnstileToken = null
+  if (!cfToken) {
+    cfToken = await requestTurnstileToken({
+      action: 'ai-chat',
+      title: 'AI 对话安全验证',
+      subtitle: '完成人机验证后弹窗将自动关闭并发送消息',
+    })
+    if (!cfToken) return
+  }
+
   if (pendingFile.value) {
     const fileToProcess = pendingFile.value
     const modeToRun = fileMode.value
@@ -230,6 +257,7 @@ const send = async (text: string, detail: PromptBarSendDetail): Promise<void> =>
       targetSubjectId: Number.isFinite(sid) ? sid : null,
       newSubjectName: subjectNameToUse || undefined,
       maxQuestions: maxQ,
+      turnstileToken: cfToken,
     })
     scrollToEnd()
     if (committed) {
@@ -237,13 +265,35 @@ const send = async (text: string, detail: PromptBarSendDetail): Promise<void> =>
     }
     return
   }
-  await chat.send(text, detail.model?.key, detail.effort)
+  await chat.send(text, detail.model?.key, detail.effort, cfToken)
   scrollToEnd()
 }
 
 const sendStarter = async (prompt: string): Promise<void> => {
   if (sending.value) return
   await send(prompt, { attachments: [] })
+}
+
+const onRetry = async (): Promise<void> => {
+  if (sending.value) return
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-chat',
+    title: 'AI 对话安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并重新发送',
+  })
+  if (!cfToken) return
+  await chat.retry(cfToken)
+}
+
+const onRegenerate = async (): Promise<void> => {
+  if (sending.value) return
+  const cfToken = await requestTurnstileToken({
+    action: 'ai-chat',
+    title: 'AI 对话安全验证',
+    subtitle: '完成人机验证后弹窗将自动关闭并重新生成回答',
+  })
+  if (!cfToken) return
+  await chat.regenerate(cfToken)
 }
 
 const attach = (sourceKey?: string): string[] => {
@@ -332,6 +382,7 @@ onMounted(() => {
 <template>
   <section
     class="chat-page"
+    :class="{ 'chat-page--minimal': isMinimalActive }"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -357,7 +408,25 @@ onMounted(() => {
     <div class="chat-main">
       <!-- ===================== 空态欢迎舞台 ===================== -->
       <div v-if="!hasMessages" class="chat-hero">
-        <div class="hero-inner">
+        <div v-if="isMinimalActive" class="hero-minimal">
+          <h1 class="hero-min-title">有什么可以帮你？</h1>
+          <p class="hero-min-sub">支持问答解惑、文档一键导题、个人知识库溯源与刷题思路点拨</p>
+          <div class="min-starter-grid">
+            <button
+              v-for="item in STARTERS"
+              :key="item.id"
+              type="button"
+              class="min-starter-btn"
+              @click="void sendStarter(item.prompt)"
+            >
+              <span class="min-starter-tag">{{ item.tag }}</span>
+              <span class="min-starter-title">{{ item.title }}</span>
+              <span class="min-starter-hint">{{ item.hint }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="hero-inner">
           <div class="hero-visual">
             <div class="orb-halo" aria-hidden="true" />
             <div class="orb-stage">
@@ -427,8 +496,8 @@ onMounted(() => {
             :key="turn.key"
             :turn="turn"
             :is-latest-assistant="idx === lastAssistantIndex"
-            @retry="chat.retry"
-            @regenerate="chat.regenerate"
+            @retry="onRetry"
+            @regenerate="onRegenerate"
           />
         </div>
       </div>
@@ -462,7 +531,7 @@ onMounted(() => {
             </button>
           </div>
 
-          <span class="composer-status" :data-busy="sending ? '' : undefined">
+          <span v-if="!isMinimalActive || sending" class="composer-status" :data-busy="sending ? '' : undefined">
             <span class="status-dot" aria-hidden="true" />
             <template v-if="sending">正在分析处理中…</template>
             <template v-else-if="barModels.length">可用模型 {{ barModels.length }} 个</template>
@@ -560,20 +629,21 @@ onMounted(() => {
             :default-model="defaultModel"
             :efforts="barEfforts"
             :default-effort="defaultEffort"
+            :on-before-send="verifyBeforeSend"
             :on-attach="attach"
             :on-dictate="dictate"
-            :background="promptColors.background"
+            :background="isMinimalActive ? (theme === 'dark' ? '#18191d' : '#ffffff') : promptColors.background"
             :color="promptColors.color"
-            :menu-background="promptColors.menuBackground"
+            :menu-background="isMinimalActive ? (theme === 'dark' ? '#18191d' : '#ffffff') : promptColors.menuBackground"
             :spark-color="promptColors.sparkColor"
-            :spark-boost="1"
+            :spark-boost="isMinimalActive ? 0 : 1"
             :width="760"
-            :radius="25"
+            :radius="isMinimalActive ? 14 : 25"
             :max-rows="5"
-            :morph-duration="240"
-            :squash="0.12"
-            :tilt="8"
-            :press-scale="0.96"
+            :morph-duration="isMinimalActive ? 0 : 240"
+            :squash="isMinimalActive ? 0 : 0.12"
+            :tilt="isMinimalActive ? 0 : 8"
+            :press-scale="isMinimalActive ? 1 : 0.96"
             @send="send"
             @stop="chat.stop"
           />
@@ -1171,7 +1241,93 @@ onMounted(() => {
   overflow: visible;
 }
 
+/* 极简模式对话欢迎舞台与扁平输入区 */
+.hero-minimal {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 0 8px;
+}
+
+.hero-min-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.hero-min-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.min-starter-grid {
+  width: 100%;
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.min-starter-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--ai-surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.min-starter-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--ai-surface-2);
+}
+
+.min-starter-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.min-starter-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.min-starter-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.chat-page--minimal .rag-toggle,
+.chat-page--minimal .upload-quick-btn {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 8px;
+  background: var(--ai-surface);
+}
+
 @media (max-width: 767px) {
+  .min-starter-grid {
+    grid-template-columns: 1fr;
+  }
+
   .chat-main {
     padding: 4px 12px 14px;
   }

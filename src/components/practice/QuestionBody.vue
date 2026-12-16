@@ -9,7 +9,7 @@ import { difficultyText } from '../../api/practice/study'
 import type { Question } from '../../api/practice/types'
 import { resolveChoiceLayout } from './choiceLayout'
 
-const props = defineProps<{ question: Question; modelValue: AnswerValue }>()
+const props = defineProps<{ question: Question; modelValue: AnswerValue; calm?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: AnswerValue] }>()
 
 const selectedKey = computed(() => (typeof props.modelValue === 'string' ? props.modelValue : ''))
@@ -64,7 +64,7 @@ const JUDGE_OPTIONS = [
 </script>
 
 <template>
-  <div class="qbody">
+  <div class="qbody" :class="{ 'qbody--calm': calm }">
     <header class="qhead">
       <div class="qhead-left">
         <span class="qtype">{{ question.typeName }}</span>
@@ -371,7 +371,7 @@ const JUDGE_OPTIONS = [
 .choice-card--on .choice-key {
   background: var(--p-accent);
   border-color: var(--p-accent);
-  color: #052e16;
+  color: var(--p-accent-contrast, #052e16);
 }
 
 .choice-text {
@@ -406,7 +406,7 @@ const JUDGE_OPTIONS = [
 .choice-box--on {
   border-color: var(--p-accent);
   background: var(--p-accent);
-  color: #052e16;
+  color: var(--p-accent-contrast, #052e16);
 }
 
 .judge-grid {
@@ -563,5 +563,113 @@ const JUDGE_OPTIONS = [
   .choice-list--compact-2 {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ============ 沉静黑白极简题目排版 ============ */
+.qbody--calm {
+  gap: 26px;
+}
+
+.qbody--calm .qtype {
+  border-radius: 7px;
+  background: var(--p-accent-soft);
+  border-color: var(--p-border-strong);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.qbody--calm .qindex,
+.qbody--calm .qtag {
+  border-radius: 7px;
+  background: transparent;
+}
+
+.qbody--calm .qdiff {
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid var(--p-border);
+  color: var(--text-muted);
+}
+
+.qbody--calm .qtitle {
+  font-size: 19.5px;
+  line-height: 1.88;
+  letter-spacing: -0.005em;
+}
+
+.qbody--calm .choice-card {
+  border-radius: 11px;
+  background: transparent;
+  border: 1px solid var(--p-border);
+  padding: 16px 18px;
+}
+
+.qbody--calm .choice-card:hover {
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-2);
+  transform: none;
+}
+
+.qbody--calm .choice-card--on {
+  border-color: var(--p-accent);
+  background: var(--p-accent-soft);
+  box-shadow: inset 0 0 0 0.5px var(--p-accent);
+}
+
+.qbody--calm .choice-key {
+  background: transparent;
+}
+
+.qbody--calm .choice-card--on .choice-key {
+  background: var(--p-accent);
+  border-color: var(--p-accent);
+  color: var(--p-accent-contrast);
+}
+
+.qbody--calm .choice-check {
+  color: var(--text-primary);
+}
+
+.qbody--calm .judge-card {
+  border-radius: 11px;
+  background: transparent;
+  border: 1px solid var(--p-border);
+}
+
+.qbody--calm .judge-card:hover {
+  transform: none;
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-2);
+}
+
+.qbody--calm .judge-card--true.judge-card--on,
+.qbody--calm .judge-card--false.judge-card--on {
+  border-color: var(--p-accent);
+  background: var(--p-accent);
+  color: var(--p-accent-contrast);
+}
+
+.qbody--calm .judge-card--true.judge-card--on .judge-mark,
+.qbody--calm .judge-card--false.judge-card--on .judge-mark {
+  background: var(--p-accent-contrast);
+  border-color: var(--p-accent-contrast);
+  color: var(--p-accent);
+}
+
+.qbody--calm .blank-input,
+.qbody--calm .essay {
+  border-radius: 10px;
+  background: transparent;
+  border-color: var(--p-border-strong);
+}
+
+.qbody--calm .blank-input:focus,
+.qbody--calm .essay:focus {
+  border-color: var(--p-accent);
+  box-shadow: 0 0 0 2px var(--p-accent-soft);
+}
+
+.qbody--calm .unknown {
+  color: var(--text-secondary);
 }
 </style>

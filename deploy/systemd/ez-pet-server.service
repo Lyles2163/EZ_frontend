@@ -1,0 +1,22 @@
+[Unit]
+Description=EZ-Up Desktop Pet Standalone Server (dsh-pet)
+Documentation=file:///var/www/ez-frontend/deploy/DEPLOY.md
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/ez-frontend/pet-server
+# 固定数据目录，确保与 ez-pet-proxy 读取同一份 standalone-runtime.json
+Environment=DSH_HOME=/var/lib/ez-pet
+# 无桌面 Linux 服务器上显式跳过 Electron 探测与下载，仅运行 HTTP 与浏览器素材服务
+Environment=DSH_PET_IN_PROCESS=1
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env node /var/www/ez-frontend/pet-server/lib/standalone.js --port 3080
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ez-pet-server
+
+[Install]
+WantedBy=multi-user.target

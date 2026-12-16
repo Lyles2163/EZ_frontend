@@ -22,6 +22,7 @@ export interface UserProfile {
   roleId: string
   status: number
   phone: string | null
+  email: string | null
   createdAt: number | null
   lastLoginAt: number | null
   lastLoginIp: string | null
@@ -103,6 +104,7 @@ export function parseUserProfile(data: unknown): UserProfile {
     roleId: optStr(o, 'roleId', where) ?? 'USER',
     status: optNum(o, 'status', where) ?? 1,
     phone: optStr(o, 'phone', where),
+    email: optStr(o, 'email', where),
     createdAt: optNum(o, 'createdAt', where),
     lastLoginAt: optNum(o, 'lastLoginAt', where),
     lastLoginIp: optStr(o, 'lastLoginIp', where),
