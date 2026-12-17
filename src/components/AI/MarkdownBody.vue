@@ -134,12 +134,21 @@ onBeforeUnmount(() => {
 }
 
 .md :deep(table) {
+  display: block;
   width: 100%;
+  max-width: 100%;
   margin: 0.85em 0;
   border-collapse: collapse;
   font-size: 13.5px;
   border-radius: 10px;
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.md :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
 }
 
 .md :deep(th) {

@@ -237,6 +237,20 @@ Object.assign(PetSprite.prototype, {
       }
     }
     this.bubble.classList.add('is-on');
+    // 浏览器模式（尤其手机窄屏）：气泡靠近左右屏边时自动水平微移夹回视口，防止文字被裁切
+    if (IS_BROWSER_MODE && VIEW && VIEW.w > 40) {
+      this.bubble.style.setProperty('--bubble-shift', '0px');
+      const br = this.bubble.getBoundingClientRect();
+      if (br.width > 0) {
+        let shift = 0;
+        const pad = 8;
+        if (br.right > VIEW.w - pad) shift = VIEW.w - pad - br.right;
+        else if (br.left < pad) shift = pad - br.left;
+        if (shift !== 0) {
+          this.bubble.style.setProperty('--bubble-shift', Math.round(shift) + 'px');
+        }
+      }
+    }
     window.__dshPetDebug.lastBubbleTitle = this.bubble.textContent.slice(0, 60);
     // 气泡内容/尺寸变了 → 重报控件矩形并同步 busy 标记。这里是所有显隐与换内容的汇聚点。
     this.syncInputBusy();

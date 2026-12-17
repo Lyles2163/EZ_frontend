@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TURNSTILE_BYPASS_TOKEN } from '../../services/turnstile'
 import {
   __resetTurnstileModalForTest,
   cancelTurnstileVerification,
@@ -86,5 +87,14 @@ describe('useTurnstileModal', () => {
     completeTurnstileVerification('tok-second')
     await expect(second).resolves.toBe('tok-second')
     expect(modal.open.value).toBe(false)
+  })
+
+  it('bypasses modal and resolves immediately when Turnstile is disabled', async () => {
+    const modal = useTurnstileModal()
+    const token = await requestTurnstileToken({ action: 'login', enabled: false })
+
+    expect(token).toBe(TURNSTILE_BYPASS_TOKEN)
+    expect(modal.open.value).toBe(false)
+    expect(modal.requestId.value).toBe(0)
   })
 })

@@ -3,6 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self' http: https: data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http: https: data:; media-src 'self' http: https: blob:; font-src 'self' http: https: data:"
     />
@@ -49,18 +53,85 @@
         pointer-events: none;
         opacity: 0;
         transition: opacity 0.18s ease;
+        background: transparent;
       }
       video.pet-video.is-front {
         opacity: 1;
+      }
+      /* Canvas 透明渲染模式：当移动端/WebKit 浏览器丢弃 VP9 alpha 通道或给 <video> 垫不透明黑底时，
+         将 <video> 收束为视口内 2×2 的极低透明度解码源（保持全帧率解码且彻底不可见），由 <canvas> 输出真透明画面。 */
+      canvas.pet-canvas {
+        display: none;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        background: transparent;
+      }
+      .pet-stage.is-canvas-mode video.pet-video,
+      .pet-stage.is-canvas-mode video.pet-video.is-front {
+        inset: auto;
+        left: 0;
+        top: 0;
+        width: 2px;
+        height: 2px;
+        opacity: 0.001;
+        transition: none;
+      }
+      .pet-stage.is-canvas-mode canvas.pet-canvas {
+        display: block;
       }
       .pet-hit {
         position: absolute;
         pointer-events: auto;
         cursor: grab;
-        z-index: 1;
+        z-index: 2;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
       }
       .pet-hit.dragging {
         cursor: grabbing;
+      }
+      /* 触屏长按充能光环：长按 120ms~420ms 期间浮现，提供直观的“即将唤起菜单”视觉反馈 */
+      .pet-hold-ring {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 52px;
+        height: 52px;
+        margin-left: -26px;
+        margin-top: -26px;
+        border-radius: 50%;
+        border: 2.5px solid rgba(125, 211, 252, 0.92);
+        background: radial-gradient(circle, rgba(96, 165, 250, 0.24) 0%, rgba(96, 165, 250, 0) 70%);
+        box-shadow: 0 0 14px rgba(125, 211, 252, 0.55);
+        pointer-events: none;
+        z-index: 2147482900;
+        opacity: 0;
+        transform: scale(0.45);
+        display: none;
+      }
+      .pet-hold-ring.is-active {
+        display: block;
+        animation: ezPetHoldCharge 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      @keyframes ezPetHoldCharge {
+        0% {
+          opacity: 0;
+          transform: scale(0.48);
+        }
+        35% {
+          opacity: 0.95;
+          transform: scale(0.86);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1.16);
+        }
       }
       /* 余额气泡：与浏览器 overlay 同一套视觉（白色圆润泡 + 峰/谷/错误着色）。
          尺寸分两类锚点：盒子（宽度/内边距/圆角/尾巴/阴影/行间距）锚在字号 --f 上——字号调大盒子同步变大，
@@ -72,7 +143,7 @@
       .pet-bubble {
         position: absolute;
         left: 50%;
-        transform: translateX(-50%);
+        transform: translateX(calc(-50% + var(--bubble-shift, 0px)));
         bottom: calc(100% - var(--pet-size, 462px) * 0.108);
         width: max-content;
         /* 钉死 content-box：本文件全局设了 border-box，那会让 min/max-width 把内边距也算进去，
@@ -118,7 +189,7 @@
       .pet-bubble::after {
         content: '';
         position: absolute;
-        left: 50%;
+        left: clamp(18px, calc(50% - var(--bubble-shift, 0px)), calc(100% - 18px));
         bottom: calc(var(--f) * -0.3736);
         transform: translateX(-50%);
         border: calc(var(--f) * 0.3736) solid transparent;
@@ -344,8 +415,8 @@
         position: fixed;
         left: 0;
         top: 0;
-        width: 58px;
-        height: 58px;
+        width: var(--capsule-size, 58px);
+        height: var(--capsule-size, 58px);
         z-index: 30;
         display: none;
         align-items: center;
@@ -353,6 +424,9 @@
         pointer-events: auto;
         cursor: grab;
         touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
         outline: none;
         -webkit-tap-highlight-color: transparent;
       }
@@ -372,8 +446,8 @@
       }
       .pet-capsule-body {
         position: relative;
-        width: 58px;
-        height: 58px;
+        width: var(--capsule-size, 58px);
+        height: var(--capsule-size, 58px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -381,8 +455,8 @@
         will-change: transform, opacity;
       }
       .pet-capsule-svg {
-        width: 58px;
-        height: 58px;
+        width: var(--capsule-size, 58px);
+        height: var(--capsule-size, 58px);
         display: block;
         overflow: visible;
         filter: drop-shadow(0 8px 16px rgba(15, 25, 58, 0.38))
@@ -490,9 +564,163 @@
         top: calc(100% + 9px);
         transform: translateX(-50%) translateY(-4px);
       }
-      .pet-capsule.is-resting:hover:not(.is-dragging):not(.is-menu-open) .pet-capsule-tip {
+      .pet-capsule.is-resting:hover:not(.is-dragging):not(.is-menu-open) .pet-capsule-tip,
+      .pet-capsule.is-resting.is-tip-flash:not(.is-dragging):not(.is-menu-open) .pet-capsule-tip {
         opacity: 1;
         transform: translateX(-50%) translateY(0);
+      }
+
+      /* ============ 移动端 / 平板端下钻式触屏菜单（替代依赖 hover 的级联菜单） ============ */
+      .pet-touch-menu-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2147482990;
+        background: rgba(8, 12, 24, 0.18);
+        pointer-events: auto;
+        touch-action: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .pet-touch-menu {
+        position: fixed;
+        z-index: 2147483000;
+        width: min(248px, calc(100vw - 24px));
+        max-height: min(64vh, 420px);
+        display: flex;
+        flex-direction: column;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        border: 1px solid rgba(15, 23, 42, 0.12);
+        border-radius: 14px;
+        box-shadow:
+          0 16px 40px rgba(8, 15, 36, 0.28),
+          0 2px 8px rgba(8, 15, 36, 0.1);
+        color: #1f2430;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+        font-size: 14px;
+        line-height: 1.4;
+        overflow: hidden;
+        pointer-events: auto;
+        touch-action: pan-y;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .pet-touch-menu-head {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 8px 10px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+        background: rgba(248, 250, 252, 0.9);
+      }
+      .pet-touch-menu-back {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: #2563eb;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        padding: 4px 8px 4px 4px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        cursor: pointer;
+        min-height: 32px;
+      }
+      .pet-touch-menu-back:active {
+        background: rgba(37, 99, 235, 0.12);
+      }
+      .pet-touch-menu-title {
+        flex: 1;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 600;
+        color: #475569;
+        padding-left: 4px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pet-touch-menu-close {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: #64748b;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        font-size: 17px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex: none;
+      }
+      .pet-touch-menu-close:active {
+        background: rgba(15, 23, 42, 0.08);
+      }
+      .pet-touch-menu-list {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+        padding: 5px;
+      }
+      .pet-touch-menu-item {
+        appearance: none;
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 40px;
+        padding: 8px 12px;
+        border-radius: 9px;
+        cursor: pointer;
+      }
+      .pet-touch-menu-item:active {
+        background: rgba(37, 99, 235, 0.13);
+      }
+      .pet-touch-menu-item.is-pic {
+        gap: 10px;
+        padding: 6px 10px;
+      }
+      .pet-touch-menu-thumb {
+        width: 32px;
+        height: 32px;
+        border-radius: 6px;
+        object-fit: cover;
+        flex: none;
+        background: rgba(15, 23, 42, 0.06);
+      }
+      .pet-touch-menu-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pet-touch-menu-hint {
+        flex: none;
+        font-size: 12px;
+        color: #64748b;
+        white-space: nowrap;
+      }
+      .pet-touch-menu-arrow {
+        flex: none;
+        font-size: 13px;
+        color: #94a3b8;
       }
 
       /* 收入 / 释放星海光环与星芒粒子层 */

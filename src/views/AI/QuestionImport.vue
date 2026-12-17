@@ -33,7 +33,6 @@ import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
-import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 
 interface DraftQuestionItem {
   uid: number
@@ -360,13 +359,6 @@ async function runExtract(): Promise<void> {
     return
   }
 
-  const cfToken = await requestTurnstileToken({
-    action: 'ai-question-import',
-    title: '智能导题安全验证',
-    subtitle: '完成人机验证后弹窗将自动关闭并开始分片识别题目',
-  })
-  if (!cfToken) return
-
   errorMsg.value = null
   commitResult.value = null
   extractResult.value = null
@@ -394,7 +386,6 @@ async function runExtract(): Promise<void> {
       newSubjectName: autoCommitAfterExtract.value && targetMode.value === 'new'
         ? (newSubjectName.value.trim() || undefined)
         : undefined,
-      turnstileToken: cfToken,
     })
 
     jobProgress.value = {
@@ -1328,8 +1319,8 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
 }
 
 .qi-hero-copy {
-  flex: 1;
-  min-width: 280px;
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .qi-eyebrow {
@@ -1368,7 +1359,9 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--ai-surface);
-  min-width: 256px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .mcp-dot {
@@ -1503,7 +1496,7 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
 /* ============ 上传与参数配置 ============ */
 .upload-grid {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.25fr);
+  grid-template-columns: minmax(min(260px, 100%), 1fr) minmax(min(300px, 100%), 1.25fr);
   gap: 20px;
   align-items: stretch;
 }
@@ -1809,7 +1802,9 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
 }
 
 .filter-input {
-  width: 190px;
+  width: min(190px, 100%);
+  flex: 1 1 140px;
+  min-width: 0;
 }
 
 .pager-bar {
@@ -2071,8 +2066,8 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
 }
 
 .target-input {
-  flex: 1;
-  min-width: 210px;
+  flex: 1 1 180px;
+  min-width: 0;
   background: var(--ai-surface);
 }
 
@@ -2229,11 +2224,13 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
   line-height: 1.72;
   color: var(--text);
   white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-opts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 8px;
 }
 
@@ -2247,6 +2244,9 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
   background: var(--ai-surface);
   font-size: 13.5px;
   color: var(--text);
+  min-width: 0;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-opt--correct {
@@ -2286,9 +2286,12 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
 .q-ana {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 8px;
   line-height: 1.65;
   color: var(--text-muted);
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-ans strong {
@@ -2344,7 +2347,13 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
 .editor-opt-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.editor-opt-row .field-control {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .sr-only {
@@ -2355,18 +2364,37 @@ function onCommitShareUpdated(res: ShareStatusResult): void {
   clip: rect(0, 0, 0, 0);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .qi-page {
     padding: 6px 14px 36px;
   }
+  .qi-card {
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .q-item {
+    padding: 14px;
+  }
+  .mcp-status-card {
+    width: 100%;
+  }
   .upload-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .field-row {
     flex-direction: column;
   }
-  .field--narrow {
-    flex: 1;
+  .field--narrow,
+  .field--qty,
+  .field--custom {
+    flex: 1 1 auto;
+  }
+  .target-tabs {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .receipt-top {
+    flex-wrap: wrap;
   }
 }
 </style>

@@ -41,6 +41,11 @@ export interface UserProfileUpdateForm {
   phone: string
 }
 
+export interface UserEmailBindForm {
+  email: string
+  emailCode: string
+}
+
 export interface DailyActivity {
   date: string
   count: number
@@ -203,6 +208,15 @@ export async function updateUserProfile(form: UserProfileUpdateForm): Promise<Us
   return parseUserProfile(
     await request<unknown>('/user/profile', {
       method: 'PUT',
+      body: form,
+    }),
+  )
+}
+
+export async function bindUserEmail(form: UserEmailBindForm): Promise<UserProfile> {
+  return parseUserProfile(
+    await request<unknown>('/user/email/bind', {
+      method: 'POST',
       body: form,
     }),
   )

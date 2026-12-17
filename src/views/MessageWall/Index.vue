@@ -807,4 +807,48 @@ const featuredLabel = computed(() => {
     width: 115px;
   }
 }
+
+@media (max-width: 640px) {
+  .wall-dock {
+    width: calc(100vw - 20px);
+    max-width: 440px;
+    bottom: 14px;
+    gap: 6px;
+  }
+  .search-pill {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    gap: 5px;
+  }
+  .search-input {
+    width: 0;
+    flex: 1 1 40px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .dock-circle {
+    width: 38px;
+    height: 38px;
+    flex: none;
+  }
+  .dock-plus {
+    width: 44px;
+    height: 44px;
+    font-size: 24px;
+    flex: none;
+  }
+  .wall-zoom-pill {
+    right: 10px;
+    bottom: 66px;
+    height: 36px;
+    padding: 0 8px;
+  }
+  .wall-toast {
+    max-width: calc(100vw - 24px);
+    padding: 8px 12px;
+    font-size: 12.5px;
+  }
+}
 </style>

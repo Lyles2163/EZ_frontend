@@ -16,7 +16,7 @@
           }
         } catch (e) {}
         window.__EZ_BOOT_AT__ = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-        // 极端弱网或脚本异常 8.5s 兜底释放，防止永久遮挡页面
+        // 极端弱网或脚本异常 15s 兜底释放（高于 JS 层 12s 就绪超时），防止永久遮挡页面
         window.setTimeout(function () {
           var el = document.getElementById('ez-boot-splash');
           if (!el || el.classList.contains('is-leaving')) return;
@@ -26,7 +26,7 @@
             var st = document.getElementById('ez-boot-splash-style');
             if (st) st.remove();
           }, 360);
-        }, 8500);
+        }, 15000);
       })();
     </script>
     <style id="ez-boot-splash-style">

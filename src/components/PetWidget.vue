@@ -4,9 +4,10 @@
  * 渲染页内部通过 vite 代理 /pet -> dsh-pet 独立模式服务调用 HTTP API，
  * 并监听 petBus 事件，在业务节点让宠物说话 / 播动画 / 切换工作状态。
  */
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useAttrs, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchFocusDistribution, formatFocusDurationZh, todayIsoDate } from '../api/focusStats'
+import { markPetVisualReady, resetPetVisualReady } from '../composables/useHomeReadiness'
 import { usePetAiChat, type PetChatAnchor } from '../composables/usePetAiChat'
 import { resolvePetSizeScale, usePetSize, type PetSizePreset } from '../composables/usePetSize'
 import * as pet from '../services/petApi'
@@ -29,6 +30,7 @@ const props = withDefaults(defineProps<{
   src: '/PetWidget/index.html',
 })
 
+const attrs = useAttrs()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
@@ -36,6 +38,17 @@ const studyPlanStore = useStudyPlanStore()
 const { petSize, petHidden, syncPetSizeFromWidget, syncPetHiddenFromWidget } = usePetSize()
 const ready = ref(false)
 const frameRef = ref<HTMLIFrameElement | null>(null)
+const touchProxyRef = ref<HTMLDivElement | null>(null)
+
+function hasClassToken(cls: unknown, token: string): boolean {
+  if (!cls) return false
+  if (typeof cls === 'string') return cls.split(/\s+/).includes(token)
+  if (Array.isArray(cls)) return cls.some((item) => hasClassToken(item, token))
+  if (typeof cls === 'object') return Boolean((cls as Record<string, unknown>)[token])
+  return false
+}
+
+const isBehindVeil = computed(() => hasClassToken(attrs.class, 'pet-behind-veil'))
 
 const petChat = usePetAiChat({
   getToken: () => auth.token,
@@ -193,13 +206,48 @@ defineExpose({
   clearWorkStatus,
 })
 
-/* ─── 点击穿透：整屏 iframe 只在光标落到宠物（或它自己的浮层）上时才接管鼠标 ─── */
+/* ─── 点击穿透：整屏 iframe 只在光标落到宠物（或它自己的浮层）上时才接管鼠标；
+       触控端（手机 / 平板）则通过贴合命中盒的轻代理承接首触拖拽与长按，绝不拦截页面滚屏 ─── */
+
+type PetRect = { x: number; y: number; width: number; height: number }
 
 /** 渲染页报上来的「需要鼠标的矩形」，视口坐标 —— iframe 铺满视口，故与宿主 clientX/Y 同系 */
-let rects: Array<{ x: number; y: number; width: number; height: number }> = []
-/** 宠物正握着输入：拖拽中、右键菜单/对话/待办开着 —— 这段时间整窗保持接管 */
+let rects: PetRect[] = []
+/** 宠物正握着输入：拖拽中、右键菜单/对话/待办开着 —— 桌面端这段时间整窗保持接管 */
 let busy = false
+/** 渲染页内部是否有菜单/待办/可点气泡等浮层需要 iframe 直接接管点击 */
+let overlayOpen = false
 let hovering = false
+
+const useTouchProxy = ref(false)
+const proxyVisible = ref(false)
+const quickMenuVisible = ref(false)
+let petCaptured = false
+let petDragging = false
+let petAnimating = false
+let activeTouchPointerId: number | null = null
+let coarseMq: MediaQueryList | null = null
+
+function detectCoarsePointer(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    if (window.matchMedia?.('(pointer: coarse)').matches) return true
+  } catch {
+    /* 忽略不支持 matchMedia 的环境 */
+  }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  return /Android|iPhone|iPad|iPod|HarmonyOS|OpenHarmony|Mobile|Tablet/i.test(ua)
+}
+
+function postToFrame(payload: Record<string, unknown>): void {
+  const win = frameRef.value?.contentWindow
+  if (!win) return
+  try {
+    win.postMessage({ source: 'ez-host', ...payload }, '*')
+  } catch {
+    /* iframe 尚未就绪 */
+  }
+}
 
 function setPointerMode(auto: boolean): void {
   const f = frameRef.value
@@ -208,7 +256,161 @@ function setPointerMode(auto: boolean): void {
   if (f.style.pointerEvents !== next) f.style.pointerEvents = next
 }
 
+function syncPointerAndProxy(): void {
+  const touchMode = useTouchProxy.value
+  if (touchMode) {
+    // 触控模式：仅在菜单 / 待办 / 可点气泡等浮层打开时把 iframe 翻成 auto，其余时刻恒为 none，确保页面背景可自由滚屏与点击
+    setPointerMode(overlayOpen)
+  } else {
+    setPointerMode(busy || hovering)
+  }
+
+  const primary = rects.length > 0 ? rects[rects.length - 1] : null
+  const shouldShowProxy =
+    touchMode &&
+    ready.value &&
+    !isBehindVeil.value &&
+    !overlayOpen &&
+    !petAnimating &&
+    primary !== null &&
+    primary.width > 0 &&
+    primary.height > 0
+
+  if (!shouldShowProxy && activeTouchPointerId !== null) {
+    const el = touchProxyRef.value
+    if (el) {
+      try {
+        if (el.hasPointerCapture?.(activeTouchPointerId)) {
+          el.releasePointerCapture(activeTouchPointerId)
+        }
+      } catch {
+        /* 忽略 */
+      }
+    }
+    activeTouchPointerId = null
+  }
+
+  proxyVisible.value = shouldShowProxy
+  quickMenuVisible.value =
+    shouldShowProxy && !petCaptured && !petDragging && activeTouchPointerId === null
+
+  const proxyEl = touchProxyRef.value
+  if (proxyEl && primary && shouldShowProxy) {
+    // 直接写 DOM 变换，避免漫游/抛掷 60fps 帧循环触发 Vue 响应式重渲染
+    const pad = primary.width < 68 ? 6 : 2
+    const x = Math.max(0, Math.round(primary.x - pad))
+    const y = Math.max(0, Math.round(primary.y - pad))
+    const w = Math.round(primary.width + pad * 2)
+    const h = Math.round(primary.height + pad * 2)
+    proxyEl.style.transform = `translate3d(${x}px, ${y}px, 0)`
+    proxyEl.style.width = `${w}px`
+    proxyEl.style.height = `${h}px`
+  }
+}
+
+function onProxyPointerDown(e: PointerEvent): void {
+  if (e.pointerType === 'mouse') {
+    // 混合设备切换到实体鼠标时自动让位给桌面悬停模式
+    useTouchProxy.value = false
+    syncPointerAndProxy()
+    return
+  }
+  if (overlayOpen || petAnimating || activeTouchPointerId !== null) return
+  e.preventDefault()
+  activeTouchPointerId = e.pointerId
+  quickMenuVisible.value = false
+  try {
+    ;(e.currentTarget as HTMLElement | null)?.setPointerCapture(e.pointerId)
+  } catch {
+    /* 忽略合成事件捕获失败 */
+  }
+  postToFrame({
+    action: 'touch-gesture',
+    phase: 'down',
+    x: e.clientX,
+    y: e.clientY,
+    pointerId: e.pointerId,
+    pointerType: e.pointerType || 'touch',
+  })
+}
+
+function onProxyPointerMove(e: PointerEvent): void {
+  if (activeTouchPointerId === null || e.pointerId !== activeTouchPointerId) return
+  e.preventDefault()
+  postToFrame({
+    action: 'touch-gesture',
+    phase: 'move',
+    x: e.clientX,
+    y: e.clientY,
+    pointerId: e.pointerId,
+    pointerType: e.pointerType || 'touch',
+  })
+}
+
+function onProxyPointerEnd(e: PointerEvent): void {
+  if (activeTouchPointerId === null || e.pointerId !== activeTouchPointerId) return
+  const pid = activeTouchPointerId
+  activeTouchPointerId = null
+  try {
+    const el = e.currentTarget as HTMLElement | null
+    if (el?.hasPointerCapture?.(pid)) el.releasePointerCapture(pid)
+  } catch {
+    /* 忽略 */
+  }
+  postToFrame({
+    action: 'touch-gesture',
+    phase: e.type === 'pointercancel' ? 'cancel' : 'up',
+    x: e.clientX,
+    y: e.clientY,
+    pointerId: e.pointerId,
+    pointerType: e.pointerType || 'touch',
+  })
+  syncPointerAndProxy()
+}
+
+function onProxyTouchMove(e: TouchEvent): void {
+  if (activeTouchPointerId !== null) {
+    e.preventDefault()
+  }
+}
+
+function onProxyContextMenu(e: MouseEvent): void {
+  e.preventDefault()
+  e.stopPropagation()
+  if (overlayOpen || petAnimating) return
+  postToFrame({
+    action: 'touch-gesture',
+    phase: 'contextmenu',
+    x: e.clientX,
+    y: e.clientY,
+  })
+}
+
+function onQuickMenuTap(e: MouseEvent): void {
+  e.preventDefault()
+  e.stopPropagation()
+  if (overlayOpen || petAnimating || petCaptured) return
+  const btn = e.currentTarget as HTMLElement | null
+  const r = btn?.getBoundingClientRect()
+  const x = r ? r.left + r.width / 2 : e.clientX
+  const y = r ? r.bottom : e.clientY
+  postToFrame({ action: 'open-touch-menu', x, y })
+}
+
+function onCoarseMediaChange(): void {
+  useTouchProxy.value = detectCoarsePointer()
+  syncPointerAndProxy()
+}
+
+function onHostPointerDown(e: PointerEvent): void {
+  if (e.pointerType === 'touch' && !useTouchProxy.value) {
+    useTouchProxy.value = true
+    syncPointerAndProxy()
+  }
+}
+
 function onWindowMove(e: MouseEvent): void {
+  if (useTouchProxy.value) return
   if (busy) return setPointerMode(true)
   hovering = rects.some(
     (r) => e.clientX >= r.x && e.clientX <= r.x + r.width && e.clientY >= r.y && e.clientY <= r.y + r.height,
@@ -224,9 +426,33 @@ function onWindowMove(e: MouseEvent): void {
  * 子文档就吞掉 mousemove，宿主再也收不到移动事件，收回只能听渲染页报的 hover。
  */
 function onWindowBlur(): void {
+  // 焦点移入桌宠 iframe 本身（例如刚在宠物上按下右键/左键）时保持当前穿透状态，
+  // 避免 mousedown 触发宿主 blur 后把紧随其后的 contextmenu / click 透穿到宿主页。
+  if (typeof document !== 'undefined' && document.activeElement === frameRef.value) return
   hovering = false
-  setPointerMode(busy)
+  if (activeTouchPointerId !== null) {
+    activeTouchPointerId = null
+    postToFrame({ action: 'touch-gesture', phase: 'cancel', x: 0, y: 0 })
+  }
+  syncPointerAndProxy()
 }
+
+function onDocumentLeave(): void {
+  hovering = false
+  syncPointerAndProxy()
+}
+
+watch(isBehindVeil, () => {
+  syncPointerAndProxy()
+})
+
+watch(ready, () => {
+  syncPointerAndProxy()
+})
+
+watch(touchProxyRef, () => {
+  syncPointerAndProxy()
+})
 
 function onPetMessage(ev: MessageEvent): void {
   const d = ev.data as {
@@ -236,10 +462,18 @@ function onPetMessage(ev: MessageEvent): void {
     hidden?: boolean
     anchor?: PetChatAnchor
     busy?: boolean
+    overlayOpen?: boolean
     hover?: boolean
-    rects?: typeof rects
+    captured?: boolean
+    dragging?: boolean
+    animating?: boolean
+    rects?: PetRect[]
   } | null
   if (!d || d.source !== 'dsh-pet') return
+  if (d.action === 'pet-ready') {
+    markPetVisualReady()
+    return
+  }
   if (d.action === 'size-preset-changed' && d.preset) {
     syncPetSizeFromWidget(d.preset)
     return
@@ -251,7 +485,8 @@ function onPetMessage(ev: MessageEvent): void {
   if (d.action === 'open-pet-chat') {
     hovering = false
     busy = false
-    setPointerMode(false)
+    overlayOpen = false
+    syncPointerAndProxy()
     const raw = d.anchor
     const parsedAnchor: PetChatAnchor | null =
       raw &&
@@ -274,7 +509,8 @@ function onPetMessage(ev: MessageEvent): void {
   if (d.action === 'open-ai-settings') {
     hovering = false
     busy = false
-    setPointerMode(false)
+    overlayOpen = false
+    syncPointerAndProxy()
     void router.push('/ai/settings')
     return
   }
@@ -285,7 +521,8 @@ function onPetMessage(ev: MessageEvent): void {
   if (d.action === 'study-plan') {
     hovering = false
     busy = false
-    setPointerMode(false)
+    overlayOpen = false
+    syncPointerAndProxy()
     const nearest = studyPlanStore.runningPlans[0]
     studyPlanStore.openModal(nearest ? { planId: nearest.id } : {})
     if (nearest && nearest.status === 'running') {
@@ -296,8 +533,12 @@ function onPetMessage(ev: MessageEvent): void {
   }
   if (Array.isArray(d.rects)) rects = d.rects
   if (typeof d.busy === 'boolean') busy = d.busy
+  if (typeof d.overlayOpen === 'boolean') overlayOpen = d.overlayOpen
   if (typeof d.hover === 'boolean') hovering = d.hover // 覆盖宿主那份陈旧值
-  setPointerMode(busy || hovering)
+  if (typeof d.captured === 'boolean') petCaptured = d.captured
+  if (typeof d.dragging === 'boolean') petDragging = d.dragging
+  if (typeof d.animating === 'boolean') petAnimating = d.animating
+  syncPointerAndProxy()
 }
 
 /* ─── 监听业务事件 ─── */
@@ -305,9 +546,15 @@ function onPetMessage(ev: MessageEvent): void {
 const offs: Array<() => void> = []
 
 onMounted(() => {
+  useTouchProxy.value = detectCoarsePointer()
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    coarseMq = window.matchMedia('(pointer: coarse)')
+    coarseMq.addEventListener?.('change', onCoarseMediaChange)
+  }
+  window.addEventListener('pointerdown', onHostPointerDown, true)
   window.addEventListener('mousemove', onWindowMove, true)
   window.addEventListener('blur', onWindowBlur)
-  document.addEventListener('mouseleave', onWindowBlur)
+  document.addEventListener('mouseleave', onDocumentLeave)
   window.addEventListener('message', onPetMessage)
   offs.push(
     petBus.on('chat:thinking', () => {
@@ -373,10 +620,14 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  resetPetVisualReady()
   petChat.stop()
+  coarseMq?.removeEventListener?.('change', onCoarseMediaChange)
+  coarseMq = null
+  window.removeEventListener('pointerdown', onHostPointerDown, true)
   window.removeEventListener('mousemove', onWindowMove, true)
   window.removeEventListener('blur', onWindowBlur)
-  document.removeEventListener('mouseleave', onWindowBlur)
+  document.removeEventListener('mouseleave', onDocumentLeave)
   window.removeEventListener('message', onPetMessage)
   for (const off of offs) off()
   offs.length = 0
@@ -393,7 +644,39 @@ onUnmounted(() => {
     frameborder="0"
     allow="autoplay; fullscreen"
     @load="onLoad"
+    @error="markPetVisualReady"
   />
+  <!-- 手机 / 平板触控代理层：仅紧贴宠物命中盒（或精灵球），首触即可顺滑拖动与长按，
+       不阻塞背景滚屏；右上角附一枚克制的「⋯」快捷菜单按钮，单点即可呼出右键菜单 -->
+  <div
+    v-if="useTouchProxy"
+    ref="touchProxyRef"
+    class="pet-touch-proxy"
+    :class="{ 'is-active': proxyVisible }"
+    aria-label="拖动或长按打开桌宠菜单"
+    @pointerdown="onProxyPointerDown"
+    @pointermove="onProxyPointerMove"
+    @pointerup="onProxyPointerEnd"
+    @pointercancel="onProxyPointerEnd"
+    @touchmove="onProxyTouchMove"
+    @contextmenu="onProxyContextMenu"
+  >
+    <button
+      v-if="quickMenuVisible"
+      type="button"
+      class="pet-touch-menu-btn"
+      aria-label="打开桌宠菜单"
+      @pointerdown.stop
+      @touchstart.stop
+      @click="onQuickMenuTap"
+    >
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="6" cy="12" r="2.1" />
+        <circle cx="12" cy="12" r="2.1" />
+        <circle cx="18" cy="12" r="2.1" />
+      </svg>
+    </button>
+  </div>
   <Teleport to="body">
     <PetChatPopover
       :open="petChat.open.value"
@@ -437,5 +720,67 @@ onUnmounted(() => {
   /* 默认整窗穿透：iframe 元素只要可命中，它盖住的区域就拿不到宿主页的点击（子文档 body 关掉
      pointer-events 也只是把事件退回 iframe 元素本身）。光标进宠物矩形时由 onWindowMove 翻成 auto。 */
   pointer-events: none;
+}
+
+.pet-touch-proxy {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10000;
+  background: transparent;
+  pointer-events: none;
+  visibility: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  will-change: transform;
+}
+
+.pet-touch-proxy.is-active {
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.pet-touch-menu-btn {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(248, 250, 252, 0.92);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.34);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.pet-touch-menu-btn:active {
+  transform: scale(0.92);
+  background: rgba(37, 99, 235, 0.82);
+}
+
+.pet-touch-menu-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+:global(:root[data-theme='light']) .pet-touch-menu-btn {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.84);
+  color: rgba(30, 41, 59, 0.86);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
 }
 </style>

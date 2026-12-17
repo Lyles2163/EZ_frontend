@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { fetchRegisteredUserCount } from '../api/auth'
-import CountUp from '../components/CountUp.vue'
 import AeroShards from '../components/background/AeroShards.vue'
 import SpecularButton from '../components/button/SpecularButton.vue'
 import HomeFeatureShowcase from '../components/home/HomeFeatureShowcase.vue'
 import { useAppleHeroChoreography } from '../components/home/useAppleScrollReveal'
 import { useScrollActivity } from '../components/home/useViewportActivation'
 import TechText from '../components/vuebits/TechText.vue'
+import { onPetVisualReady, provideHomeReadiness } from '../composables/useHomeReadiness'
 import { useRouteTransition } from '../composables/useRouteTransition'
 import { useTheme } from '../composables/useTheme'
 import { useAuthStore } from '../stores/auth'
@@ -17,6 +16,23 @@ const router = useRouter()
 const theme = useTheme()
 const auth = useAuthStore()
 const routeTransition = useRouteTransition()
+const petEnabled = import.meta.env.VITE_PET_ENABLED !== 'false'
+/** 开屏或切页幕布开始退场（不再处于 active 遮挡）时立刻触发 EZ-Up 像素拼合开场动画 */
+const heroTitleIntroPlay = computed(
+  () =>
+    routeTransition.bootSplashPhase.value !== 'active' &&
+    routeTransition.veilPhase.value !== 'active',
+)
+const homeReadiness = provideHomeReadiness()
+homeReadiness.register('hero-aero-shards')
+homeReadiness.register('hero-tech-text')
+let offPetReady: (() => void) | null = null
+if (petEnabled) {
+  homeReadiness.register('app-pet-widget')
+  offPetReady = onPetVisualReady(() => {
+    homeReadiness.markReady('app-pet-widget')
+  })
+}
 
 // 首屏背景是 position: fixed 铺满视口，滚动到下方不透明章节后已被完全遮挡；
 // 观察 .hero 是否仍在视口内，滚离后暂停并隐藏首屏 AeroShards WebGPU 图层，避免在后台白耗 GPU 与合成带宽。
@@ -25,29 +41,20 @@ const heroBgRef = ref<HTMLElement | null>(null)
 const heroTitleRef = ref<HTMLElement | null>(null)
 const heroSubRef = ref<HTMLElement | null>(null)
 const heroActionsRef = ref<HTMLElement | null>(null)
-const heroStatRef = ref<HTMLElement | null>(null)
 const heroVisible = ref(true)
-const registeredCount = ref<number | null>(null)
 const isScrolling = useScrollActivity()
 let heroObserver: IntersectionObserver | null = null
-let alive = true
 
 useAppleHeroChoreography({
   titleRef: heroTitleRef,
   subRef: heroSubRef,
   actionsRef: heroActionsRef,
-  statRef: heroStatRef,
   bgRef: heroBgRef,
 })
 
 onMounted(() => {
-  void fetchRegisteredUserCount()
-    .then((count) => {
-      if (alive) registeredCount.value = count
-    })
-    .catch(() => {
-      // 首页统计属于增强展示，接口暂不可达时静默隐藏徽章，避免影响首屏体验
-    })
+  // 所有子组件已在同步 setup 阶段完成注册，此处封口等待全部子任务（含 EZ-Up、桌宠与五幕）落盘
+  homeReadiness.seal()
 
   const el = heroRef.value
   if (!el || typeof IntersectionObserver === 'undefined') return
@@ -61,7 +68,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  alive = false
+  offPetReady?.()
+  offPetReady = null
+  homeReadiness.abort()
   heroObserver?.disconnect()
   heroObserver = null
 })
@@ -136,6 +145,8 @@ const ghostBtnSpec = computed(() =>
           detail="balanced"
           :density="0.64"
           :paused="!heroVisible || isScrolling"
+          @ready="homeReadiness.markReady('hero-aero-shards')"
+          @error="homeReadiness.markReady('hero-aero-shards')"
       />
     </div>
 
@@ -166,6 +177,8 @@ const ghostBtnSpec = computed(() =>
                 :sweep="true"
                 intro="assemble"
                 :intro-duration="1.5"
+                :intro-when="heroTitleIntroPlay"
+                @ready="homeReadiness.markReady('hero-tech-text')"
             />
           </div>
         </h1>
@@ -214,31 +227,6 @@ const ghostBtnSpec = computed(() =>
           >
             {{ auth.isLoggedIn ? auth.userName : '登录' }}
           </SpecularButton>
-        </div>
-
-        <div ref="heroStatRef" class="hero-stat-slot">
-          <Transition name="hero-stat-fade">
-            <div
-              v-if="registeredCount !== null"
-              class="hero-stat"
-              role="status"
-              aria-live="polite"
-            >
-              <span class="hero-stat-dot" aria-hidden="true" />
-              <span class="hero-stat-label">累计注册</span>
-              <CountUp
-                :from="0"
-                :to="registeredCount"
-                :duration="1.5"
-                separator=","
-                easing="easeOut"
-                trigger="load"
-                :start-when="routeTransition.pageRevealed.value"
-                class-name="hero-stat-value"
-              />
-              <span class="hero-stat-unit">人</span>
-            </div>
-          </Transition>
         </div>
       </section>
 
@@ -326,89 +314,6 @@ const ghostBtnSpec = computed(() =>
   margin-top: 20px;
 }
 
-.hero-stat-slot {
-  min-height: 40px;
-  margin-top: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hero-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 18px;
-  border-radius: 999px;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border-strong);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    0 8px 24px -12px var(--glass-shadow);
-  backdrop-filter: blur(14px) saturate(150%);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  font-size: 13px;
-  line-height: 1.2;
-  color: var(--text-secondary);
-  letter-spacing: 0.04em;
-}
-
-.hero-stat-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #7c3aed;
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
-  animation: hero-stat-pulse 2.6s ease-in-out infinite;
-}
-
-.home-page[data-hero-theme='dark'] .hero-stat-dot {
-  background: #c084fc;
-  box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.22);
-}
-
-.hero-stat-label,
-.hero-stat-unit {
-  color: var(--text-secondary);
-}
-
-:deep(.hero-stat-value) {
-  display: inline-flex;
-  align-items: baseline;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: #6d28d9;
-  cursor: default;
-}
-
-.home-page[data-hero-theme='dark'] :deep(.hero-stat-value) {
-  color: #e9d5ff;
-}
-
-.hero-stat-fade-enter-active,
-.hero-stat-fade-leave-active {
-  transition: opacity 0.35s ease, transform 0.35s ease;
-}
-
-.hero-stat-fade-enter-from,
-.hero-stat-fade-leave-to {
-  opacity: 0;
-  transform: translate3d(0, 6px, 0);
-}
-
-@keyframes hero-stat-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.86);
-  }
-}
-
 .btn {
   appearance: none;
   border: 1px solid transparent;
@@ -472,10 +377,6 @@ const ghostBtnSpec = computed(() =>
     gap: 12px;
     margin-top: 14px;
   }
-  .hero-stat {
-    padding: 6px 14px;
-    font-size: 12.5px;
-  }
 }
 
 @media (max-width: 480px) {
@@ -500,20 +401,11 @@ const ghostBtnSpec = computed(() =>
   .hero-actions {
     margin-top: 10px;
   }
-  .hero-stat-slot {
-    margin-top: 4px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn,
-  .hero-stat-fade-enter-active,
-  .hero-stat-fade-leave-active {
+  .btn {
     transition: none;
-  }
-
-  .hero-stat-dot {
-    animation: none;
   }
 }
 </style>

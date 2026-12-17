@@ -66,10 +66,10 @@ class PetSprite {
     if (typeof this.initCapsule === 'function') this.initCapsule();
   }
 
-  /** 根据缩放倍率重算全部几何与物理参数（构造期与运行期切档共用同一套公式，杜绝漂移）。 */
+  /** 根据缩放倍率与当前视口重算全部几何与物理参数（构造期、切档与窗口 resize 共用同一套公式，杜绝漂移）。 */
   computeSizeMetrics(scale) {
     this.size = IS_BROWSER_MODE
-      ? Math.max(130, Math.round(this.pet.size * scale))
+      ? resolveResponsivePetSize(this.pet.size, scale, VIEW.w, VIEW.h)
       : this.pet.size;
     this.height = (this.size * 9) / 16;
     this.halfW = this.size / 2;
@@ -99,6 +99,43 @@ class PetSprite {
     this.space = null;
   }
 
+  /** 同步应用当前几何尺寸到 DOM CSS 变量、字号、舞台脚垫与 Canvas 缓冲分辨率。 */
+  syncSizeToDom() {
+    if (this.el) {
+      this.el.style.setProperty('--pet-size', this.size + 'px');
+      const fontPx = S.resolveFontPx(this.font, this.size);
+      const bubblePx = IS_BROWSER_MODE ? Math.max(12, fontPx.bubble) : fontPx.bubble;
+      const tipPx = IS_BROWSER_MODE ? Math.max(11, fontPx.tip) : fontPx.tip;
+      this.el.style.setProperty('--dsh-pet-font-bubble', bubblePx + 'px');
+      this.el.style.setProperty('--dsh-pet-font-tip', tipPx + 'px');
+    }
+    if (this.stage) {
+      this.stage.style.transform =
+        this.dragState && this.dragState.dragging ? 'none' : 'translateY(' + this.bottomPad + 'px)';
+    }
+    if (typeof this.syncCanvasDimensions === 'function') {
+      this.syncCanvasDimensions();
+    }
+  }
+
+  /** 视口尺寸变化（如手机横竖屏切换 / 窗口缩放）时即时重算响应式尺寸，避免宠物过大或失比例。 */
+  refreshResponsiveSize() {
+    if (!IS_BROWSER_MODE) return false;
+    const prevSize = this.size;
+    this.computeSizeMetrics(WEB_SIZE_SCALE);
+    if (this.size === prevSize) return false;
+    this.syncSizeToDom();
+    return true;
+  }
+
+  /** 返回当前承担视觉渲染与镜像/Q弹变换的元素（Canvas 透明模式下为 canvas，否则为前台 video）。 */
+  activeVisualEl() {
+    if (this.canvasMode && this.canvasMode !== 'none' && this.canvasEl) {
+      return this.canvasEl;
+    }
+    return this.front === 0 ? this.videoA : this.videoB;
+  }
+
   /** 浏览器内嵌模式零刷新即时切换小 / 中 / 大尺寸档位，同步更新 DOM、气泡字号、命中盒与本地持久化。 */
   applySizePreset(preset, opts) {
     if (!IS_BROWSER_MODE) return;
@@ -113,17 +150,7 @@ class PetSprite {
     this.stopThrow();
     this.stopMove();
     this.computeSizeMetrics(resolved.scale);
-    if (this.el) {
-      this.el.style.setProperty('--pet-size', this.size + 'px');
-      const fontPx = S.resolveFontPx(this.font, this.size);
-      const bubblePx = Math.max(12.5, fontPx.bubble);
-      const tipPx = Math.max(11, fontPx.tip);
-      this.el.style.setProperty('--dsh-pet-font-bubble', bubblePx + 'px');
-      this.el.style.setProperty('--dsh-pet-font-tip', tipPx + 'px');
-    }
-    if (this.stage) {
-      this.stage.style.transform = 'translateY(' + this.bottomPad + 'px)';
-    }
+    this.syncSizeToDom();
     if (!this.isPetDormant || !this.isPetDormant()) {
       this.position();
     }
@@ -150,6 +177,12 @@ class PetSprite {
     this.stopDragFollow();
     this.stopSquash();
     this.stopMove();
+    if (typeof this.stopCanvasLoop === 'function') this.stopCanvasLoop();
+    if (typeof this.cancelTouchLongPress === 'function') this.cancelTouchLongPress();
+    if (this.holdRingEl) {
+      this.holdRingEl.remove();
+      this.holdRingEl = null;
+    }
     if (typeof this.disposeCapsule === 'function') this.disposeCapsule();
     this.el.remove();
   }
@@ -240,16 +273,34 @@ class PetSprite {
     if (this.customPos) {
       x = this.customPos.rx * W - this.halfW;
       y = this.customPos.ry * H - this.halfH;
+      // 浏览器模式（尤其手机横竖屏切换或拖拽到极端边缘后）：确保身体命中区至少留在可视区内，避免拖丢找不回。
+      if (IS_BROWSER_MODE && W > 40 && H > 40) {
+        const minX = 6 - this.hitRect.x;
+        const maxX = Math.max(minX, W - 6 - (this.hitRect.x + this.hitRect.w));
+        const minY = 6 - this.hitRect.y;
+        const maxY = Math.max(minY, H - 6 - (this.hitRect.y + this.hitRect.h));
+        x = Math.min(maxX, Math.max(minX, x));
+        y = Math.min(maxY, Math.max(minY, y));
+      }
     } else {
       // 角落取主屏而不是外接矩形：不规则多屏布局下外接矩形的角落可能不属于任何显示器，
       // 配了该角落的宠物会开机即隐身。
+      // 手机窄屏补偿：16:9 画框左右各含 31.25% 透明留白（sideAllow），直接按画框贴边会把人物顶到屏幕正中；
+      // 扣除部分透明留白让人物本体自然贴近角落，同时保留安全边距避免裁切与挡正文。
+      const compactBrowser = IS_BROWSER_MODE && W < 768;
+      const effectiveMarginX = compactBrowser
+        ? Math.round(12 - this.sideAllow * 0.68)
+        : this.pet.position.marginX;
+      const effectiveMarginY = compactBrowser
+        ? Math.min(14, this.pet.position.marginY)
+        : this.pet.position.marginY;
       const anchor = S.anchorPixel({
         corner: this.pet.position.corner,
         // marginX/marginY 是配置里的绝对像素：页面级缩放已统一放大整窗，配置值不再乘 scale
-        marginX: this.pet.position.marginX,
+        marginX: effectiveMarginX,
         // macOS 顶部边距对齐身体命中盒，扣掉动画画布头顶留白。
         marginY:
-          this.pet.position.marginY -
+          effectiveMarginY -
           (this.pet.position.corner.startsWith('top-') ? this.size * CONFIG.topInsetRatio : 0),
         size: this.size,
         W,

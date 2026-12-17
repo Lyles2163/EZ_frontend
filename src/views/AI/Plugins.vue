@@ -353,7 +353,8 @@ const cardGlowFor = (tone: PluginItem['tone']) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
 }
 
 .plugin-icon {
@@ -449,7 +450,8 @@ const cardGlowFor = (tone: PluginItem['tone']) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }

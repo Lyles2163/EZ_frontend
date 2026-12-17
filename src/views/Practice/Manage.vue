@@ -1107,7 +1107,7 @@ function formatSize(bytes: number): string {
   display: flex; flex-direction: column; gap: 8px;
 }
 .batch-row { flex-direction: row; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
-.batch-main { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 4px; }
+.batch-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .batch-line1 { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
 .batch-line2 { margin: 0; font-size: 12px; color: var(--text-muted); }
 .batch-warns { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--p-pending); }
@@ -1118,20 +1118,25 @@ function formatSize(bytes: number): string {
 }
 .tag--ok { color: var(--p-correct); }
 .tag--off { color: var(--p-wrong); }
-.q-title { margin: 0; font-size: 14px; font-weight: 500; white-space: pre-wrap; }
+.q-title { margin: 0; font-size: 14px; font-weight: 500; line-height: 1.65; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .opt-preview {
   margin: 0; padding: 0; list-style: none; display: grid; gap: 4px 12px;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); font-size: 13px; color: var(--text-secondary);
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); font-size: 13px; color: var(--text-secondary);
+}
+.opt-preview li {
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .opt--ok { color: var(--p-correct); font-weight: 500; }
 .q-meta {
   display: flex; flex-direction: column; gap: 4px; padding-top: 6px;
   border-top: 1px solid var(--divider); font-size: 12px; color: var(--text-muted);
+  word-break: break-word; overflow-wrap: anywhere;
 }
 .sub-section { display: flex; flex-direction: column; gap: 10px; }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .sec-title { margin: 0; font-size: 15px; }
-.card-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
 .entity-card {
   padding: 14px; border: 1px solid var(--divider); border-radius: 12px;
   display: flex; flex-direction: column; gap: 8px;
@@ -1169,4 +1174,28 @@ function formatSize(bytes: number): string {
   display: flex; justify-content: flex-end; gap: 8px;
 }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-secondary); }
+
+@media (max-width: 640px) {
+  .head {
+    padding: 16px;
+  }
+  .title {
+    font-size: 19px;
+  }
+  .toolbar {
+    padding: 10px;
+  }
+  .toolbar .ctrl {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+  .toolbar .search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .q-card,
+  .batch-row {
+    padding: 12px;
+  }
+}
 </style>

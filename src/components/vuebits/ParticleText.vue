@@ -9,7 +9,7 @@ interface ParticleTextProps {
   highlightColor?: string;
   highlightMode?: 'motion' | 'gradient';
   shape?: 'circle' | 'square' | 'line';
-  intro?: 'gather' | 'rain' | 'spiral' | 'scan';
+  intro?: 'none' | 'gather' | 'rain' | 'spiral' | 'scan';
   scatter?: number;
   gatherDuration?: number;
   stagger?: number;
@@ -66,7 +66,7 @@ const REST_ANGLE = -Math.PI / 4;
 const BURST_SPRING = 18;
 const BURST_DAMPING = 7.5;
 const SCAN_FADE = [0, 0.12, 0.42, 0.78, 1, 0.78, 0.42, 0.12, 0];
-const FADE_FLOOR: Record<Intro, number> = { gather: 0, rain: 0.55, spiral: 0.45, scan: 0.35 };
+const FADE_FLOOR: Record<Intro, number> = { none: 0, gather: 0, rain: 0.55, spiral: 0.45, scan: 0.35 };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
 const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
@@ -132,6 +132,8 @@ const props = withDefaults(defineProps<ParticleTextProps>(), {
   className: ''
 });
 
+const emit = defineEmits<{ ready: [] }>();
+
 const containerRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const settingsRef: { current: Settings | null } = { current: null };
@@ -178,7 +180,17 @@ onMounted(() => {
   probe.width = 1;
   probe.height = 1;
   const probeCtx = probe.getContext('2d', { willReadFrequently: true });
-  if (!container || !canvas || !ctx || !layerCtx || !probeCtx) return;
+  if (!container || !canvas || !ctx || !layerCtx || !probeCtx) {
+    emit('ready');
+    return;
+  }
+
+  let readyEmitted = false;
+  const notifyReady = () => {
+    if (readyEmitted || !alive) return;
+    readyEmitted = true;
+    emit('ready');
+  };
 
   const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let reducedMotion = !!motionQuery?.matches;
@@ -665,7 +677,7 @@ onMounted(() => {
     const maxParticles = Math.max(900, Math.min(5200, Math.floor((nextWidth * nextHeight) / 90)));
     const stride = Math.max(1, Math.ceil(targets.length / maxParticles));
     const selected = targets.filter((_, index) => index % stride === 0);
-    const intro = introPending && !reducedMotion;
+    const intro = introPending && !reducedMotion && s.intro !== 'none';
     introPending = false;
 
     width = nextWidth;
@@ -735,6 +747,7 @@ onMounted(() => {
     }
 
     step(performance.now());
+    notifyReady();
     wake();
   };
 

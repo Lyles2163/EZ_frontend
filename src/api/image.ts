@@ -66,7 +66,6 @@ export interface GenerateParams {
   prompt: string
   size?: ImageSize
   n: number
-  turnstileToken?: string
 }
 
 interface ServerImage {
@@ -105,7 +104,6 @@ export async function generateImage(params: GenerateParams): Promise<GenerationR
       n: params.n,
     },
     timeoutMs: GENERATE_TIMEOUT_MS,
-    turnstileToken: params.turnstileToken,
   })
 
   const images: GeneratedImage[] = []

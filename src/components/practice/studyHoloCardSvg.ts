@@ -7,6 +7,7 @@ export interface StudyHoloCardSvgResult {
   frontUri: string
   backUri: string
   truncated: boolean
+  svgHeight: number
 }
 
 export interface StudyHoloCardRenderOptions {
@@ -37,16 +38,29 @@ export function escapeSvgText(text: string): string {
 
 function charDisplayWidth(ch: string): number {
   const code = ch.codePointAt(0) ?? 0
-  // CJK / 全角标点按 2 宽度计，英文数字半角按 1 计
+  // CJK、全角标点与常用中文引号/破折号按 2 宽度计，英文数字半角按 1.05 计
   if (
-    (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0x2e80 && code <= 0xa4cf) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
     (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe6f) ||
     (code >= 0xff00 && code <= 0xffef) ||
-    (code >= 0x3000 && code <= 0x303f)
+    (code >= 0x3000 && code <= 0x303f) ||
+    (code >= 0x2014 && code <= 0x2026) ||
+    code >= 0x20000
   ) {
     return 2
   }
   return 1.05
+}
+
+function measureDisplayUnits(text: string): number {
+  let units = 0
+  for (const ch of Array.from(text ?? '')) {
+    if (ch === '\n' || ch === '\r') continue
+    units += charDisplayWidth(ch)
+  }
+  return units
 }
 
 /** 按视觉等宽折行，保留原换行并在超出 maxLines 时截断并标注 truncated */
@@ -233,21 +247,21 @@ export function buildStudyHoloCardSvg(
   const diffTone = diffColors(card.difficulty, isDark, isMono)
   let anyTruncated = false
 
-  // ===================== 共用底框（支持纯净无条纹 / 全息精装双形态） =====================
-  const buildShell = (sideId: string, topAccent: string, body: string) => {
+  // ===================== 共用底框（支持动态高度 + 纯净无条纹 / 全息精装双形态） =====================
+  const buildShell = (sideId: string, topAccent: string, body: string, svgH: number) => {
     if (isPlain) {
       const solidBg = isMono ? palette.bgTop : isDark ? '#162036' : '#ffffff'
       return `
-<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${SVG_H}" viewBox="0 0 ${SVG_W} ${SVG_H}">
-  <rect width="${SVG_W}" height="${SVG_H}" rx="28" fill="${solidBg}" />
-  <rect x="14" y="14" width="${SVG_W - 28}" height="${SVG_H - 28}" rx="22" fill="none" stroke="${palette.frameOuter}" stroke-width="1.4" />
+<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${svgH}" viewBox="0 0 ${SVG_W} ${svgH}">
+  <rect width="${SVG_W}" height="${svgH}" rx="28" fill="${solidBg}" />
+  <rect x="14" y="14" width="${SVG_W - 28}" height="${svgH - 28}" rx="22" fill="none" stroke="${palette.frameOuter}" stroke-width="1.4" />
 
   ${body}
 </svg>`.trim()
     }
 
     return `
-<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${SVG_H}" viewBox="0 0 ${SVG_W} ${SVG_H}">
+<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${svgH}" viewBox="0 0 ${SVG_W} ${svgH}">
   <defs>
     <linearGradient id="bg-${sideId}" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${palette.bgTop}" />
@@ -264,21 +278,21 @@ export function buildStudyHoloCardSvg(
     </pattern>
   </defs>
 
-  <rect width="${SVG_W}" height="${SVG_H}" rx="28" fill="url(#bg-${sideId})" />
-  <rect width="${SVG_W}" height="${SVG_H}" rx="28" fill="url(#aura-${sideId})" />
-  <rect x="26" y="26" width="${SVG_W - 52}" height="${SVG_H - 52}" rx="22" fill="url(#dots-${sideId})" />
+  <rect width="${SVG_W}" height="${svgH}" rx="28" fill="url(#bg-${sideId})" />
+  <rect width="${SVG_W}" height="${svgH}" rx="28" fill="url(#aura-${sideId})" />
+  <rect x="26" y="26" width="${SVG_W - 52}" height="${svgH - 52}" rx="22" fill="url(#dots-${sideId})" />
 
   <!-- 全息卡外框与精密四角准星 -->
-  <rect x="18" y="18" width="${SVG_W - 36}" height="${SVG_H - 36}" rx="24" fill="none" stroke="${palette.frameOuter}" stroke-width="1.6" />
-  <rect x="28" y="28" width="${SVG_W - 56}" height="${SVG_H - 56}" rx="18" fill="none" stroke="${palette.frameInner}" stroke-width="1" stroke-dasharray="8 8" />
-  <path d="M46 42 H74 M46 42 V70 M${SVG_W - 46} 42 H${SVG_W - 74} M${SVG_W - 46} 42 V70 M46 ${SVG_H - 42} H74 M46 ${SVG_H - 42} V${SVG_H - 70} M${SVG_W - 46} ${SVG_H - 42} H${SVG_W - 74} M${SVG_W - 46} ${SVG_H - 42} V${SVG_H - 70}"
+  <rect x="18" y="18" width="${SVG_W - 36}" height="${svgH - 36}" rx="24" fill="none" stroke="${palette.frameOuter}" stroke-width="1.6" />
+  <rect x="28" y="28" width="${SVG_W - 56}" height="${svgH - 56}" rx="18" fill="none" stroke="${palette.frameInner}" stroke-width="1" stroke-dasharray="8 8" />
+  <path d="M46 42 H74 M46 42 V70 M${SVG_W - 46} 42 H${SVG_W - 74} M${SVG_W - 46} 42 V70 M46 ${svgH - 42} H74 M46 ${svgH - 42} V${svgH - 70} M${SVG_W - 46} ${svgH - 42} H${SVG_W - 74} M${SVG_W - 46} ${svgH - 42} V${svgH - 70}"
         stroke="${topAccent}" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" fill="none" />
 
   ${body}
 </svg>`.trim()
   }
 
-  // ===================== 正面：题干 + 2×2 平衡选项 =====================
+  // ===================== 正面：自适应完整题干 + 动态高度选项 =====================
   let badgeX = 64
   const frontPills: string[] = []
   const pushPill = (label: string, bg: string, fg: string, border = 'none', mono = false) => {
@@ -300,15 +314,23 @@ export function buildStudyHoloCardSvg(
 
   const rightStatus = `${card.favorited ? '★ 已收藏  ·  ' : ''}${posStr}`
 
-  // 题干排版：根据是否带选项动态分配行高与字号
+  // 题干排版：根据视觉宽度动态匹配字号并取消 3 行硬截断，长题自动纵向延展卡片高度
   const hasChoices = (card.type === 1 || card.type === 2) && card.options.length > 0
-  const stemUnits = card.title.length > 68 ? 52 : 44
-  const stemMaxLines = hasChoices ? 3 : 7
-  const stemWrapped = wrapDisplayLines(card.title, stemUnits, stemMaxLines)
+  const stemVisualUnits = measureDisplayUnits(card.title)
+  const stemSpec =
+    stemVisualUnits <= 56
+      ? { units: 44, fontSize: 34, lineHeight: 49 }
+      : stemVisualUnits <= 130
+        ? { units: 52, fontSize: 29, lineHeight: 43 }
+        : stemVisualUnits <= 260
+          ? { units: 60, fontSize: 25, lineHeight: 38 }
+          : { units: 68, fontSize: 22, lineHeight: 34 }
+
+  const stemWrapped = wrapDisplayLines(card.title, stemSpec.units, 40)
   if (stemWrapped.truncated) anyTruncated = true
-  const stemFontSize = stemWrapped.lines.length <= 2 ? 34 : stemWrapped.lines.length === 3 ? 29 : 26
-  const stemLineHeight = stemFontSize + 15
-  const stemStartY = hasChoices ? 174 : 210
+  const stemFontSize = stemSpec.fontSize
+  const stemLineHeight = stemSpec.lineHeight
+  const stemStartY = hasChoices ? (stemWrapped.lines.length > 4 ? 162 : 174) : (stemWrapped.lines.length > 4 ? 172 : 204)
 
   const stemMarkup = stemWrapped.lines
     .map(
@@ -317,16 +339,23 @@ export function buildStudyHoloCardSvg(
     )
     .join('')
 
-  const afterStemY = stemStartY + Math.max(1, stemWrapped.lines.length) * stemLineHeight + 6
+  const afterStemY =
+    stemStartY + Math.max(0, stemWrapped.lines.length - 1) * stemLineHeight + Math.round(stemFontSize * 0.55) + 16
 
-  // 知识点标签行
+  // 知识点标签行（自动换行，防止多标签溢出右侧边框）
+  const visibleTags = (card.tags ?? []).slice(0, 8)
   let tagX = 68
-  const tagsMarkup = (card.tags ?? [])
-    .slice(0, 5)
+  let tagY = afterStemY
+  const tagMaxRight = SVG_W - 68
+  const tagsMarkup = visibleTags
     .map(tag => {
-      const w = measurePillWidth(tag, 15, 26)
+      const w = Math.min(measurePillWidth(tag, 15, 26), SVG_W - 136)
+      if (tagX > 68 && tagX + w > tagMaxRight) {
+        tagX = 68
+        tagY += 38
+      }
       const g = `
-        <g transform="translate(${tagX} ${afterStemY})">
+        <g transform="translate(${tagX} ${tagY})">
           <rect width="${w}" height="30" rx="15" fill="${palette.panel}" stroke="${palette.panelBorder}" stroke-width="1" />
           <text x="${w / 2}" y="20" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="14.5" font-weight="600">${escapeSvgText(tag)}</text>
         </g>
@@ -336,8 +365,9 @@ export function buildStudyHoloCardSvg(
     })
     .join('')
 
-  const optionsTopY = afterStemY + ((card.tags ?? []).length > 0 ? 52 : 16)
+  const optionsTopY = visibleTags.length > 0 ? tagY + 46 : afterStemY + 6
   let lowerFrontMarkup = ''
+  let frontBottomY = optionsTopY
 
   if (hasChoices) {
     if (opts.hideOptions) {
@@ -348,45 +378,63 @@ export function buildStudyHoloCardSvg(
           <text x="${(SVG_W - 136) / 2}" y="110" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="18">先在脑海中回忆关键结论，再点击卡面或按 Space 翻面核对答案</text>
         </g>
       `
+      frontBottomY = optionsTopY + 156
     } else {
-      const visibleOpts = card.options.slice(0, 6)
-      const maxOptUnits = Math.max(...visibleOpts.map(o => Array.from(o.content).reduce((a, c) => a + charDisplayWidth(c), 0)))
-      const useSingleCol = visibleOpts.length <= 4 && maxOptUnits > 42
+      const visibleOpts = card.options
+      const hasMultiLineOpt = visibleOpts.some(o => /[\r\n]/.test(o.content))
+      const maxOptUnits = Math.max(0, ...visibleOpts.map(o => measureDisplayUnits(o.content)))
+      const useSingleCol = hasMultiLineOpt || visibleOpts.length > 6 || maxOptUnits > 40
       const cols = useSingleCol ? 1 : 2
       const gapX = 18
       const gapY = 14
       const boxW = cols === 2 ? Math.floor((SVG_W - 136 - gapX) / 2) : SVG_W - 136
-      const rows = Math.ceil(visibleOpts.length / cols)
-      const availH = Math.max(150, SVG_H - 96 - optionsTopY)
-      const boxH = Math.min(useSingleCol ? 64 : 108, Math.floor((availH - (rows - 1) * gapY) / rows))
-      const optUnits = cols === 2 ? 32 : 70
-      const optMaxLines = boxH >= 86 ? 2 : 1
+      const optUnits = cols === 2 ? 36 : 74
+      const optFontSize = 20
+      const optLineHeight = 28
 
-      lowerFrontMarkup = visibleOpts
-        .map((opt, idx) => {
-          const col = idx % cols
-          const row = Math.floor(idx / cols)
+      const wrappedOpts = visibleOpts.map(opt => {
+        const wrapped = wrapDisplayLines(opt.content, optUnits, 16)
+        if (wrapped.truncated) anyTruncated = true
+        return { opt, lines: wrapped.lines.length > 0 ? wrapped.lines : [''] }
+      })
+
+      const rowCount = Math.ceil(wrappedOpts.length / cols)
+      const availStandardH = Math.max(0, SVG_H - 96 - optionsTopY)
+      const standardRowH =
+        rowCount > 0 ? Math.min(useSingleCol ? 68 : 108, Math.floor((availStandardH - (rowCount - 1) * gapY) / rowCount)) : 68
+
+      let cursorY = optionsTopY
+      const optChunks: string[] = []
+      for (let r = 0; r < rowCount; r++) {
+        const rowItems = wrappedOpts.slice(r * cols, (r + 1) * cols)
+        const maxLinesInRow = Math.max(1, ...rowItems.map(item => item.lines.length))
+        const contentMinH = maxLinesInRow * optLineHeight + 30
+        const rowH = Math.max(useSingleCol ? 62 : 76, standardRowH, contentMinH)
+
+        rowItems.forEach((item, col) => {
           const x = 68 + col * (boxW + gapX)
-          const y = optionsTopY + row * (boxH + gapY)
-          const wrapped = wrapDisplayLines(opt.content, optUnits, optMaxLines)
-          if (wrapped.truncated) anyTruncated = true
-          const textBaseY = wrapped.lines.length > 1 ? boxH / 2 - 6 : boxH / 2 + 7
-          const linesSvg = wrapped.lines
+          const textBlockH = (item.lines.length - 1) * optLineHeight
+          const firstBaselineY = Math.round((rowH - textBlockH) / 2 + optFontSize * 0.34)
+          const badgeCy = item.lines.length <= 2 ? Math.round(rowH / 2) : 34
+          const linesSvg = item.lines
             .map(
               (line, li) =>
-                `<text x="68" y="${textBaseY + li * 27}" fill="${palette.ink}" font-family="${FONT_STACK}" font-size="20" font-weight="500">${escapeSvgText(line)}</text>`,
+                `<text x="68" y="${firstBaselineY + li * optLineHeight}" fill="${palette.ink}" font-family="${FONT_STACK}" font-size="${optFontSize}" font-weight="500">${escapeSvgText(line)}</text>`,
             )
             .join('')
-          return `
-            <g transform="translate(${x} ${y})">
-              <rect width="${boxW}" height="${boxH}" rx="16" fill="${palette.panel}" stroke="${palette.panelBorder}" stroke-width="1.4" />
-              <circle cx="34" cy="${boxH / 2}" r="18" fill="${palette.accentSoft}" stroke="${palette.accentBorder}" stroke-width="1.3" />
-              <text x="34" y="${boxH / 2 + 6}" text-anchor="middle" fill="${palette.accent}" font-family="${MONO_STACK}" font-size="16" font-weight="800">${escapeSvgText(opt.optionKey)}</text>
+          optChunks.push(`
+            <g transform="translate(${x} ${cursorY})">
+              <rect width="${boxW}" height="${rowH}" rx="16" fill="${palette.panel}" stroke="${palette.panelBorder}" stroke-width="1.4" />
+              <circle cx="34" cy="${badgeCy}" r="18" fill="${palette.accentSoft}" stroke="${palette.accentBorder}" stroke-width="1.3" />
+              <text x="34" y="${badgeCy + 6}" text-anchor="middle" fill="${palette.accent}" font-family="${MONO_STACK}" font-size="16" font-weight="800">${escapeSvgText(item.opt.optionKey)}</text>
               ${linesSvg}
             </g>
-          `
+          `)
         })
-        .join('')
+        cursorY += rowH + (r < rowCount - 1 ? gapY : 0)
+      }
+      lowerFrontMarkup = optChunks.join('')
+      frontBottomY = cursorY
     }
   } else {
     const promptNote =
@@ -395,14 +443,59 @@ export function buildStudyHoloCardSvg(
         : card.type === 4
           ? '填空题 · 请先在脑中回想各空关键词，再翻转核对标准答案'
           : '简答题 · 请先梳理核心作答要点，再翻转查看参考答案与精解'
+    const noteY = optionsTopY + 12
     lowerFrontMarkup = `
-      <g transform="translate(68 ${Math.min(optionsTopY + 14, 495)})">
+      <g transform="translate(68 ${noteY})">
         <rect width="${SVG_W - 136}" height="82" rx="18" fill="${palette.panel}" stroke="${palette.panelBorder}" stroke-width="1.2" />
         <circle cx="34" cy="41" r="6" fill="${palette.accent}" />
         <text x="56" y="48" fill="${palette.inkSub}" font-family="${FONT_STACK}" font-size="19" font-weight="500">${escapeSvgText(promptNote)}</text>
       </g>
     `
+    frontBottomY = noteY + 82
   }
+
+  const frontNeededH = Math.max(SVG_H, frontBottomY + 104)
+
+  // ===================== 背面：完整标准答案 + 完整深度解析 =====================
+  const formatted = formatStudyAnswer(card)
+  const stemBriefLines = wrapDisplayLines(card.title, 76, 2).lines
+  const stemBriefY = 144
+  const stemBriefMarkup = stemBriefLines
+    .map(
+      (line, idx) =>
+        `<text x="68" y="${stemBriefY + idx * 26}" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="18.5" font-weight="500">${escapeSvgText(line)}</text>`,
+    )
+    .join('')
+
+  const spotlightTopY = stemBriefLines.length > 1 ? 188 : 172
+  const detailSource =
+    formatted.details.length > 0 ? formatted.details.join('\n') : ''
+  const detailWrapped = wrapDisplayLines(detailSource, 66, 20)
+  if (detailWrapped.truncated) anyTruncated = true
+
+  const spotlightH = Math.max(
+    118,
+    92 + detailWrapped.lines.length * 30 + (detailWrapped.lines.length > 0 ? 22 : 0),
+  )
+  const spotlightDetailsSvg = detailWrapped.lines
+    .map(
+      (line, idx) =>
+        `<text x="96" y="${spotlightTopY + 90 + idx * 30}" fill="${palette.ink}" font-family="${FONT_STACK}" font-size="20.5" font-weight="500">${escapeSvgText(line)}</text>`,
+    )
+    .join('')
+
+  const analysisTopY = spotlightTopY + spotlightH + 22
+  const analysisRaw =
+    card.analysis?.trim() || '该题暂未补充文字解析，可结合上方标准答案与知识点标签复盘巩固。'
+  const analysisWrapped = wrapDisplayLines(analysisRaw, 66, 48)
+  if (analysisWrapped.truncated) anyTruncated = true
+
+  const analysisMinContentH = Math.max(150, 74 + Math.max(1, analysisWrapped.lines.length) * 31 + 22)
+  const backNeededH = Math.max(SVG_H, analysisTopY + analysisMinContentH + 104)
+
+  // 正反面统一高度，保证 HoloCard 180° 翻转时两面等比例严丝合缝
+  const svgH = Math.max(SVG_H, frontNeededH, backNeededH)
+  const analysisBoxH = Math.max(analysisMinContentH, svgH - 96 - analysisTopY)
 
   const frontFooterText = isPlain
     ? '↻  点击卡面或按 Space 翻转查看标准答案与解析'
@@ -417,34 +510,9 @@ export function buildStudyHoloCardSvg(
     ${tagsMarkup}
     ${lowerFrontMarkup}
 
-    <line x1="64" y1="${SVG_H - 76}" x2="${SVG_W - 64}" y2="${SVG_H - 76}" stroke="${palette.divider}" stroke-width="1" />
-    <text x="${SVG_W / 2}" y="${SVG_H - 42}" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="16" font-weight="600" letter-spacing="0.8">${escapeSvgText(frontFooterText)}</text>
+    <line x1="64" y1="${svgH - 76}" x2="${SVG_W - 64}" y2="${svgH - 76}" stroke="${palette.divider}" stroke-width="1" />
+    <text x="${SVG_W / 2}" y="${svgH - 42}" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="16" font-weight="600" letter-spacing="0.8">${escapeSvgText(frontFooterText)}</text>
   `
-
-  // ===================== 背面：标准答案 + 深度解析 =====================
-  const formatted = formatStudyAnswer(card)
-  const stemBrief = wrapDisplayLines(card.title, 74, 1).lines[0] ?? ''
-
-  const detailSource =
-    formatted.details.length > 0 ? formatted.details.join('\n') : ''
-  const detailWrapped = wrapDisplayLines(detailSource, 64, card.type === 5 ? 4 : 3)
-  if (detailWrapped.truncated) anyTruncated = true
-
-  const spotlightH = Math.max(118, 92 + detailWrapped.lines.length * 30 + (detailWrapped.lines.length > 0 ? 18 : 0))
-  const spotlightDetailsSvg = detailWrapped.lines
-    .map(
-      (line, idx) =>
-        `<text x="96" y="${262 + idx * 30}" fill="${palette.ink}" font-family="${FONT_STACK}" font-size="21" font-weight="500">${escapeSvgText(line)}</text>`,
-    )
-    .join('')
-
-  const analysisTopY = 178 + spotlightH + 22
-  const analysisBoxH = Math.max(150, SVG_H - 96 - analysisTopY)
-  const analysisMaxLines = Math.max(3, Math.floor((analysisBoxH - 68) / 31))
-  const analysisRaw =
-    card.analysis?.trim() || '该题暂未补充文字解析，可结合上方标准答案与知识点标签复盘巩固。'
-  const analysisWrapped = wrapDisplayLines(analysisRaw, 66, analysisMaxLines)
-  if (analysisWrapped.truncated) anyTruncated = true
 
   const analysisLinesSvg = analysisWrapped.lines
     .map(
@@ -467,13 +535,13 @@ export function buildStudyHoloCardSvg(
     <text x="${SVG_W - 68}" y="78" text-anchor="end" fill="${palette.inkMuted}" font-family="${MONO_STACK}" font-size="17" font-weight="700">${escapeSvgText(`${indexStr}  ·  ${posStr}`)}</text>
     <line x1="64" y1="108" x2="${SVG_W - 64}" y2="108" stroke="${palette.divider}" stroke-width="1.2" />
 
-    <!-- 题干单行回顾 -->
-    <text x="68" y="148" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="19" font-weight="500">${escapeSvgText(stemBrief)}</text>
+    <!-- 题干回顾 -->
+    ${stemBriefMarkup}
 
     <!-- 标准答案高亮区 -->
-    <rect x="64" y="172" width="${SVG_W - 128}" height="${spotlightH}" rx="20" fill="${palette.spotlightBg}" stroke="${palette.spotlightBorder}" stroke-width="1.6" />
-    <text x="96" y="206" fill="${palette.accent}" font-family="${FONT_STACK}" font-size="15" font-weight="800" letter-spacing="1.6">STANDARD ANSWER · 标准答案</text>
-    <text x="96" y="${detailWrapped.lines.length > 0 ? 240 : 254}" fill="${palette.ink}" font-family="${FONT_STACK}" font-size="${detailWrapped.lines.length > 0 ? 30 : 38}" font-weight="800">${escapeSvgText(backHeadline)}</text>
+    <rect x="64" y="${spotlightTopY}" width="${SVG_W - 128}" height="${spotlightH}" rx="20" fill="${palette.spotlightBg}" stroke="${palette.spotlightBorder}" stroke-width="1.6" />
+    <text x="96" y="${spotlightTopY + 34}" fill="${palette.accent}" font-family="${FONT_STACK}" font-size="15" font-weight="800" letter-spacing="1.6">STANDARD ANSWER · 标准答案</text>
+    <text x="96" y="${spotlightTopY + (detailWrapped.lines.length > 0 ? 68 : 82)}" fill="${palette.ink}" font-family="${FONT_STACK}" font-size="${detailWrapped.lines.length > 0 ? 30 : 38}" font-weight="800">${escapeSvgText(backHeadline)}</text>
     ${spotlightDetailsSvg}
 
     <!-- 深度解析面板 -->
@@ -482,13 +550,14 @@ export function buildStudyHoloCardSvg(
     <text x="98" y="${analysisTopY + 36}" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="15" font-weight="700" letter-spacing="1.2">ANALYSIS · 深度解析</text>
     ${analysisLinesSvg}
 
-    <line x1="64" y1="${SVG_H - 74}" x2="${SVG_W - 64}" y2="${SVG_H - 74}" stroke="${palette.divider}" stroke-width="1" />
-    <text x="${SVG_W / 2}" y="${SVG_H - 40}" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="16" font-weight="600" letter-spacing="0.8">↻  再次点击卡面翻回题目正面  ·  下方可标记「已记牢」或切题</text>
+    <line x1="64" y1="${svgH - 74}" x2="${SVG_W - 64}" y2="${svgH - 74}" stroke="${palette.divider}" stroke-width="1" />
+    <text x="${SVG_W / 2}" y="${svgH - 40}" text-anchor="middle" fill="${palette.inkMuted}" font-family="${FONT_STACK}" font-size="16" font-weight="600" letter-spacing="0.8">↻  再次点击卡面翻回题目正面  ·  下方可标记「已记牢」或切题</text>
   `
 
   return {
-    frontUri: toDataUri(buildShell('front', palette.accent, frontBody)),
-    backUri: toDataUri(buildShell('back', palette.accent, backBody)),
+    frontUri: toDataUri(buildShell('front', palette.accent, frontBody, svgH)),
+    backUri: toDataUri(buildShell('back', palette.accent, backBody, svgH)),
     truncated: anyTruncated,
+    svgHeight: svgH,
   }
 }

@@ -46,11 +46,19 @@ CREATE TABLE IF NOT EXISTS user_oauth (
   - 授权：`https://github.com/login/oauth/authorize`（`scope=read:user`）
   - 换 token：`POST https://github.com/login/oauth/access_token`（`Accept: application/json`）
   - 取资料：`GET https://api.github.com/user`（`Authorization: Bearer <token>` + `User-Agent: EZ-Up-AuthModule`）
+- **Google**：
+  - 授权：`https://accounts.google.com/o/oauth2/v2/auth`（`scope=openid profile email`，`prompt=select_account`）
+  - 换 token：`POST https://oauth2.googleapis.com/token`（`application/x-www-form-urlencoded`）
+  - 取资料：`GET https://openidconnect.googleapis.com/v1/userinfo`（取 `sub` / `name` / `picture`）
 - **QQ 互联**：
   - 授权：`https://graph.qq.com/oauth2.0/authorize`（`response_type=code&scope=get_user_info`）
   - 换 token：`GET https://graph.qq.com/oauth2.0/token?...&fmt=json`（兼容 JSON / JSONP `callback(...)` / QueryString 三种响应格式）
   - 取 OpenID：`GET https://graph.qq.com/oauth2.0/me?access_token=...&fmt=json`（兼容 JSON / JSONP）
   - 取资料：`GET https://graph.qq.com/user/get_user_info?...`（失败降级，不阻断登录）
+- **支付宝（Alipay，支持正式环境与沙箱环境）**：
+  - 授权：`https://openauth.alipay.com/oauth2/publicAppAuthorize.htm`（沙箱：`https://openauth-sandbox.dl.alipaydev.com/oauth2/publicAppAuthorize.htm`），回调携带 `auth_code` 与 `state`
+  - 换 token：`POST https://openapi.alipay.com/gateway.do?charset=utf-8`（`method=alipay.system.oauth.token`，JDK 21 原生 `SHA256withRSA` RSA2 签名，兼容新版 `open_id` 与旧版 `user_id`）
+  - 取资料：`method=alipay.user.info.share`（失败降级，不阻断登录）
 
 ### 2.4 彻底移除范围
 

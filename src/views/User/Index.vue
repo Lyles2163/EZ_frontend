@@ -25,6 +25,7 @@ import {
   splitStudyDuration,
 } from '../../components/user/heatmapUtils'
 import { useMinimalMode } from '../../composables/useMinimalMode'
+import { useEmailBindingGate } from '../../composables/useEmailBindingGate'
 import { useRouteTransition } from '../../composables/useRouteTransition'
 import { useTheme } from '../../composables/useTheme'
 import { syncUserAvatar } from '../../composables/useUserAvatar'
@@ -49,6 +50,7 @@ const auth = useAuthStore()
 const studyPlanStore = useStudyPlanStore()
 const theme = useTheme()
 const { isMinimalActive } = useMinimalMode()
+const emailGate = useEmailBindingGate()
 const routeTransition = useRouteTransition()
 
 const heroPlanButtonText = computed(() => {
@@ -414,6 +416,7 @@ async function loadAll(year: number | null = selectedYear.value) {
 
   if (profileRes.status === 'fulfilled') {
     profile.value = profileRes.value
+    emailGate.syncProfile(profileRes.value)
     void syncUserAvatar(profileRes.value.avatarUrl, false)
   } else if (isEndpointNotReady(profileRes.reason)) {
     missingBackendServices.push('UserModule')
@@ -459,7 +462,18 @@ async function handleSelectYear(year: number | null) {
 
 function handleProfileSaved(updated: UserProfile) {
   profile.value = updated
+  emailGate.syncProfile(updated)
 }
+
+watch(
+  () => emailGate.profileRevision.value,
+  () => {
+    const synced = emailGate.profile.value
+    if (synced) {
+      profile.value = { ...synced }
+    }
+  },
+)
 
 function handleAvatarUpdated(payload: { avatarUrl: string; localPreviewUrl: string }) {
   avatarLoadSeq++
@@ -1288,6 +1302,8 @@ onBeforeUnmount(() => {
   font-weight: 800;
   line-height: 1.12;
   letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .handle-sub {
@@ -1736,7 +1752,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--up-line);
   font-size: 13px;
@@ -1757,9 +1774,13 @@ onBeforeUnmount(() => {
   color: var(--up-ink);
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   text-align: right;
   min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ledger-sub {
@@ -1994,5 +2015,30 @@ onBeforeUnmount(() => {
 .user-min-link:hover {
   border-color: var(--min-border-strong, var(--divider));
   background: var(--min-surface-hover, transparent);
+}
+
+@media (max-width: 767px) {
+  .user-page,
+  .user-page.is-minimal {
+    padding: 12px 14px 56px;
+  }
+  .hero-card,
+  .user-page.is-minimal .hero-card {
+    padding: 18px 16px;
+  }
+  .rank-bar-wrap {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .identity-cluster {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .quick-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

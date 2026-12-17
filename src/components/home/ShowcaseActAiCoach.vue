@@ -2,11 +2,11 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import CrystalizedBall from '../vuebits/CrystalizedBall.vue'
+import { useHomeReadiness } from '../../composables/useHomeReadiness'
 import type { Theme } from '../../composables/useTheme'
 import ApplePillButton from './ApplePillButton.vue'
 import { AI_COACH_FEATURES, SHOWCASE_ACTS } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
-import { useLazyMount } from './useViewportActivation'
 
 const props = defineProps<{
   theme: Theme
@@ -15,11 +15,8 @@ const props = defineProps<{
 const router = useRouter()
 const act = SHOWCASE_ACTS[2]!
 const sectionRef = ref<HTMLElement | null>(null)
-const { mountStage } = useLazyMount(sectionRef, {
-  preMountMargin: '780px 0px',
-  resetOnExit: false,
-  staggerCount: 1,
-})
+const homeReadiness = useHomeReadiness()
+homeReadiness?.register('act-coach-crystal-ball')
 useAppleScrollReveal(sectionRef, AI_COACH_FEATURES.length)
 
 const activeIndex = ref(0)
@@ -67,7 +64,6 @@ const selectFeature = (idx: number) => {
             <div class="orb-orbit-ring" aria-hidden="true" />
             <div class="orb-soft-glow" aria-hidden="true" />
             <CrystalizedBall
-              v-if="mountStage >= 1"
               :preset="activeFeature.preset"
               :color="activeColor"
               :theme="theme"
@@ -75,6 +71,8 @@ const selectFeature = (idx: number) => {
               :particle-count="1100"
               :hover-strength="0.82"
               :interactive="true"
+              :intro="false"
+              @ready="homeReadiness?.markReady('act-coach-crystal-ball')"
             />
           </div>
 

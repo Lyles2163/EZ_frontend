@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  TURNSTILE_BYPASS_TOKEN,
   TURNSTILE_HEADER,
   TURNSTILE_SCRIPT_ID,
   TURNSTILE_SCRIPT_URL,
   __resetTurnstileLoaderForTest,
   buildTurnstileHeaders,
   describeTurnstileError,
+  isTurnstileEnabled,
   loadTurnstileScript,
   resolveTurnstileSiteKey,
   type TurnstileApi,
@@ -61,17 +63,27 @@ describe('turnstile service', () => {
   it('resolves site key with explicit override taking precedence over env value', () => {
     expect(resolveTurnstileSiteKey('  override-key  ', 'env-key')).toBe('override-key')
     expect(resolveTurnstileSiteKey('', '  env-key  ')).toBe('env-key')
-    expect(resolveTurnstileSiteKey(undefined, '0x4AAAAAAGwv91QVvq6cLBYa')).toBe('0x4AAAAAAGwv91QVvq6cLBYa')
+    expect(resolveTurnstileSiteKey(undefined, '0x4AAAAAAGwv9IQVvq6cLBYa')).toBe('0x4AAAAAAGwv9IQVvq6cLBYa')
   })
 
-  it('builds X-Turnstile-Token header only when token is non-empty', () => {
+  it('builds X-Turnstile-Token header only when token is non-empty and not the bypass placeholder', () => {
     expect(buildTurnstileHeaders('  cf-tok-123  ')).toEqual({
       [TURNSTILE_HEADER]: 'cf-tok-123',
     })
+    expect(buildTurnstileHeaders(TURNSTILE_BYPASS_TOKEN)).toEqual({})
     expect(buildTurnstileHeaders('')).toEqual({})
     expect(buildTurnstileHeaders('   ')).toEqual({})
     expect(buildTurnstileHeaders(undefined)).toEqual({})
     expect(buildTurnstileHeaders(null)).toEqual({})
+  })
+
+  it('evaluates isTurnstileEnabled with default-on semantics, explicit false disable, and raw IPv4 bypass', () => {
+    expect(isTurnstileEnabled('true', 'ezupwork.l2.ink')).toBe(true)
+    expect(isTurnstileEnabled('', 'localhost')).toBe(true)
+    expect(isTurnstileEnabled('true', '127.0.0.1')).toBe(true)
+    expect(isTurnstileEnabled('true', '103.236.98.145')).toBe(false)
+    expect(isTurnstileEnabled('false', 'ezupwork.l2.ink')).toBe(false)
+    expect(isTurnstileEnabled('  FALSE  ', 'ezupwork.l2.ink')).toBe(false)
   })
 
   it('maps known Cloudflare Turnstile error codes to actionable Chinese messages', () => {

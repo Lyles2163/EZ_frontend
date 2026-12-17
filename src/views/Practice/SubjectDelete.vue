@@ -498,8 +498,8 @@ onMounted(() => {
 }
 
 .hero-copy {
-  min-width: 240px;
-  flex: 1;
+  min-width: 0;
+  flex: 1 1 240px;
 }
 
 .eyebrow {
@@ -562,7 +562,7 @@ onMounted(() => {
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -670,8 +670,8 @@ onMounted(() => {
 }
 
 .search {
-  flex: 1;
-  min-width: 200px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .batch-bar {
@@ -961,6 +961,17 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .hero {
+    padding: 16px;
+  }
+  .card {
+    padding: 14px;
+  }
+  .toolbar .ctrl,
+  .toolbar .search {
+    width: 100%;
+    box-sizing: border-box;
+  }
   .bank-row {
     flex-wrap: wrap;
     align-items: flex-start;

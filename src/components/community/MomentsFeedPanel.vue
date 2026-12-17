@@ -709,11 +709,13 @@ function photoGridClass(count: number): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .scope-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -900,6 +902,7 @@ function photoGridClass(count: number): string {
   color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .post-tags {
@@ -1039,6 +1042,7 @@ function photoGridClass(count: number): string {
 .c-text {
   color: var(--text-primary);
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .c-time {
@@ -1083,6 +1087,7 @@ function photoGridClass(count: number): string {
 }
 
 .comment-cancel {
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--text-muted);
@@ -1091,6 +1096,7 @@ function photoGridClass(count: number): string {
 }
 
 .comment-send {
+  flex: none;
   padding: 7px 14px;
   border-radius: 10px;
   border: 0;
@@ -1158,5 +1164,23 @@ function photoGridClass(count: number): string {
   color: #fff;
   font-size: 24px;
   cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .composer,
+  .moments-wrap.is-minimal .composer {
+    padding: 14px;
+  }
+  .post-card {
+    padding: 14px;
+    gap: 10px;
+    border-radius: 16px;
+  }
+  .post-head {
+    flex-wrap: wrap;
+  }
+  .post-photos.grid-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

@@ -503,7 +503,8 @@ function removeModel(providerId: number, model: ProviderModel): Promise<boolean>
 .row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   padding: 13px 16px;
   border: 1px solid var(--border);
   border-radius: 13px;
@@ -515,7 +516,7 @@ function removeModel(providerId: number, model: ProviderModel): Promise<boolean>
 }
 
 .row-text {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
 }
 

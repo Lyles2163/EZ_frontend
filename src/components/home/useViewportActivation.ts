@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, readonly, ref, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, readonly, ref, watch, type Ref } from 'vue'
 
 export function pickActiveSectionId(
   orderedIds: readonly string[],
@@ -19,29 +19,17 @@ export function pickActiveSectionId(
   return bestRatio > 0 ? bestId : currentActiveId
 }
 
-/**
- * 纯函数判定：仅在队列非空且当前不处于活跃滚动手势中时，才允许触发重型 WebGL/Canvas 编译挂载。
- */
-export function shouldDrainMountQueue(isScrolling: boolean, queueSize: number): boolean {
-  return !isScrolling && queueSize > 0
-}
-
 /* ==========================================================================
    全局滚动活跃态总线：
-   1) 滚动期间推迟重型 WebGL 着色器编译，彻底消灭“边滚边顿”；
-   2) 供首屏全屏 AeroShards / SpecularButton 在猛滚期间自动降频/暂停，释放 GPU 合成带宽。
+   供首屏全屏 AeroShards / SpecularButton 在猛滚期间自动降频/暂停，释放 GPU 合成带宽。
    ========================================================================== */
 
 const SCROLL_IDLE_MS = 150
-const STAGGER_GAP_MS = 72
 
 const isScrollingRef = ref(false)
 let scrollConsumers = 0
 let scrollListening = false
 let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null
-
-const mountQueue: Array<() => void> = []
-let queueTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleGlobalScrollPulse() {
   if (!isScrollingRef.value) {
@@ -51,9 +39,6 @@ function handleGlobalScrollPulse() {
   scrollIdleTimer = setTimeout(() => {
     scrollIdleTimer = null
     isScrollingRef.value = false
-    if (shouldDrainMountQueue(false, mountQueue.length)) {
-      scheduleMountDrain(16)
-    }
   }, SCROLL_IDLE_MS)
 }
 
@@ -86,165 +71,103 @@ export function useScrollActivity(): Readonly<Ref<boolean>> {
   return readonly(isScrollingRef)
 }
 
-function drainOneMountTask() {
-  queueTimer = null
-  if (!shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) {
-    return
-  }
-  const next = mountQueue.shift()
-  if (next) next()
-  if (mountQueue.length > 0) {
-    scheduleMountDrain(STAGGER_GAP_MS)
-  }
-}
-
-function scheduleMountDrain(delayMs = 24) {
-  if (queueTimer !== null || typeof window === 'undefined') return
-  if (!shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) return
-
-  queueTimer = setTimeout(() => {
-    queueTimer = null
-    if (!shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) return
-    const idle = (window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-    }).requestIdleCallback
-    if (typeof idle === 'function') {
-      idle(() => {
-        if (shouldDrainMountQueue(isScrollingRef.value, mountQueue.length)) {
-          drainOneMountTask()
-        }
-      }, { timeout: 220 })
-    } else {
-      window.requestAnimationFrame(drainOneMountTask)
-    }
-  }, delayMs)
-}
-
-export function enqueueStaggeredMount(task: () => void): () => void {
-  let cancelled = false
-  const wrapped = () => {
-    if (!cancelled) task()
-  }
-  mountQueue.push(wrapped)
-  scheduleMountDrain(16)
-  return () => {
-    cancelled = true
-    const idx = mountQueue.indexOf(wrapped)
-    if (idx >= 0) mountQueue.splice(idx, 1)
-  }
-}
-
 /**
- * 视口滚动空闲分帧懒预热（一次挂载永久保活，绝不在活跃滚动手势中同步编译 WebGL）：
- * - 当章节进入预热区时排入队列，待滚动短暂停顿或空闲帧后逐个错峰初始化（间隔 ≥72ms）；
- * - 滚离视口后由组件内置 IntersectionObserver 自动休眠 RAF，兼顾往返零重建卡顿与滚动 60fps 丝滑。
+ * 轻量视口可见性监听：仅用于控制离屏自动轮播节奏（不做任何组件懒加载）。
  */
-export function useLazyMount(
+export function useSectionVisibility(
   targetRef: Ref<HTMLElement | null>,
-  options?: {
-    preMountMargin?: string
-    resetMargin?: string
-    revealThreshold?: number
-    resetOnExit?: boolean
-    staggerCount?: number
-  },
-) {
-  const mounted = ref(false)
-  const revealed = ref(false)
-  const mountStage = ref(0)
-  const resetOnExit = options?.resetOnExit ?? false
-  const staggerCount = Math.max(1, options?.staggerCount ?? 1)
-
-  let enterObserver: IntersectionObserver | null = null
-  let exitObserver: IntersectionObserver | null = null
-  let revealObserver: IntersectionObserver | null = null
-  const cancelTasks: Array<() => void> = []
-  let mountQueued = false
-
-  const clearQueuedTasks = () => {
-    while (cancelTasks.length > 0) {
-      cancelTasks.pop()?.()
-    }
-    mountQueued = false
-  }
-
-  const triggerStaggeredMount = () => {
-    if (mounted.value && mountStage.value >= staggerCount) return
-    if (mountQueued) return
-    mountQueued = true
-
-    for (let step = 1; step <= staggerCount; step++) {
-      const targetStep = step
-      const cancel = enqueueStaggeredMount(() => {
-        if (!mounted.value) mounted.value = true
-        if (mountStage.value < targetStep) mountStage.value = targetStep
-      })
-      cancelTasks.push(cancel)
-    }
-  }
+  threshold = 0.08,
+): Readonly<Ref<boolean>> {
+  const visible = ref(false)
+  let observer: IntersectionObserver | null = null
 
   onMounted(() => {
-    retainScrollActivity()
     const el = targetRef.value
     if (!el || typeof IntersectionObserver === 'undefined') {
-      mounted.value = true
-      revealed.value = true
-      mountStage.value = staggerCount
+      visible.value = true
       return
     }
-
-    enterObserver = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          triggerStaggeredMount()
-          if (!resetOnExit) {
-            enterObserver?.disconnect()
-            enterObserver = null
-          }
-        }
-      },
-      { rootMargin: options?.preMountMargin ?? '460px 0px' },
-    )
-    enterObserver.observe(el)
-
-    if (resetOnExit) {
-      exitObserver = new IntersectionObserver(
-        (entries) => {
-          if (entries.every((entry) => !entry.isIntersecting)) {
-            clearQueuedTasks()
-            mounted.value = false
-            revealed.value = false
-            mountStage.value = 0
-          }
-        },
-        { rootMargin: options?.resetMargin ?? '1100px 0px' },
-      )
-      exitObserver.observe(el)
-    }
-
-    revealObserver = new IntersectionObserver(
+    observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          revealed.value = entry.isIntersecting
+          visible.value = entry.isIntersecting
         }
       },
-      { threshold: options?.revealThreshold ?? 0.08 },
+      { threshold },
     )
-    revealObserver.observe(el)
+    observer.observe(el)
   })
 
   onBeforeUnmount(() => {
-    releaseScrollActivity()
-    clearQueuedTasks()
-    enterObserver?.disconnect()
-    exitObserver?.disconnect()
-    revealObserver?.disconnect()
-    enterObserver = null
-    exitObserver = null
-    revealObserver = null
+    observer?.disconnect()
+    observer = null
   })
 
-  return { mounted, revealed, mountStage }
+  return readonly(visible)
+}
+
+export interface ViewportOnceOptions {
+  /** 默认收紧底部 12% 触发线，确保用户真正下滑到元素处再懒加载，而非刚擦到屏幕底边就提前偷跑 */
+  rootMargin?: string
+  threshold?: number
+  /** 仅当 enabled 为 true 时才启用观察（如等待开屏/切页幕布退场），避免被幕布遮挡期间提前加载 */
+  enabled?: Readonly<Ref<boolean>>
+}
+
+/**
+ * 视口一次性懒加载触发器：元素真正进入有效视口区后再一次性置为 true 并自动断开监听。
+ */
+export function useViewportOnce(
+  targetRef: Ref<HTMLElement | null>,
+  options: ViewportOnceOptions = {},
+): Readonly<Ref<boolean>> {
+  const { rootMargin = '0px 0px -12% 0px', threshold = 0.1, enabled } = options
+  const triggered = ref(false)
+  let observer: IntersectionObserver | null = null
+  let mounted = false
+
+  const stopObserver = () => {
+    observer?.disconnect()
+    observer = null
+  }
+
+  const startObserver = () => {
+    if (triggered.value || observer || !mounted) return
+    if (enabled && !enabled.value) return
+    const el = targetRef.value
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      triggered.value = true
+      return
+    }
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          triggered.value = true
+          stopObserver()
+        }
+      },
+      { rootMargin, threshold },
+    )
+    observer.observe(el)
+  }
+
+  onMounted(() => {
+    mounted = true
+    startObserver()
+  })
+
+  if (enabled) {
+    watch(enabled, (active) => {
+      if (active) startObserver()
+    })
+  }
+
+  onBeforeUnmount(() => {
+    mounted = false
+    stopObserver()
+  })
+
+  return readonly(triggered)
 }
 
 /**

@@ -840,7 +840,7 @@ function onScopeChange(val: string): void {
 .subject-grid {
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
 }
 
 .sub-card {
@@ -1056,6 +1056,7 @@ function onScopeChange(val: string): void {
 .sub-share-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1161,6 +1162,9 @@ function onScopeChange(val: string): void {
   }
   .subject-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .sub-card {
+    padding: 16px;
   }
 }
 </style>

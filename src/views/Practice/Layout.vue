@@ -144,7 +144,21 @@ function onSidebarClick(index: number): void {
 
 function pickSubject(id: number): void {
   store.setSubject(id)
-  void router.push({ name: 'practice-drill' })
+  if (
+    route.name !== 'practice-drill'
+    && route.name !== 'practice-wrong'
+    && route.name !== 'practice-favorite'
+  ) {
+    void router.push({ name: 'practice-drill' })
+  }
+}
+
+function onMobileSubjectChange(event: Event): void {
+  const raw = (event.target as HTMLSelectElement | null)?.value ?? ''
+  const id = Number(raw)
+  if (Number.isInteger(id) && id > 0) {
+    pickSubject(id)
+  }
 }
 
 function dismissError(): void {
@@ -237,7 +251,7 @@ function dismissError(): void {
         />
       </div>
 
-      <!-- 移动端紧凑导航条 -->
+      <!-- 移动端紧凑导航条与快速切科 -->
       <nav class="sb-mobile-nav" aria-label="刷题模块导航">
         <RouterLink
           v-for="item in navItems"
@@ -249,6 +263,22 @@ function dismissError(): void {
           {{ item.label }}
         </RouterLink>
       </nav>
+
+      <div v-if="subjects.length > 0 && route.name !== 'practice-drill'" class="sb-mobile-subject">
+        <label class="sb-mobile-subject-label" for="practice-mobile-subject">当前科目</label>
+        <select
+          id="practice-mobile-subject"
+          class="sb-mobile-subject-select"
+          :value="store.currentSubjectId ?? ''"
+          aria-label="切换当前练习科目"
+          @change="onMobileSubjectChange"
+        >
+          <option v-if="store.currentSubjectId === null" value="" disabled>请选择科目</option>
+          <option v-for="s in subjects" :key="s.id" :value="s.id">
+            {{ s.name }}（{{ s.questionCount }}题）
+          </option>
+        </select>
+      </div>
 
       <div class="sb-divider" />
 
@@ -669,7 +699,8 @@ function dismissError(): void {
   top: calc(var(--head-clear) + 12px);
 }
 
-.sb-mobile-nav {
+.sb-mobile-nav,
+.sb-mobile-subject {
   display: none;
 }
 
@@ -847,8 +878,9 @@ function dismissError(): void {
 }
 
 .subpage-stage {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -892,15 +924,15 @@ function dismissError(): void {
 
 @media (max-width: 767px) {
   .practice-shell {
-    --head-clear: 80px;
+    --head-clear: 68px;
     flex-direction: column;
   }
   .sb {
     width: 100%;
-    padding: var(--head-clear) 12px 10px;
+    padding: var(--head-clear) 10px 8px;
     border-right: 0;
     border-bottom: 1px solid var(--p-border);
-    gap: 8px;
+    gap: 6px;
     overflow-y: visible;
   }
   .sb-top,
@@ -913,7 +945,7 @@ function dismissError(): void {
   }
   .sb--collapsed {
     width: 100%;
-    padding: var(--head-clear) 12px 10px;
+    padding: var(--head-clear) 10px 8px;
     opacity: 1;
     pointer-events: auto;
   }
@@ -922,6 +954,7 @@ function dismissError(): void {
     flex-wrap: nowrap;
     overflow-x: auto;
     gap: 6px;
+    padding: 1px 0;
     scrollbar-width: none;
   }
   .sb-mobile-nav::-webkit-scrollbar {
@@ -929,31 +962,70 @@ function dismissError(): void {
   }
   .sb-mobile-item {
     flex: none;
-    padding: 7px 12px;
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 12px;
     border-radius: 999px;
     border: 1px solid var(--p-border);
-    background: var(--p-surface);
+    background: color-mix(in srgb, var(--p-surface) 88%, transparent);
     color: var(--text-secondary);
     text-decoration: none;
     font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
   }
   .sb-mobile-item--on {
     background: var(--p-accent-soft);
-    border-color: var(--p-accent);
-    color: var(--text-primary);
+    border-color: color-mix(in srgb, var(--p-accent) 55%, transparent);
+    color: var(--p-accent);
   }
-  .main {
-    padding: 14px 12px 18px;
+  .sb-mobile-subject {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .sb-mobile-subject-label {
+    flex: none;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .sb-mobile-subject-select {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    border: 1px solid var(--p-border);
+    background: var(--p-surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    outline: none;
+  }
+  .main,
+  .main--wide,
+  .practice-shell.is-minimal .main:not(.main--calm) {
+    padding: 10px 10px 24px;
+  }
+  .page-area {
+    padding-right: 0;
+  }
+  .practice-shell.is-minimal .sb {
+    padding: calc(var(--head-clear) + 6px) 10px 8px;
   }
   .practice-shell.is-calm {
-    --head-clear: 12px;
+    --head-clear: 10px;
   }
   .practice-shell.is-calm .sb {
     display: none;
   }
   .practice-shell.is-calm .main--calm {
-    padding: 14px 14px 20px;
+    padding: 10px 10px 24px;
   }
 }
 </style>

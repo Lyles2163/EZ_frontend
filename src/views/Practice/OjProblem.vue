@@ -6,7 +6,10 @@ import MarkdownBody from '../../components/AI/MarkdownBody.vue'
 import CodeEditor from '../../components/practice/CodeEditor.vue'
 import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
+import ScratchpadWindow from '../../components/practice/ScratchpadWindow.vue'
+import { hasStoredDraft } from '../../components/practice/scratchpad/storage'
 import VerdictBadge from '../../components/practice/VerdictBadge.vue'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 import { errorText } from '../../api/practice/errors'
 import {
@@ -29,6 +32,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 
 const POLL_INTERVAL_MS = 800
 const POLL_GIVE_UP_MS = 60_000
@@ -54,6 +58,28 @@ const submitting = ref(false)
 const submission = ref<OjSubmission | null>(null)
 
 const problemId = computed(() => Number(route.params.id))
+
+const scratchpadOpen = ref(false)
+const scratchpadHasDraft = ref(false)
+const scratchpadDraftKey = computed(() => {
+  const id = problem.value?.id ?? (Number.isFinite(problemId.value) ? problemId.value : 0)
+  return `oj:${id}`
+})
+const scratchpadContextLabel = computed(() =>
+  problem.value ? `OJ-${String(problem.value.id).padStart(3, '0')}` : '',
+)
+
+watch(
+  scratchpadDraftKey,
+  key => {
+    scratchpadHasDraft.value = hasStoredDraft(key)
+  },
+  { immediate: true },
+)
+
+function onScratchpadDraftChange(payload: { hasDraft: boolean }): void {
+  scratchpadHasDraft.value = payload.hasDraft
+}
 const activeLangMeta = computed(
   () => OJ_LANGUAGES.find(l => l.code === language.value) ?? OJ_LANGUAGES[0]!,
 )
@@ -281,6 +307,21 @@ onBeforeUnmount(() => {
           <span class="oj-chip">提交 <b>{{ problem.submitCount }}</b></span>
           <span class="oj-chip">通过 <b>{{ problem.acceptedCount }}</b></span>
           <span class="oj-chip oj-chip--rate">通过率 <b>{{ acceptRatePercent(problem.acceptRate) }}</b></span>
+          <button
+            type="button"
+            class="oj-scratch-btn"
+            :class="{ 'is-active': scratchpadOpen }"
+            :aria-pressed="scratchpadOpen"
+            :title="scratchpadOpen ? '关闭草稿纸' : '打开可拖拽草稿纸（按题本地保存）'"
+            @click="scratchpadOpen = !scratchpadOpen"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <span>草稿纸</span>
+            <span v-if="scratchpadHasDraft" class="oj-draft-dot" aria-hidden="true" />
+          </button>
         </div>
       </header>
 
@@ -517,6 +558,14 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </template>
+
+    <ScratchpadWindow
+      v-model:open="scratchpadOpen"
+      :draft-key="scratchpadDraftKey"
+      :context-label="scratchpadContextLabel"
+      :minimal="isMinimalActive"
+      @draft-change="onScratchpadDraftChange"
+    />
   </div>
 </template>
 
@@ -600,6 +649,8 @@ onBeforeUnmount(() => {
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .oj-head__meta {
@@ -643,6 +694,44 @@ onBeforeUnmount(() => {
   border-color: rgba(248, 113, 113, 0.4);
   background: rgba(248, 113, 113, 0.14);
   font-weight: 700;
+}
+
+.oj-scratch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 150ms ease;
+}
+
+.oj-scratch-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--p-border-strong);
+  background: var(--p-surface-hover);
+}
+
+.oj-scratch-btn.is-active {
+  border-color: color-mix(in srgb, var(--p-accent) 44%, transparent);
+  background: var(--p-accent-soft);
+  color: var(--p-accent);
+}
+
+.oj-draft-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--p-accent);
+  flex: none;
 }
 
 /* ============ 双栏满高主体 ============ */
@@ -1188,8 +1277,20 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
+  .oj-head {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .oj-head__title {
+    font-size: 16.5px;
+  }
   .oj-panel {
     padding: 14px;
+  }
+  .toolbar-right {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
   }
   .oj-sample,
   .oj-limits__grid {

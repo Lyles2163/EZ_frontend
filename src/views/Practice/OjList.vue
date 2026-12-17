@@ -334,8 +334,8 @@ onMounted(load)
 }
 
 .oj-hero__copy {
-  flex: 1;
-  min-width: 260px;
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .oj-eyebrow {
@@ -539,6 +539,7 @@ onMounted(load)
 
 .diff-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 4px;
   border-radius: 999px;
   border: 1px solid var(--p-border);
@@ -843,14 +844,51 @@ onMounted(load)
 
 @media (max-width: 767px) {
   .oj-hero {
-    padding: 18px;
+    padding: 16px;
+    gap: 14px;
   }
   .oj-hero__stats {
     align-items: flex-start;
+    width: 100%;
+  }
+  .diff-tabs {
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: 14px;
+  }
+  .diff-tab {
+    flex: 1 1 auto;
+    padding: 0 10px;
+    font-size: 12.5px;
   }
   .search-box {
     width: 100%;
     min-width: 0;
+    box-sizing: border-box;
+  }
+  .oj-table-card {
+    padding: 6px 8px;
+  }
+  .oj-table {
+    grid-template-columns: 66px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 11px 10px;
+  }
+  .oj-count,
+  .oj-rate,
+  .oj-table--head span:nth-child(5),
+  .oj-table--head span:nth-child(6) {
+    display: none;
+  }
+  .oj-name-wrap {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .oj-name {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+    word-break: break-word;
   }
 }
 </style>

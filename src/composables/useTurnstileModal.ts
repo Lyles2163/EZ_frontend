@@ -8,7 +8,11 @@
  * - 用户取消 / 按 ESC / 点遮罩 / 路由切换时立即关闭弹窗并 resolve(null)
  */
 import { readonly, ref } from 'vue'
-import type { TurnstileAction } from '../services/turnstile'
+import {
+  TURNSTILE_BYPASS_TOKEN,
+  isTurnstileEnabled,
+  type TurnstileAction,
+} from '../services/turnstile'
 
 export interface TurnstileModalRequest {
   action: TurnstileAction
@@ -17,6 +21,8 @@ export interface TurnstileModalRequest {
   eyebrow?: string
   /** 验证通过后延迟关闭的毫秒数（留给用户看到成功勾与平滑收起），默认 380ms */
   autoCloseMs?: number
+  /** 可选显式开关（缺省读取 VITE_TURNSTILE_ENABLED）；为 false 时直接静默放行，不弹窗也不加载外部脚本 */
+  enabled?: boolean
 }
 
 export interface TurnstileModalState {
@@ -70,6 +76,10 @@ function finalize(result: string | null): void {
  * 若上一次弹窗仍处于等待态，先安全取消上一次（resolve null）再开启新请求。
  */
 export function requestTurnstileToken(options: TurnstileModalRequest): Promise<string | null> {
+  if (!(options.enabled ?? isTurnstileEnabled())) {
+    return Promise.resolve(TURNSTILE_BYPASS_TOKEN)
+  }
+
   if (pendingResolve) {
     finalize(null)
   }

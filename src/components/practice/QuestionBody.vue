@@ -8,11 +8,28 @@ import {
 import { difficultyText } from '../../api/practice/study'
 import type { Question } from '../../api/practice/types'
 import { resolveChoiceLayout } from './choiceLayout'
+import {
+  resolveJudgeOptionVerdict,
+  resolveSingleOptionVerdict,
+  shouldAutoSubmitOnSelect,
+  type QuestionVerdictState,
+} from './singleInstantJudge'
 
-const props = defineProps<{ question: Question; modelValue: AnswerValue; calm?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: AnswerValue] }>()
+const props = defineProps<{
+  question: Question
+  modelValue: AnswerValue
+  calm?: boolean
+  disabled?: boolean
+  verdict?: QuestionVerdictState | null
+}>()
+const emit = defineEmits<{
+  'update:modelValue': [value: AnswerValue]
+  instantSelect: [value: string | boolean]
+}>()
 
 const selectedKey = computed(() => (typeof props.modelValue === 'string' ? props.modelValue : ''))
+const selectedJudge = computed<boolean | null>(() => (typeof props.modelValue === 'boolean' ? props.modelValue : null))
+const isInstantQuestion = computed(() => shouldAutoSubmitOnSelect(props.question.type))
 
 const multiSelected = computed<string[]>(() =>
   Array.isArray(props.modelValue) ? props.modelValue : [])
@@ -37,7 +54,23 @@ const diffLabel = computed(() => difficultyText(props.question.difficulty))
 const choiceLayout = computed(() => resolveChoiceLayout(props.question.options))
 
 function setSingle(value: string): void {
+  if (props.disabled) return
   emit('update:modelValue', value)
+  emit('instantSelect', value)
+}
+
+function setJudge(value: boolean): void {
+  if (props.disabled) return
+  emit('update:modelValue', value)
+  emit('instantSelect', value)
+}
+
+function singleOptionVerdict(optionKey: string): 'correct' | 'wrong' | null {
+  return resolveSingleOptionVerdict(props.question.type, optionKey, selectedKey.value, props.verdict)
+}
+
+function judgeOptionVerdict(optionValue: boolean): 'correct' | 'wrong' | null {
+  return resolveJudgeOptionVerdict(props.question.type, optionValue, selectedJudge.value, props.verdict)
 }
 
 function toggleOption(key: string): void {
@@ -76,6 +109,7 @@ const JUDGE_OPTIONS = [
         >
           {{ diffLabel }}
         </span>
+        <span v-if="isInstantQuestion" class="qinstant-hint">点选即判</span>
       </div>
 
       <div v-if="question.tags.length" class="qtags">
@@ -99,13 +133,28 @@ const JUDGE_OPTIONS = [
         type="button"
         role="radio"
         :aria-checked="selectedKey === o.optionKey"
+        :disabled="disabled"
         class="choice-card"
-        :class="{ 'choice-card--on': selectedKey === o.optionKey }"
+        :class="{
+          'choice-card--on': selectedKey === o.optionKey,
+          'choice-card--correct': singleOptionVerdict(o.optionKey) === 'correct',
+          'choice-card--wrong': singleOptionVerdict(o.optionKey) === 'wrong',
+        }"
         @click="setSingle(o.optionKey)"
       >
         <span class="choice-key">{{ o.optionKey }}</span>
         <span class="choice-text">{{ o.content }}</span>
-        <span v-if="selectedKey === o.optionKey" class="choice-check" aria-hidden="true">✓</span>
+        <span
+          v-if="singleOptionVerdict(o.optionKey) === 'correct'"
+          class="choice-check choice-check--correct"
+          aria-hidden="true"
+        >✓</span>
+        <span
+          v-else-if="singleOptionVerdict(o.optionKey) === 'wrong'"
+          class="choice-check choice-check--wrong"
+          aria-hidden="true"
+        >✕</span>
+        <span v-else-if="selectedKey === o.optionKey" class="choice-check" aria-hidden="true">✓</span>
       </button>
     </div>
 
@@ -139,18 +188,41 @@ const JUDGE_OPTIONS = [
       </button>
     </div>
 
-    <!-- 3 判断：双大卡片 -->
-    <div v-else-if="question.type === TYPE_JUDGE" class="judge-grid">
+    <!-- 3 判断：双大卡片，与单选一致点选即判 -->
+    <div
+      v-else-if="question.type === TYPE_JUDGE"
+      role="radiogroup"
+      aria-label="选择正确或错误"
+      class="judge-grid"
+    >
       <button
         v-for="opt in JUDGE_OPTIONS"
         :key="opt.label"
         class="judge-card"
-        :class="[`judge-card--${opt.tone}`, { 'judge-card--on': modelValue === opt.value }]"
+        :class="[
+          `judge-card--${opt.tone}`,
+          {
+            'judge-card--on': selectedJudge === opt.value,
+            'judge-card--correct': judgeOptionVerdict(opt.value) === 'correct',
+            'judge-card--wrong': judgeOptionVerdict(opt.value) === 'wrong',
+          },
+        ]"
         type="button"
-        @click="emit('update:modelValue', opt.value)"
+        role="radio"
+        :aria-checked="selectedJudge === opt.value"
+        :disabled="disabled"
+        @click="setJudge(opt.value)"
       >
         <span class="judge-mark" aria-hidden="true">{{ opt.mark }}</span>
         <span class="judge-label">{{ opt.label }}</span>
+        <span
+          v-if="judgeOptionVerdict(opt.value) === 'correct'"
+          class="judge-verdict judge-verdict--correct"
+        >正解</span>
+        <span
+          v-else-if="judgeOptionVerdict(opt.value) === 'wrong'"
+          class="judge-verdict judge-verdict--wrong"
+        >答错</span>
       </button>
     </div>
 
@@ -198,6 +270,8 @@ const JUDGE_OPTIONS = [
   display: flex;
   flex-direction: column;
   gap: 22px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .qhead {
@@ -259,6 +333,18 @@ const JUDGE_OPTIONS = [
   color: var(--p-wrong);
 }
 
+.qinstant-hint {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--p-surface-2);
+  border: 1px solid var(--p-border);
+  white-space: nowrap;
+}
+
 .qtags {
   display: flex;
   flex-wrap: wrap;
@@ -276,6 +362,8 @@ const JUDGE_OPTIONS = [
 
 .qtitle {
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
   font-size: 18.5px;
   font-weight: 600;
   line-height: 1.82;
@@ -283,12 +371,14 @@ const JUDGE_OPTIONS = [
   color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .choice-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .choice-list--compact-2 {
@@ -320,6 +410,9 @@ const JUDGE_OPTIONS = [
 
 .choice-card {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: flex-start;
   gap: 14px;
@@ -336,16 +429,37 @@ const JUDGE_OPTIONS = [
   transition: border-color 160ms ease, background-color 160ms ease, transform 150ms ease, box-shadow 160ms ease;
 }
 
-.choice-card:hover {
+.choice-card:hover:not(:disabled) {
   border-color: var(--p-border-strong);
   background: var(--p-surface-hover);
   transform: translateY(-1px);
+}
+
+.choice-card:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.choice-card:disabled {
+  cursor: wait;
+  opacity: 0.85;
 }
 
 .choice-card--on {
   border-color: var(--p-accent);
   background: color-mix(in srgb, var(--p-accent) 11%, var(--p-surface-2));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--p-accent) 30%, transparent);
+}
+
+.choice-card--correct {
+  border-color: var(--p-correct);
+  background: color-mix(in srgb, var(--p-correct) 13%, var(--p-surface-2));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p-correct) 32%, transparent);
+}
+
+.choice-card--wrong {
+  border-color: var(--p-wrong);
+  background: color-mix(in srgb, var(--p-wrong) 12%, var(--p-surface-2));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p-wrong) 30%, transparent);
 }
 
 .choice-key {
@@ -374,10 +488,24 @@ const JUDGE_OPTIONS = [
   color: var(--p-accent-contrast, #052e16);
 }
 
+.choice-card--correct .choice-key {
+  background: var(--p-correct);
+  border-color: var(--p-correct);
+  color: #052e16;
+}
+
+.choice-card--wrong .choice-key {
+  background: var(--p-wrong);
+  border-color: var(--p-wrong);
+  color: #ffffff;
+}
+
 .choice-text {
   flex: 1;
   min-width: 0;
+  white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .choice-check {
@@ -386,6 +514,14 @@ const JUDGE_OPTIONS = [
   font-weight: 800;
   color: var(--p-accent);
   margin-top: 2px;
+}
+
+.choice-check--correct {
+  color: var(--p-correct);
+}
+
+.choice-check--wrong {
+  color: var(--p-wrong);
 }
 
 .choice-box {
@@ -432,13 +568,23 @@ const JUDGE_OPTIONS = [
   transition: all 160ms ease;
 }
 
-.judge-card:hover {
+.judge-card:hover:not(:disabled) {
   border-color: var(--p-border-strong);
   background: var(--p-surface-hover);
   transform: translateY(-1px);
 }
 
+.judge-card:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.judge-card:disabled {
+  cursor: wait;
+  opacity: 0.85;
+}
+
 .judge-mark {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 999px;
@@ -470,6 +616,51 @@ const JUDGE_OPTIONS = [
   background: var(--p-wrong);
   border-color: var(--p-wrong);
   color: #ffffff;
+}
+
+.judge-card.judge-card--correct {
+  border-color: var(--p-correct);
+  background: color-mix(in srgb, var(--p-correct) 13%, var(--p-surface-2));
+  color: var(--p-correct);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p-correct) 32%, transparent);
+}
+
+.judge-card.judge-card--correct .judge-mark {
+  background: var(--p-correct);
+  border-color: var(--p-correct);
+  color: #052e16;
+}
+
+.judge-card.judge-card--wrong {
+  border-color: var(--p-wrong);
+  background: color-mix(in srgb, var(--p-wrong) 12%, var(--p-surface-2));
+  color: var(--p-wrong);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p-wrong) 30%, transparent);
+}
+
+.judge-card.judge-card--wrong .judge-mark {
+  background: var(--p-wrong);
+  border-color: var(--p-wrong);
+  color: #ffffff;
+}
+
+.judge-verdict {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.judge-verdict--correct {
+  background: color-mix(in srgb, var(--p-correct) 16%, transparent);
+  color: var(--p-correct);
+}
+
+.judge-verdict--wrong {
+  background: color-mix(in srgb, var(--p-wrong) 16%, transparent);
+  color: var(--p-wrong);
 }
 
 .blanks {
@@ -540,28 +731,97 @@ const JUDGE_OPTIONS = [
   font-size: 14px;
 }
 
-@media (max-width: 640px) {
-  .qtitle {
-    font-size: 16.5px;
-  }
+@media (max-width: 820px) {
   .choice-list--wide-2 {
     grid-template-columns: minmax(0, 1fr);
   }
-  .choice-list--compact-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .qbody {
+    gap: 15px;
   }
+  .qhead {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .qhead-left {
+    width: 100%;
+    gap: 6px;
+  }
+  .qtype {
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  .qindex {
+    padding: 2px 7px;
+    font-size: 12px;
+  }
+  .qdiff {
+    padding: 2px 8px;
+    font-size: 11.5px;
+  }
+  .qtags {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+    padding-bottom: 1px;
+  }
+  .qtags::-webkit-scrollbar {
+    display: none;
+  }
+  .qtag {
+    flex: none;
+    padding: 2px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .qtitle {
+    font-size: 16.5px;
+    line-height: 1.72;
+  }
+  .choice-list {
+    gap: 10px;
+  }
+  .choice-list--compact-2,
+  .choice-list--wide-2 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .choice-list--compact-2 .choice-card,
   .choice-card {
+    min-height: 50px;
     padding: 13px 14px;
-    font-size: 14.5px;
+    border-radius: 14px;
+    gap: 12px;
+    font-size: 15px;
+    line-height: 1.58;
+    align-items: flex-start;
+  }
+  .choice-key {
+    width: 27px;
+    height: 27px;
+    font-size: 12.5px;
   }
   .judge-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
-}
-
-@media (max-width: 480px) {
-  .choice-list--compact-2 {
-    grid-template-columns: minmax(0, 1fr);
+  .judge-card {
+    padding: 14px 10px;
+    gap: 8px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+  .blank-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .blank-no {
+    min-width: 0;
   }
 }
 
@@ -654,6 +914,34 @@ const JUDGE_OPTIONS = [
   background: var(--p-accent-contrast);
   border-color: var(--p-accent-contrast);
   color: var(--p-accent);
+}
+
+.qbody--calm .judge-card.judge-card--correct,
+.qbody--calm .choice-card.choice-card--correct {
+  border-color: var(--p-correct);
+  background: color-mix(in srgb, var(--p-correct) 13%, transparent);
+  color: var(--text-primary);
+}
+
+.qbody--calm .judge-card.judge-card--correct .judge-mark,
+.qbody--calm .choice-card.choice-card--correct .choice-key {
+  background: var(--p-correct);
+  border-color: var(--p-correct);
+  color: #052e16;
+}
+
+.qbody--calm .judge-card.judge-card--wrong,
+.qbody--calm .choice-card.choice-card--wrong {
+  border-color: var(--p-wrong);
+  background: color-mix(in srgb, var(--p-wrong) 12%, transparent);
+  color: var(--text-primary);
+}
+
+.qbody--calm .judge-card.judge-card--wrong .judge-mark,
+.qbody--calm .choice-card.choice-card--wrong .choice-key {
+  background: var(--p-wrong);
+  border-color: var(--p-wrong);
+  color: #ffffff;
 }
 
 .qbody--calm .blank-input,

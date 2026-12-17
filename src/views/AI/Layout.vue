@@ -39,6 +39,7 @@ const ICONS: Record<string, string> = {
   help: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.7 1c0 2-3 2.5-3 4"/><path d="M12 17h.01"/></svg>',
   gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
   panel: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M9 3v18"/></svg>',
+  history: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   external: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 }
 
@@ -95,6 +96,26 @@ const auth = useAuthStore()
 /** 会话列表只属于对话模块：其它 /ai/* 页面挂着它没有意义。 */
 const isChatRoute = computed(() => route.path === '/ai')
 const showConversations = computed(() => isChatRoute.value && !collapsed.value && auth.isLoggedIn)
+const mobileHistoryOpen = ref(false)
+
+function openMobileHistory(): void {
+  mobileHistoryOpen.value = true
+  if (auth.isLoggedIn && !chat.conversations.value.length) {
+    void chat.loadConversations()
+  }
+}
+
+function selectMobileConversation(id: number): void {
+  mobileHistoryOpen.value = false
+  void chat.openConversation(id)
+}
+
+watch(
+  () => route.path,
+  () => {
+    mobileHistoryOpen.value = false
+  },
+)
 
 // 进 /ai 就把列表拉一次；Chat.vue 里每轮结束也会刷。空列表才拉，避免来回切页面就打接口。
 watch(
@@ -333,6 +354,16 @@ const loginSpecular = computed(() => {
         <!-- 移动端横向胶囊导航 -->
         <nav class="mobile-nav" aria-label="AI 移动端导航">
           <button
+            v-if="isChatRoute && auth.isLoggedIn"
+            type="button"
+            class="mobile-pill mobile-pill--history"
+            :data-active="mobileHistoryOpen ? '' : undefined"
+            @click="openMobileHistory"
+          >
+            <span class="mobile-pill-icon" v-html="ICONS.history" />
+            <span>历史</span>
+          </button>
+          <button
             v-for="item in (isMinimalActive ? minimalMobileItems : navItems)"
             :key="item.key"
             type="button"
@@ -414,6 +445,41 @@ const loginSpecular = computed(() => {
       </div>
       <SubpageLoadingOverlay :accent="sidebarPalette.accent" />
     </main>
+
+    <!-- 移动端会话历史抽屉（<768px） -->
+    <Transition name="ez-subpage">
+      <div
+        v-if="mobileHistoryOpen && isChatRoute && auth.isLoggedIn"
+        class="mobile-history-mask"
+        role="dialog"
+        aria-modal="true"
+        aria-label="会话历史"
+        @click="mobileHistoryOpen = false"
+      >
+        <div class="mobile-history-drawer" @click.stop>
+          <header class="mobile-history-head">
+            <span class="mobile-history-title">会话历史</span>
+            <button
+              type="button"
+              class="mobile-history-close"
+              aria-label="关闭会话历史"
+              @click="mobileHistoryOpen = false"
+            >
+              ✕
+            </button>
+          </header>
+          <div class="mobile-history-body">
+            <ConversationList
+              :items="chat.conversations.value"
+              :active-id="chat.activeId.value"
+              :has-more="!!chat.nextCursor.value"
+              @select="selectMobileConversation"
+              @more="chat.moreConversations"
+            />
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -883,11 +949,89 @@ const loginSpecular = computed(() => {
   }
 }
 
+/* ===================== 平板与半屏（768px - 1023px） ===================== */
+@media (max-width: 1023px) and (min-width: 768px) {
+  .sidebar {
+    width: 212px;
+    padding: var(--head-clear) 10px 14px;
+  }
+}
+
+.mobile-history-mask {
+  display: none;
+}
+
 /* ===================== 小屏 ===================== */
 @media (max-width: 767px) {
   .chatgpt-shell {
     --head-clear: 76px;
     flex-direction: column;
+  }
+
+  .chatgpt-shell.is-minimal {
+    --head-clear: 62px;
+  }
+
+  .mobile-history-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 92;
+    background: rgba(6, 8, 17, 0.56);
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .mobile-history-drawer {
+    width: min(300px, 84vw);
+    height: 100%;
+    padding-top: var(--head-clear);
+    box-sizing: border-box;
+    background: var(--ai-surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.28);
+  }
+
+  .mobile-history-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mobile-history-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .mobile-history-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  .mobile-history-body {
+    flex: 1;
+    min-height: 0;
+    padding: 8px 10px 16px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-history-body :deep(.convs) {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
 
   .sidebar,

@@ -4,6 +4,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 
 import App from './App.vue'
+import { homeReadiness } from './composables/useHomeReadiness'
 import { dismissDomBootSplash } from './composables/useRouteTransition'
 import router from './router'
 
@@ -14,7 +15,13 @@ app.use(router)
 
 app.mount('#app')
 
-// 等待首屏路由（含异步分包）就绪，由状态机补满至少 1 个完整开屏周期后平滑消散
+// 等待首屏路由就绪；若当前为首页，须等首屏及五幕全部组件加载并完成首帧绘制后再平滑消散开屏
 void router.isReady().finally(() => {
+  if (router.currentRoute.value.name === 'home') {
+    void homeReadiness.waitForReady().finally(() => {
+      dismissDomBootSplash()
+    })
+    return
+  }
   dismissDomBootSplash()
 })

@@ -400,6 +400,7 @@ function openPlanEvaluation(plan: StudyPlan): void {
 .ov-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -454,8 +455,8 @@ function openPlanEvaluation(plan: StudyPlan): void {
 }
 
 .ov-empty-copy {
-  flex: 1;
-  min-width: 220px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .ov-empty-copy strong {
@@ -491,7 +492,7 @@ function openPlanEvaluation(plan: StudyPlan): void {
 
 .active-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -616,7 +617,7 @@ function openPlanEvaluation(plan: StudyPlan): void {
 
 .done-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 10px;
 }
 

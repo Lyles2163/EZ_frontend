@@ -49,7 +49,7 @@ export default defineConfig(({ mode }) => {
   const proxy = createSharedProxy(profile)
 
   console.log(
-    `[env.config] active=${profile.env} | apiBase=${profile.apiBase} -> ${profile.gwTarget} (stripPrefix=${profile.gwStripPrefix}) | pet=${profile.petEnabled}`,
+    `[env.config] active=${profile.env} | apiBase=${profile.apiBase} -> ${profile.gwTarget} (stripPrefix=${profile.gwStripPrefix}) | pet=${profile.petEnabled} | turnstile=${profile.turnstileEnabled}`,
   )
 
   return {
@@ -69,6 +69,7 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_PUBLIC_ORIGIN': JSON.stringify(profile.publicOrigin),
       'import.meta.env.VITE_API_BASE': JSON.stringify(profile.apiBase),
       'import.meta.env.VITE_PET_ENABLED': JSON.stringify(String(profile.petEnabled)),
+      'import.meta.env.VITE_TURNSTILE_ENABLED': JSON.stringify(String(profile.turnstileEnabled)),
       'import.meta.env.VITE_TURNSTILE_SITE_KEY': JSON.stringify(profile.turnstileSiteKey),
     },
     server: {

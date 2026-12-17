@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     label?: string
     align?: 'left' | 'right'
@@ -20,13 +20,52 @@ withDefaults(
 
 const open = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
+const resolvedAlign = ref<'left' | 'right'>(props.align)
+
+function syncPanelAlign(): void {
+  const preferred = props.align
+  if (typeof window === 'undefined' || !rootRef.value) {
+    resolvedAlign.value = preferred
+    return
+  }
+  const rect = rootRef.value.getBoundingClientRect()
+  const vw = window.innerWidth
+  const estimatedWidth = Math.min(240, Math.max(210, vw - 24))
+  const spaceOnLeftSide = rect.right
+  const spaceOnRightSide = vw - rect.left
+
+  if (preferred === 'right') {
+    resolvedAlign.value =
+      spaceOnLeftSide < estimatedWidth && spaceOnRightSide > spaceOnLeftSide ? 'left' : 'right'
+  } else {
+    resolvedAlign.value =
+      spaceOnRightSide < estimatedWidth && spaceOnLeftSide > spaceOnRightSide ? 'right' : 'left'
+  }
+}
+
+watch(
+  () => props.align,
+  (next) => {
+    resolvedAlign.value = next
+    if (open.value) syncPanelAlign()
+  },
+)
 
 function close(): void {
   open.value = false
 }
 
 function toggle(): void {
-  open.value = !open.value
+  if (!open.value) {
+    syncPanelAlign()
+    open.value = true
+  } else {
+    open.value = false
+  }
+}
+
+function onViewportResize(): void {
+  if (open.value) syncPanelAlign()
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -47,11 +86,13 @@ function onKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   document.addEventListener('pointerdown', onPointerDown)
   document.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', onViewportResize)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointerDown)
   document.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', onViewportResize)
 })
 
 defineExpose({ close, toggle, open })
@@ -93,7 +134,7 @@ defineExpose({ close, toggle, open })
       <div
         v-if="open"
         class="min-more-panel"
-        :class="align === 'left' ? 'align-left' : 'align-right'"
+        :class="resolvedAlign === 'left' ? 'align-left' : 'align-right'"
         role="menu"
       >
         <slot :close="close" />
@@ -174,6 +215,8 @@ defineExpose({ close, toggle, open })
   z-index: 60;
   min-width: 210px;
   max-width: min(300px, calc(100vw - 24px));
+  max-height: min(65vh, 360px);
+  overflow-y: auto;
   padding: 6px;
   border-radius: 10px;
   border: 1px solid var(--min-border-strong, var(--glass-border-strong));

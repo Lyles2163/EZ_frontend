@@ -21,6 +21,7 @@ export interface ElectricLogoProps {
   cursorIntensity?: number;
   cursorRadius?: number;
   theme?: 'dark' | 'light';
+  intro?: boolean;
   onRender?: (canvas: HTMLCanvasElement) => void;
   className?: string;
   style?: CSSProperties;
@@ -673,15 +674,27 @@ const props = withDefaults(defineProps<ElectricLogoProps>(), {
   cursorIntensity: 0.75,
   cursorRadius: 100,
   theme: 'dark',
+  intro: true,
   onRender: undefined,
   className: '',
   style: undefined
 });
 
+const emit = defineEmits<{ ready: [] }>();
+
 const containerRef = ref<HTMLDivElement | null>(null);
 const settingsRef: { current: Settings | null } = { current: null };
 const shapeRef: { current: Shape | null } = { current: null };
+let shapeSettled = false;
+let readyEmitted = false;
+let triggerWarmup: (() => void) | null = null;
 let teardown: (() => void) | null = null;
+
+const notifyReady = () => {
+  if (readyEmitted) return;
+  readyEmitted = true;
+  emit('ready');
+};
 
 watchEffect(() => {
   settingsRef.current = {
@@ -702,6 +715,7 @@ watchEffect(() => {
     cursorIntensity: props.cursorIntensity,
     cursorRadius: props.cursorRadius,
     theme: props.theme,
+    intro: props.intro,
     onRender: props.onRender
   };
 });
@@ -721,28 +735,47 @@ watch(
         } catch {
           traced = null;
         }
-        if (traced) shapeRef.current = traced;
+        shapeSettled = true;
+        if (traced) {
+          shapeRef.current = traced;
+          triggerWarmup?.();
+        } else {
+          notifyReady();
+        }
+      };
+      image.onerror = () => {
+        if (!alive) return;
+        shapeSettled = true;
+        notifyReady();
       };
       image.src = src || BOLT;
       onCleanup(() => {
         alive = false;
         image.onload = null;
+        image.onerror = null;
       });
     },
     { immediate: true }
 );
 
 const setup = (container: HTMLDivElement): (() => void) | undefined => {
-  const renderer = new Renderer({
-    dpr: Math.min(window.devicePixelRatio || 1, 2),
-    alpha: true,
-    premultipliedAlpha: true,
-    antialias: false
-  });
+  let renderer: Renderer;
+  try {
+    renderer = new Renderer({
+      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false
+    });
+  } catch {
+    notifyReady();
+    return;
+  }
   const gl = renderer.gl;
   const gl2 = gl as WebGL2RenderingContext;
   if (!renderer.isWebgl2) {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
+    notifyReady();
     return;
   }
   gl.clearColor(0, 0, 0, 0);
@@ -833,7 +866,7 @@ const setup = (container: HTMLDivElement): (() => void) | undefined => {
   let pending: Shape | null = null;
   let morph = 1;
   let burst: Point | null = null;
-  let progress = 0;
+  let progress = props.intro ? 0 : 1;
   let ink = 0;
   const hues = [
     [1, 1, 1],
@@ -846,6 +879,7 @@ const setup = (container: HTMLDivElement): (() => void) | undefined => {
   let raf = 0;
   let last = performance.now();
   let visible = true;
+  let alive = true;
 
   const load = (slot: Slot, next: Shape) => {
     slot.shape = next;
@@ -1036,15 +1070,24 @@ const setup = (container: HTMLDivElement): (() => void) | undefined => {
       uniforms.uInk.value = ink;
       renderer.render({ scene: mesh });
       s.onRender?.(canvas);
+      notifyReady();
+    } else if (shapeSettled && !shapeRef.current) {
+      notifyReady();
     }
 
-    if (visible) raf = requestAnimationFrame(frame);
+    if (visible && alive) raf = requestAnimationFrame(frame);
   };
 
-  const start = () => {
-    if (raf || !visible) return;
+  const start = (forceWarmup = false) => {
+    if (raf || !alive) return;
+    if (!visible && !forceWarmup) return;
     last = performance.now();
     raf = requestAnimationFrame(frame);
+  };
+
+  triggerWarmup = () => {
+    if (visible) start(false);
+    else if (!readyEmitted) start(true);
   };
 
   const onMove = (e: PointerEvent) => {
@@ -1076,11 +1119,13 @@ const setup = (container: HTMLDivElement): (() => void) | undefined => {
   });
   intersectionObserver.observe(container);
 
-  resize();
-  start();
+  resizePending = true;
+  start(true);
 
   return () => {
+    alive = false;
     visible = false;
+    triggerWarmup = null;
     cancelAnimationFrame(raf);
     resizeObserver.disconnect();
     intersectionObserver.disconnect();

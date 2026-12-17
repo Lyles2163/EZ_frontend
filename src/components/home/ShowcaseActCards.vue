@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ShinyText from '../text/ShinyText.vue'
 import HoloCard from '../vuebits/HoloCard.vue'
+import { useHomeReadiness } from '../../composables/useHomeReadiness'
 import type { Theme } from '../../composables/useTheme'
 import {
   HOLO_FEATURE_CARDS,
@@ -10,7 +11,6 @@ import {
   buildHoloCardSvg,
 } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
-import { useLazyMount } from './useViewportActivation'
 
 const props = defineProps<{
   theme: Theme
@@ -19,11 +19,9 @@ const props = defineProps<{
 const router = useRouter()
 const act = SHOWCASE_ACTS[1]!
 const sectionRef = ref<HTMLElement | null>(null)
-// 滚动空闲时分三拍逐张预热三枚全息卡 WebGL 上下文，永不边滚边编着色器
-const { mountStage } = useLazyMount(sectionRef, {
-  preMountMargin: '420px 0px',
-  resetOnExit: false,
-  staggerCount: HOLO_FEATURE_CARDS.length,
+const homeReadiness = useHomeReadiness()
+HOLO_FEATURE_CARDS.forEach((_, idx) => {
+  homeReadiness?.register(`act-cards-holo-${idx}`)
 })
 useAppleScrollReveal(sectionRef, HOLO_FEATURE_CARDS.length)
 
@@ -116,7 +114,6 @@ const renderedCards = computed(() =>
         >
           <div class="holo-pedestal">
             <HoloCard
-              v-if="mountStage >= idx + 1"
               :image="card.frontSvg"
               :back-image="card.backSvg"
               :alt="`${card.title}（点击翻面查看功能细节）`"
@@ -130,8 +127,8 @@ const renderedCards = computed(() =>
               :tilt-max="13"
               :hover-scale="1.03"
               :idle="false"
+              @ready="homeReadiness?.markReady(`act-cards-holo-${idx}`)"
             />
-            <div v-else class="holo-placeholder" aria-hidden="true" />
           </div>
 
           <div class="holo-dock" data-apple-dock>
@@ -304,15 +301,6 @@ const renderedCards = computed(() =>
 
 .holo-pedestal :deep(.holo-card) {
   max-width: 100%;
-}
-
-.holo-placeholder {
-  width: 322px;
-  max-width: 100%;
-  aspect-ratio: 0.716;
-  border-radius: 20px;
-  background: var(--apple-surface);
-  border: 1px solid var(--apple-hairline);
 }
 
 /* 精密金属高光底座：替代重型 13 层阴影 + mask-composite 的 BorderGlow，保持极简高级感与零掉帧 */

@@ -8,15 +8,399 @@
 'use strict';
 
 Object.assign(PetSprite.prototype, {
+  /**
+   * 初始化 Canvas 透明渲染管线：
+   * - 移动端 / Safari / 华为等浏览器首帧即启用 Canvas 舞台，杜绝原生 `<video>` 硬件层黑框闪现；
+   * - 首帧真正解码出人物像素后，用 32×18 离屏探针检测四角 Alpha：
+   *   · 四角透明（a<=25）：桌面走零开销原生 `<video>`，移动端走纯 GPU blit（防 SurfaceView 垫黑底）；
+   *   · 四角不透明黑底（a>=220 且 RGB 极暗）：说明解码器丢弃了 VP9 alpha，启用边界连通抠像 + 边缘柔化，
+   *     同时 100% 保护人物内部深色线条、眼眸、黑子等前景像素。
+   */
+  initCanvasStage() {
+    this.canvasCtx = null;
+    this.canvasMode = 'none'; // 'none' | 'probing' | 'blit' | 'keyed'
+    this.alphaProbeDone = false;
+    this.alphaProbeAttempts = 0;
+    this.probeCanvas = null;
+    this.probeCtx = null;
+    this.keyStateBuf = null;
+    this.keyQueueBuf = null;
+    this.canvasRaf = null;
+    this.canvasRvfcId = null;
+    this.canvasRvfcVideo = null;
+    this.canvasLastTime = -1;
+    this.canvasLastVideo = null;
+    this.canvasForceRedraw = false;
+    this.autoplayUnlockBound = false;
+
+    if (!IS_BROWSER_MODE || !this.canvasEl) return;
+    this.syncCanvasDimensions();
+    if (shouldPreferCanvasStage()) {
+      this.setCanvasMode('probing');
+    }
+  },
+
+  /** 根据当前宠物尺寸与 DPR 更新 Canvas 缓冲分辨率（16:9 整数倍，兼顾清晰度与每帧 ~1ms 性能）。 */
+  syncCanvasDimensions() {
+    if (!this.canvasEl) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rawW = Math.round(this.size * dpr);
+    const cw = Math.max(192, Math.min(320, Math.round(rawW / 16) * 16));
+    const ch = Math.round((cw * 9) / 16);
+    if (this.canvasEl.width !== cw || this.canvasEl.height !== ch) {
+      this.canvasEl.width = cw;
+      this.canvasEl.height = ch;
+      this.keyStateBuf = null;
+      this.keyQueueBuf = null;
+      this.canvasForceRedraw = true;
+    }
+  },
+
+  setCanvasMode(mode) {
+    if (this.canvasMode === mode) return;
+    this.canvasMode = mode;
+    const active = mode !== 'none';
+    if (this.stage) this.stage.classList.toggle('is-canvas-mode', active);
+    if (window.__dshPetDebug) window.__dshPetDebug.canvasMode = mode;
+    this.syncVisualFacing();
+    if (active) {
+      this.canvasForceRedraw = true;
+      this.startCanvasLoop();
+    } else {
+      this.stopCanvasLoop();
+    }
+  },
+
+  /** 把当前朝向镜像（scaleX(-1)）写到实际呈现元素上，避免 video 与 canvas 双重镜像。 */
+  syncVisualFacing() {
+    const flip = this.facing === 'right' ? 'scaleX(-1)' : '';
+    const useCanvas = this.canvasMode && this.canvasMode !== 'none' && this.canvasEl;
+    if (useCanvas) {
+      this.canvasEl.style.transform = flip;
+      if (this.videoA) this.videoA.style.transform = '';
+      if (this.videoB) this.videoB.style.transform = '';
+    } else {
+      const front = this.front === 0 ? this.videoA : this.videoB;
+      if (front) front.style.transform = flip;
+      if (this.canvasEl) this.canvasEl.style.transform = '';
+    }
+  },
+
+  /** 在首帧已解码的非空视频帧上探测浏览器是否保留了 VP9 alpha 通道。 */
+  probeVideoAlpha(video) {
+    if (!IS_BROWSER_MODE || this.alphaProbeDone) return;
+    if (!video || video.readyState < 2 || !(video.videoWidth > 0) || !(video.videoHeight > 0)) return;
+    if (!this.probeCanvas) {
+      this.probeCanvas = document.createElement('canvas');
+      this.probeCanvas.width = 32;
+      this.probeCanvas.height = 18;
+      this.probeCtx = this.probeCanvas.getContext('2d', { willReadFrequently: true, alpha: true });
+    }
+    const pctx = this.probeCtx;
+    if (!pctx) return;
+    try {
+      pctx.clearRect(0, 0, 32, 18);
+      pctx.drawImage(video, 0, 0, 32, 18);
+      const data = pctx.getImageData(0, 0, 32, 18).data;
+      // 先确认中心人物区域已真正解出可见像素，避免把尚未出画的全透明空白帧误判成支持 alpha。
+      let fgPixels = 0;
+      for (let y = 3; y <= 15; y++) {
+        for (let x = 8; x <= 23; x++) {
+          const o = (y * 32 + x) << 2;
+          if (data[o + 3] > 30 && data[o] + data[o + 1] + data[o + 2] > 36) {
+            fgPixels++;
+          }
+        }
+      }
+      if (fgPixels < 3) return;
+
+      this.alphaProbeAttempts++;
+      const samplePts = [
+        [0, 0],
+        [31, 0],
+        [0, 17],
+        [31, 17],
+        [1, 1],
+        [30, 1],
+      ];
+      let transparentCorners = 0;
+      let opaqueDarkCorners = 0;
+      for (const [sx, sy] of samplePts) {
+        const o = (sy * 32 + sx) << 2;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const a = data[o + 3];
+        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+        if (a <= 25) transparentCorners++;
+        else if (a >= 220 && maxC <= 24) opaqueDarkCorners++;
+      }
+
+      if (opaqueDarkCorners >= 4) {
+        this.alphaProbeDone = true;
+        this.setCanvasMode('keyed');
+        return;
+      }
+      if (transparentCorners >= 4) {
+        this.alphaProbeDone = true;
+        this.setCanvasMode(shouldPreferCanvasStage() ? 'blit' : 'none');
+        return;
+      }
+      if (this.alphaProbeAttempts >= 10) {
+        this.alphaProbeDone = true;
+        this.setCanvasMode(shouldPreferCanvasStage() ? 'blit' : 'none');
+      }
+    } catch {
+      // 跨域素材（极少数第三方 URL）无法 getImageData：平滑退回纯 blit / 原生视频
+      this.alphaProbeDone = true;
+      this.setCanvasMode(shouldPreferCanvasStage() ? 'blit' : 'none');
+    }
+  },
+
+  /** 边界连通黑底抠像（BFS 泛洪 + 极暗封闭孔清理 + 1px 抗锯齿边缘柔化）：
+   *  仅移除与画框四边连通的黑底，完全保留人物内部深色描边、瞳孔、黑子等前景细节。 */
+  keyBlackMatteFrame(data, w, h) {
+    const n = w * h;
+    if (!this.keyStateBuf || this.keyStateBuf.length !== n) {
+      this.keyStateBuf = new Uint8Array(n);
+      this.keyQueueBuf = new Int32Array(n);
+    }
+    const state = this.keyStateBuf;
+    const queue = this.keyQueueBuf;
+    state.fill(0);
+    let head = 0;
+    let tail = 0;
+
+    const isBgColor = (idx) => {
+      const o = idx << 2;
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+      if (maxC <= 14) return true;
+      if (maxC <= 22) {
+        const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+        return maxC - minC <= 8;
+      }
+      return false;
+    };
+
+    const enqueue = (idx) => {
+      if (state[idx] !== 0) return;
+      if (!isBgColor(idx)) return;
+      state[idx] = 2;
+      queue[tail++] = idx;
+    };
+
+    for (let x = 0; x < w; x++) {
+      enqueue(x);
+      enqueue((h - 1) * w + x);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      enqueue(y * w);
+      enqueue(y * w + (w - 1));
+    }
+
+    while (head < tail) {
+      const idx = queue[head++];
+      state[idx] = 1;
+      data[(idx << 2) + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x > 0) enqueue(idx - 1);
+      if (x + 1 < w) enqueue(idx + 1);
+      if (y > 0) enqueue(idx - w);
+      if (y + 1 < h) enqueue(idx + w);
+    }
+
+    // 清理呆毛发环等微小封闭黑孔（仅针对纯黑 maxC <= 4，前景描边不受影响）
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = row + x;
+        if (state[idx] === 1) continue;
+        const o = idx << 2;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+        if (maxC <= 4) {
+          data[o + 3] = 0;
+          state[idx] = 1;
+        }
+      }
+    }
+
+    // 轮廓外沿 1px 抗锯齿柔化：消除预乘黑边在浅色/深色背景上的发灰毛刺
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = row + x;
+        if (state[idx] === 1) continue;
+        if (
+          state[idx - 1] !== 1 &&
+          state[idx + 1] !== 1 &&
+          state[idx - w] !== 1 &&
+          state[idx + w] !== 1
+        ) {
+          continue;
+        }
+        const o = idx << 2;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+        if (maxC <= 44) {
+          const t = Math.max(0, Math.min(1, (maxC - 12) / 32));
+          data[o + 3] = Math.round(t * 255);
+        }
+      }
+    }
+  },
+
+  /** 把当前前台视频帧渲染到透明 Canvas（按模式决定纯 blit 或边界连通抠像）。 */
+  renderCanvasFrame(force) {
+    if (!this.canvasEl || this.canvasMode === 'none') return;
+    const video = this.front === 0 ? this.videoA : this.videoB;
+    if (!video || video.readyState < 2 || !(video.videoWidth > 0) || !(video.videoHeight > 0)) return;
+
+    if (!this.alphaProbeDone) {
+      this.probeVideoAlpha(video);
+      if (this.canvasMode === 'none') return;
+    }
+
+    const ct = video.currentTime;
+    if (!force && !this.canvasForceRedraw && video === this.canvasLastVideo && ct === this.canvasLastTime) {
+      return;
+    }
+    this.canvasLastVideo = video;
+    this.canvasLastTime = ct;
+    this.canvasForceRedraw = false;
+
+    if (!this.canvasCtx) {
+      this.canvasCtx = this.canvasEl.getContext('2d', { willReadFrequently: true, alpha: true });
+    }
+    const ctx = this.canvasCtx;
+    if (!ctx) return;
+    const w = this.canvasEl.width;
+    const h = this.canvasEl.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(video, 0, 0, w, h);
+
+    if (this.canvasMode === 'keyed' || this.canvasMode === 'probing') {
+      try {
+        const img = ctx.getImageData(0, 0, w, h);
+        const d = img.data;
+        // probing 阶段仅在四角呈不透明黑底时即时抠像，确保首帧也不闪黑块
+        const needKey =
+          this.canvasMode === 'keyed' ||
+          (d[3] >= 220 && Math.max(d[0], d[1], d[2]) <= 24);
+        if (needKey) {
+          this.keyBlackMatteFrame(d, w, h);
+          ctx.putImageData(img, 0, 0);
+        }
+      } catch {
+        this.setCanvasMode('blit');
+      }
+    }
+  },
+
+  startCanvasLoop() {
+    if (!IS_BROWSER_MODE || !this.canvasEl || this.canvasMode === 'none') return;
+    if (document.hidden || this.captured) return;
+    this.stopCanvasLoop();
+    const video = this.front === 0 ? this.videoA : this.videoB;
+
+    const tick = () => {
+      this.canvasRaf = null;
+      this.canvasRvfcId = null;
+      this.canvasRvfcVideo = null;
+      if (this.canvasMode === 'none' || document.hidden || this.captured) return;
+      this.renderCanvasFrame(false);
+      this.scheduleNextCanvasTick();
+    };
+
+    this.renderCanvasFrame(true);
+    if (video && typeof video.requestVideoFrameCallback === 'function' && !video.paused) {
+      this.canvasRvfcVideo = video;
+      this.canvasRvfcId = video.requestVideoFrameCallback(tick);
+    } else {
+      this.canvasRaf = requestAnimationFrame(tick);
+    }
+  },
+
+  scheduleNextCanvasTick() {
+    if (this.canvasMode === 'none' || document.hidden || this.captured) return;
+    const video = this.front === 0 ? this.videoA : this.videoB;
+    const tick = () => {
+      this.canvasRaf = null;
+      this.canvasRvfcId = null;
+      this.canvasRvfcVideo = null;
+      if (this.canvasMode === 'none' || document.hidden || this.captured) return;
+      this.renderCanvasFrame(false);
+      this.scheduleNextCanvasTick();
+    };
+    if (video && typeof video.requestVideoFrameCallback === 'function' && !video.paused) {
+      this.canvasRvfcVideo = video;
+      this.canvasRvfcId = video.requestVideoFrameCallback(tick);
+    } else {
+      this.canvasRaf = requestAnimationFrame(tick);
+    }
+  },
+
+  stopCanvasLoop() {
+    if (this.canvasRaf !== null) {
+      cancelAnimationFrame(this.canvasRaf);
+      this.canvasRaf = null;
+    }
+    if (
+      this.canvasRvfcId !== null &&
+      this.canvasRvfcVideo &&
+      typeof this.canvasRvfcVideo.cancelVideoFrameCallback === 'function'
+    ) {
+      try {
+        this.canvasRvfcVideo.cancelVideoFrameCallback(this.canvasRvfcId);
+      } catch {
+        /* 忽略 */
+      }
+    }
+    this.canvasRvfcId = null;
+    this.canvasRvfcVideo = null;
+  },
+
+  syncCanvasLoopState() {
+    if (this.canvasMode === 'none') return;
+    if (document.hidden || this.captured) {
+      this.stopCanvasLoop();
+    } else {
+      this.startCanvasLoop();
+    }
+  },
+
+  /** 移动端若自动播放被系统策略拦截，挂一次性用户触控解锁确保首次触摸立刻起播。 */
+  armAutoplayUnlock() {
+    if (!IS_BROWSER_MODE || this.autoplayUnlockBound) return;
+    this.autoplayUnlockBound = true;
+    const unlock = () => {
+      this.autoplayUnlockBound = false;
+      const front = this.front === 0 ? this.videoA : this.videoB;
+      if (front && !this.captured && !this.frozen) {
+        front.play().then(() => this.syncCanvasLoopState()).catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+    window.addEventListener('touchstart', unlock, { once: true, passive: true });
+  },
+
   switchTo(next, nextOnce, playbackId, url) {
     if (!next) return;
     const pending = this.pending;
     if (pending && pending.anim === next && pending.once === nextOnce) {
-      // 防重命中（单动画点击时目标=当前动画，不重播）：仍消费 Q 弹标记，压当前前台视频，
+      // 防重命中（单动画点击时目标=当前动画，不重播）：仍消费 Q 弹标记，压当前前台元素，
       // 保证「点击唯一动画」时挤压反馈不丢（与浏览器同构）。
       if (this.pendingSquash) {
         this.pendingSquash = false;
-        this.startSquash(this.front === 0 ? this.videoA : this.videoB);
+        this.startSquash(this.activeVisualEl());
       }
       // 这次点播的目标本来就在播（没换源但确实在播）→ 如实回 playing，否则调用方只能干等 timeout
       if (playbackId) {
@@ -35,8 +419,11 @@ Object.assign(PetSprite.prototype, {
     el.src = url || this.assetBase + encodeURIComponent(next) + (S.ANIMATION_EXT || '.webm');
     el.loop = !nextOnce;
     el.muted = true;
+    el.defaultMuted = true;
     el.autoplay = true;
     el.playsInline = true;
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', '');
     el.onended = nextOnce ? () => this.handleEnded() : null;
     // 加载兜底（同浏览器端 10s 超时）：素材加载失败或卡住时必须释放 pending，否则它永久挂起——
     // 相同目标会被防重分支吞掉、不同目标靠 gen 覆盖，表现就是「点了没反应」。
@@ -49,6 +436,7 @@ Object.assign(PetSprite.prototype, {
         if (this.playback === playbackId) this.playback = null;
         this.reportPlayback(playbackId, 'failed', why === 'video error' ? 'decode-error' : 'asset-load');
       }
+      if (typeof notifyHostPetReady === 'function') notifyHostPetReady('video-error');
     };
     const loadTimer = window.setTimeout(() => loadGuard('10s 超时'), 10000);
     el.onerror = () => {
@@ -62,7 +450,16 @@ Object.assign(PetSprite.prototype, {
       el.onerror = null;
       if (this.pending && this.pending.gen !== gen) return;
       const old = this.front === 0 ? this.videoA : this.videoB;
-      el.classList.add('is-front');
+      const isFirstReveal = typeof hostPetReadySent !== 'undefined' && !hostPetReadySent;
+      if (isFirstReveal) {
+        // 首次出画在宿主 loading 遮罩之下完成，跳过 180ms 淡入过渡确保撤幕瞬间即完全不透明
+        el.style.transition = 'none';
+        el.classList.add('is-front');
+        void el.offsetWidth;
+        el.style.transition = '';
+      } else {
+        el.classList.add('is-front');
+      }
       if (old && old !== el) {
         old.classList.remove('is-front');
         old.onended = null;
@@ -76,13 +473,58 @@ Object.assign(PetSprite.prototype, {
       this.front = this.front === 0 ? 1 : 0;
       this.pending = null;
       this.playback = playbackId || null;
-      el.style.transform = this.facing === 'right' ? 'scaleX(-1)' : '';
+      this.syncVisualFacing();
+      const signalFirstFrameReady = (reason) => {
+        if (typeof notifyHostPetReady !== 'function' || hostPetReadySent) return;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          notifyHostPetReady(reason);
+        };
+        if (this.canvasMode !== 'none') {
+          this.canvasForceRedraw = true;
+          this.renderCanvasFrame(true);
+          requestAnimationFrame(() => requestAnimationFrame(finish));
+          return;
+        }
+        // 原生 <video> 模式：等待真实视频帧呈现到合成器（带 240ms 兜底防后台标签挂起）
+        const fallback = window.setTimeout(finish, 240);
+        if (typeof el.requestVideoFrameCallback === 'function') {
+          el.requestVideoFrameCallback(() => {
+            window.clearTimeout(fallback);
+            requestAnimationFrame(finish);
+          });
+        } else {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              window.clearTimeout(fallback);
+              finish();
+            });
+          });
+        }
+      };
       el.play()
         .then(() => {
           // 只有 play() 兑现才代表确实开始出画（loadeddata 只代表可解码）
           if (playbackId) this.reportPlayback(playbackId, 'playing');
+          if (!this.alphaProbeDone) {
+            // 等待首帧解码完成后执行一次轻量化 VP9 alpha 探针
+            if (typeof el.requestVideoFrameCallback === 'function') {
+              el.requestVideoFrameCallback(() => this.probeVideoAlpha(el));
+            } else {
+              requestAnimationFrame(() => this.probeVideoAlpha(el));
+            }
+          }
+          if (this.canvasMode !== 'none') {
+            this.canvasForceRedraw = true;
+            this.startCanvasLoop();
+          }
+          signalFirstFrameReady('video-frame');
         })
         .catch(() => {
+          this.armAutoplayUnlock();
+          signalFirstFrameReady('autoplay-blocked-frame');
           // 自动播放被拒 / 元素不可播：如实回 failed，不改播放控制
           if (!playbackId) return;
           if (this.playback === playbackId) this.playback = null;
@@ -91,7 +533,7 @@ Object.assign(PetSprite.prototype, {
       // 点击 Q 弹：等新动画就位后才压（压的是新点击动画的首帧，与浏览器一致）
       if (this.pendingSquash) {
         this.pendingSquash = false;
-        this.startSquash(el);
+        this.startSquash(this.activeVisualEl());
       }
       if (this.pendingMove) this.startMoveDrive(el);
     };
@@ -131,6 +573,7 @@ Object.assign(PetSprite.prototype, {
       // 那个入口要等动画播完才被调用。
       this.stopMove();
       if (el) el.pause();
+      if (typeof this.stopCanvasLoop === 'function') this.stopCanvasLoop();
       // 播放回执：冻结打断了正在播的第三方点播 → 如实回 cancelled，而不是让它一直挂着 playing
       // （挂 wait=ended 的调用方会白等一个 timeout）。解冻走的是回 idle/恢复档位，不会把它接回来。
       // 先清 this.playback 再上报，免得后续换源又当成「被顶掉」再报一次。
@@ -148,6 +591,7 @@ Object.assign(PetSprite.prototype, {
       return;
     }
     console.log(stamp + ' 占用锁解除：恢复');
+    if (typeof this.syncCanvasLoopState === 'function') this.syncCanvasLoopState();
     // 解冻：睡姿优先接回（冻结只暂停、没换源，续播即可），其次非终态工作状态回档位循环，
     // 否则回 idle 一次，播完由 handleEnded 接回随机链。
     if (this.resumeSleepAnim()) return;

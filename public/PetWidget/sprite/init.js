@@ -152,9 +152,29 @@ Object.assign(PetSprite.prototype, {
     this.videoB.className = 'pet-video';
     for (const v of [this.videoA, this.videoB]) {
       v.muted = true;
+      v.defaultMuted = true;
       v.playsInline = true;
       v.autoplay = true;
+      v.disablePictureInPicture = true;
+      v.disableRemotePlayback = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      v.setAttribute('x5-playsinline', 'true');
+      v.setAttribute('x5-video-player-type', 'h5');
+      v.setAttribute('x5-video-player-fullscreen', 'false');
+      v.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback');
     }
+    this.canvasEl = document.createElement('canvas');
+    this.canvasEl.className = 'pet-canvas';
+    this.canvasEl.setAttribute('aria-hidden', 'true');
+    if (typeof this.initCanvasStage === 'function') {
+      this.initCanvasStage();
+    }
+    this.holdRingEl = document.createElement('div');
+    this.holdRingEl.className = 'pet-hold-ring';
+    this.holdRingEl.setAttribute('aria-hidden', 'true');
+    rootEl.appendChild(this.holdRingEl);
     this.hit = document.createElement('div');
     this.hit.className = 'pet-hit';
     this.hit.style.left = (S.HIT_BOX.x0 / 640) * 100 + '%';
@@ -179,6 +199,7 @@ Object.assign(PetSprite.prototype, {
 
     stage.appendChild(this.videoA);
     stage.appendChild(this.videoB);
+    stage.appendChild(this.canvasEl);
     stage.appendChild(this.hit);
     this.el.appendChild(this.bubble);
     this.el.appendChild(this.tip);
@@ -247,14 +268,28 @@ Object.assign(PetSprite.prototype, {
     window.addEventListener(
       'mouseleave',
       () => {
-        // 光标离开窗口：菜单若开着立刻收起（窗口内 DOM，离开即不可达），再恢复穿透。
+        // 光标离开窗口：桌面端菜单若开着立刻收起（窗口内 DOM，离开即不可达），再恢复穿透。
+        // 触屏下钻菜单不响应合成 mouseleave，由遮罩点击/关闭按钮/Esc/blur 显式关闭。
         // 拖拽中与对话弹窗开着都不恢复：前者会绕过 busy 并丢失 pointerup，后者要留光标回来点输入框。
-        this.closeMenu();
+        if (!this.menuIsTouch) this.closeMenu();
         this.hoverBody = false;
         this.setTip(false);
-        if (!this.chatOpen && !this.todoOpen && !this.dragState.active && !(this.ballDrag && this.ballDrag.active)) {
+        if (
+          !this.menuOpen &&
+          !this.chatOpen &&
+          !this.todoOpen &&
+          !this.dragState.active &&
+          !(this.ballDrag && this.ballDrag.active)
+        ) {
           this.setInteractive(false);
         }
+      },
+      { signal: ac.signal },
+    );
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (typeof this.syncCanvasLoopState === 'function') this.syncCanvasLoopState();
       },
       { signal: ac.signal },
     );

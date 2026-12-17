@@ -4,7 +4,9 @@ import {
   fetchRegisteredUserCount,
   parseRegisteredUserCount,
   register,
+  resetPasswordByEmail,
   sendRegisterEmailCode,
+  sendResetPasswordEmailCode,
 } from '../auth'
 import { HttpError } from '../request'
 
@@ -122,5 +124,61 @@ describe('auth api captcha and email registration', () => {
       email: 'alice@163.com',
       emailCode: '654321',
     })
+  })
+
+  it('sends password reset email code via POST /auth/password/send-code publicly', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResp({
+        code: 1,
+        msg: 'success',
+        data: { cooldownSeconds: 60, expireSeconds: 300 },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await sendResetPasswordEmailCode('alice@163.com')
+
+    expect(res).toEqual({ cooldownSeconds: 60, expireSeconds: 300 })
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toMatch(/\/auth\/password\/send-code$/)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({ email: 'alice@163.com' })
+    expect(((init.headers ?? {}) as Record<string, string>).Authorization).toBeUndefined()
+  })
+
+  it('submits email, emailCode, newPassword and turnstile token to POST /auth/password/reset', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResp({
+        code: 1,
+        msg: 'success',
+        data: { username: 'alice01', message: '密码重置成功，请使用新密码登录' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await resetPasswordByEmail(
+      {
+        email: 'alice@163.com',
+        emailCode: '654321',
+        newPassword: 'newPassword123',
+      },
+      'cf-reset-token',
+    )
+
+    expect(res).toEqual({
+      username: 'alice01',
+      message: '密码重置成功，请使用新密码登录',
+    })
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toMatch(/\/auth\/password\/reset$/)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({
+      email: 'alice@163.com',
+      emailCode: '654321',
+      newPassword: 'newPassword123',
+    })
+    const headers = (init.headers ?? {}) as Record<string, string>
+    expect(headers.Authorization).toBeUndefined()
+    expect(headers['X-Turnstile-Token']).toBe('cf-reset-token')
   })
 })

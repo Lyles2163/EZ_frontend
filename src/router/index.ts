@@ -10,6 +10,7 @@ import {
   resolveTopLevelGroup,
   type TopLevelGroup,
 } from '../composables/routeTransitionMeta'
+import { homeReadiness } from '../composables/useHomeReadiness'
 import { routeTransition } from '../composables/useRouteTransition'
 import { resolveRedirect, useAuthStore } from '../stores/auth'
 
@@ -188,6 +189,12 @@ router.beforeEach((to, from) => {
     { path: to.path, fullPath: to.fullPath, matchedCount: to.matched.length },
   )
 
+  if ((kind === 'initial' || kind === 'top-level') && to.name === 'home') {
+    homeReadiness.expectNextMount()
+  } else if (kind !== 'same') {
+    homeReadiness.cancelExpected()
+  }
+
   if (kind === 'top-level') {
     currentNavToken = routeTransition.beginTopLevel(to.path)
   } else if (kind === 'subpage') {
@@ -195,7 +202,11 @@ router.beforeEach((to, from) => {
   }
 })
 
-router.afterEach((_to, _from, failure) => {
+router.afterEach((to, _from, failure) => {
+  if (failure && !isNavigationFailure(failure, NavigationFailureType.cancelled)) {
+    homeReadiness.cancelExpected()
+  }
+
   const token = currentNavToken
   if (token === null) return
 
@@ -205,12 +216,17 @@ router.afterEach((_to, _from, failure) => {
   currentNavToken = null
   if (failure) {
     routeTransition.failNavigation(token)
+  } else if (to.name === 'home') {
+    void homeReadiness.waitForReady().finally(() => {
+      routeTransition.completeNavigation(token)
+    })
   } else {
     routeTransition.completeNavigation(token)
   }
 })
 
 router.onError(() => {
+  homeReadiness.cancelExpected()
   if (currentNavToken !== null) {
     const token = currentNavToken
     currentNavToken = null

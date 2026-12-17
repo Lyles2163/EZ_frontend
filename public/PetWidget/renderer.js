@@ -21,10 +21,12 @@ function hideError() {
 }
 function scheduleReboot() {
   if (bootTimer) return;
+  // 启动初期竞态快速重试两次（700ms），避免 dev / 冷启动白等 5s；持续失败再回落到 5s
+  const delay = bootFailures <= 2 ? 700 : 5000;
   bootTimer = setTimeout(() => {
     bootTimer = null;
     void boot();
-  }, 5000);
+  }, delay);
 }
 
 /**
@@ -82,6 +84,7 @@ async function boot() {
       // 全部宠物都不显示是合法状态，不是配置错误：安静提示，不重试。
       hideError();
       console.info('[dsh-pet] no visible pets for this surface');
+      notifyHostPetReady('no-pets');
       return;
     }
     // 本窗口只承载一只宠物：petIndex 由主进程按 DSH_PET_PETS 顺序注入
@@ -99,6 +102,7 @@ async function boot() {
     for (const s of sprites) {
       if (startCaptured && typeof s.captureIntoCapsule === 'function') {
         s.captureIntoCapsule({ immediate: true, silent: true });
+        requestAnimationFrame(() => notifyHostPetReady('capsule'));
       } else {
         s.playIdle();
       }
@@ -106,10 +110,14 @@ async function boot() {
     startLoops();
   } catch (e) {
     const msg = '配置加载失败：' + (e && e.message ? String(e.message) : String(e));
-    // 首次失败先静默（多半是启动竞态，见 bootFailures 的说明），下一次 5s 重试仍失败才报。
+    // 首次失败先静默（多半是启动竞态，见 bootFailures 的说明），下一次重试仍失败才报并放行宿主开屏。
     bootFailures += 1;
-    if (bootFailures > 1) showError(msg);
-    else console.error('[dsh-pet] ' + msg + ' (first boot, retrying)');
+    if (bootFailures > 1) {
+      showError(msg);
+      notifyHostPetReady('config-failed');
+    } else {
+      console.error('[dsh-pet] ' + msg + ' (first boot, retrying)');
+    }
     scheduleReboot();
   }
 }
@@ -160,6 +168,9 @@ window.addEventListener('resize', () => {
   const prevView = IS_BROWSER_MODE ? { x: VIEW.x, y: VIEW.y, w: VIEW.w, h: VIEW.h } : null;
   const refreshed = IS_BROWSER_MODE && applyDeskGeometry(browserGeometry());
   for (const s of sprites) {
+    if (IS_BROWSER_MODE && typeof s.refreshResponsiveSize === 'function') {
+      s.refreshResponsiveSize();
+    }
     if (s.captured || s.capsuleAnimating) {
       if (typeof s.repositionCapsule === 'function') s.repositionCapsule();
       continue;
@@ -198,6 +209,22 @@ if (IS_BROWSER_MODE) {
           s.captureIntoCapsule({ silent: true });
         } else if (!d.hidden && typeof s.releaseFromCapsule === 'function') {
           s.releaseFromCapsule({ silent: true });
+        }
+      }
+      return;
+    }
+    if (d.action === 'touch-gesture') {
+      for (const s of sprites) {
+        if (typeof s.handleHostTouchGesture === 'function') {
+          s.handleHostTouchGesture(d);
+        }
+      }
+      return;
+    }
+    if (d.action === 'open-touch-menu') {
+      for (const s of sprites) {
+        if (typeof s.openMenuAt === 'function') {
+          s.openMenuAt(d.x, d.y, { isTouch: true });
         }
       }
     }

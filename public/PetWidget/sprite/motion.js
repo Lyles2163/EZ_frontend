@@ -171,8 +171,8 @@ Object.assign(PetSprite.prototype, {
       const curBounds = sp.bounds[res.screen] || sp.bounds[0];
       const grounded = curBounds ? res.y >= curBounds.maxY - 1 : false;
       if (res.bounced && grounded && !prevGrounded) {
-        const frontEl = this.front === 0 ? this.videoA : this.videoB;
-        this.startSquash(frontEl, S.landingSquash(fallingVy));
+        const visualEl = this.activeVisualEl ? this.activeVisualEl() : this.front === 0 ? this.videoA : this.videoB;
+        this.startSquash(visualEl, S.landingSquash(fallingVy));
       }
       prevGrounded = grounded;
       if (res.atRest) {

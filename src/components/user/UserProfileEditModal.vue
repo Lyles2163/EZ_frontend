@@ -2,7 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import SpecularButton from '../button/SpecularButton.vue'
 import BorderGlow from '../vuebits/BorderGlow.vue'
+import EmailVerifyCodeModal from './EmailVerifyCodeModal.vue'
 import type { Theme } from '../../composables/useTheme'
+import { isValidEmailAddress, normalizeEmailAddress } from '../../composables/useEmailBindingGate'
+import { sendRegisterEmailCode } from '../../api/auth'
 import { HttpError } from '../../api/request'
 import {
   updateUserProfile,
@@ -10,20 +13,29 @@ import {
   type UserProfile,
 } from '../../api/user'
 
-const props = defineProps<{
-  open: boolean
-  profile: UserProfile
-  avatarObjectUrl: string | null
-  theme: Theme
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    profile: UserProfile
+    avatarObjectUrl: string | null
+    theme: Theme
+    /** 存量账号未绑定邮箱时强制弹出：不可关闭，必须填写邮箱并通过验证码弹窗校验后放行 */
+    mandatoryEmail?: boolean
+  }>(),
+  {
+    mandatoryEmail: false,
+  },
+)
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'saved', profile: UserProfile): void
   (e: 'avatar-updated', payload: { avatarUrl: string; localPreviewUrl: string }): void
+  (e: 'logout'): void
 }>()
 
 const form = reactive({
+  email: '',
   nickname: '',
   bio: '',
   school: '',
@@ -35,8 +47,26 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const localAvatarPreview = ref<string | null>(null)
 const uploadingAvatar = ref(false)
 const savingProfile = ref(false)
+const sendingCode = ref(false)
 const feedbackError = ref<string | null>(null)
 const feedbackSuccess = ref<string | null>(null)
+
+// 邮箱验证码二次弹窗状态
+const verifyModalOpen = ref(false)
+const pendingVerifyEmail = ref('')
+const verifyCooldown = ref(60)
+const verifyExpireSeconds = ref(300)
+const lastSentEmail = ref('')
+
+const hasBoundEmail = computed(() => Boolean(props.profile.email?.trim()))
+const normalizedInputEmail = computed(() => normalizeEmailAddress(form.email))
+const normalizedExistingEmail = computed(() => normalizeEmailAddress(props.profile.email ?? ''))
+const needsEmailVerification = computed(
+  () =>
+    props.mandatoryEmail ||
+    (normalizedInputEmail.value.length > 0 && normalizedInputEmail.value !== normalizedExistingEmail.value),
+)
+const busy = computed(() => savingProfile.value || sendingCode.value)
 
 const displayAvatar = computed(() => localAvatarPreview.value || props.avatarObjectUrl)
 const displayInitial = computed(() =>
@@ -56,6 +86,7 @@ const saveBtnStyle = computed(() =>
 )
 
 function syncFromProfile() {
+  form.email = props.profile.email ?? ''
   form.nickname = props.profile.nickname ?? ''
   form.bio = props.profile.bio ?? ''
   form.school = props.profile.school ?? ''
@@ -63,6 +94,7 @@ function syncFromProfile() {
   form.phone = props.profile.phone ?? ''
   feedbackError.value = null
   feedbackSuccess.value = null
+  verifyModalOpen.value = false
 }
 
 watch(
@@ -124,13 +156,68 @@ async function handleAvatarChange(event: Event) {
   }
 }
 
+function hasOtherProfileChanges(): boolean {
+  return (
+    form.nickname.trim() !== (props.profile.nickname ?? '').trim() ||
+    form.bio.trim() !== (props.profile.bio ?? '').trim() ||
+    form.school.trim() !== (props.profile.school ?? '').trim() ||
+    form.major.trim() !== (props.profile.major ?? '').trim() ||
+    form.phone.trim() !== (props.profile.phone ?? '').trim()
+  )
+}
+
+function parseCooldownSeconds(message: string): number | null {
+  const match = message.match(/(\d+)\s*秒后再试/)
+  if (!match) return null
+  const secs = Number(match[1])
+  return Number.isFinite(secs) && secs > 0 ? secs : null
+}
+
 async function handleSubmit() {
+  if (busy.value) return
   feedbackError.value = null
   feedbackSuccess.value = null
 
   const trimmedPhone = form.phone.trim()
   if (trimmedPhone && !/^1[3-9]\d{9}$/.test(trimmedPhone)) {
     feedbackError.value = '手机号格式不正确，请输入 11 位中国大陆手机号'
+    return
+  }
+
+  const email = normalizedInputEmail.value
+  if (props.mandatoryEmail && !email) {
+    feedbackError.value = '请先填写要绑定的邮箱地址，完成验证后即可继续使用'
+    return
+  }
+  if (email && !isValidEmailAddress(email)) {
+    feedbackError.value = '邮箱格式不正确，请输入有效的常用邮箱（如 name@163.com）'
+    return
+  }
+
+  // 未绑定邮箱或更换新邮箱：先发 6 位邮箱验证码，再弹出独立验证码校验弹窗
+  if (needsEmailVerification.value) {
+    sendingCode.value = true
+    try {
+      const sent = await sendRegisterEmailCode(email)
+      lastSentEmail.value = email
+      pendingVerifyEmail.value = email
+      verifyCooldown.value = sent.cooldownSeconds
+      verifyExpireSeconds.value = sent.expireSeconds
+      verifyModalOpen.value = true
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '发送邮箱验证码失败，请稍后重试'
+      const remain = parseCooldownSeconds(msg)
+      // 若刚刚已向同一邮箱发过码仍在冷却中，允许直接打开验证码弹窗填写刚收到的验证码
+      if (remain !== null && lastSentEmail.value === email) {
+        pendingVerifyEmail.value = email
+        verifyCooldown.value = remain
+        verifyModalOpen.value = true
+      } else {
+        feedbackError.value = msg
+      }
+    } finally {
+      sendingCode.value = false
+    }
     return
   }
 
@@ -156,8 +243,40 @@ async function handleSubmit() {
   }
 }
 
+async function handleEmailVerified(boundProfile: UserProfile) {
+  verifyModalOpen.value = false
+  let finalProfile = boundProfile
+
+  if (hasOtherProfileChanges()) {
+    savingProfile.value = true
+    try {
+      finalProfile = await updateUserProfile({
+        nickname: form.nickname.trim(),
+        bio: form.bio.trim(),
+        school: form.school.trim(),
+        major: form.major.trim(),
+        phone: form.phone.trim(),
+      })
+    } catch {
+      // 邮箱已验证绑定成功，扩展资料同步失败不阻断解锁，保留已绑定邮箱档案
+    } finally {
+      savingProfile.value = false
+    }
+  }
+
+  emit('saved', finalProfile)
+  if (!props.mandatoryEmail) {
+    emit('close')
+  }
+}
+
+function handleBackdropClose() {
+  if (props.mandatoryEmail || busy.value || verifyModalOpen.value) return
+  emit('close')
+}
+
 function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open && !savingProfile.value) {
+  if (e.key === 'Escape' && props.open && !props.mandatoryEmail && !busy.value && !verifyModalOpen.value) {
     emit('close')
   }
 }
@@ -182,7 +301,7 @@ onBeforeUnmount(() => {
         aria-modal="true"
         aria-label="修改个人信息"
       >
-        <div class="edit-backdrop" @click="!savingProfile && emit('close')" />
+        <div class="edit-backdrop" @click="handleBackdropClose" />
 
         <div class="edit-modal-wrap">
           <BorderGlow
@@ -198,19 +317,28 @@ onBeforeUnmount(() => {
             <form class="edit-card" @submit.prevent="handleSubmit">
               <header class="edit-header">
                 <div>
-                  <div class="edit-eyebrow">PROFILE SETTINGS</div>
-                  <h2 class="edit-title">修改个人信息</h2>
+                  <div class="edit-eyebrow">
+                    {{ mandatoryEmail ? 'ACCOUNT SECURITY · REQUIRED' : 'PROFILE SETTINGS' }}
+                  </div>
+                  <h2 class="edit-title">
+                    {{ mandatoryEmail ? '完善个人资料并绑定邮箱' : '修改个人信息' }}
+                  </h2>
                 </div>
                 <button
+                  v-if="!mandatoryEmail"
                   type="button"
                   class="close-btn"
                   aria-label="关闭窗口"
-                  :disabled="savingProfile"
+                  :disabled="busy"
                   @click="emit('close')"
                 >
                   ×
                 </button>
               </header>
+
+              <div v-if="mandatoryEmail" class="mandatory-banner" role="note">
+                当前账号 <strong>{{ profile.username }}</strong> 尚未绑定邮箱。请先填写常用邮箱，并在下一步验证码弹窗通过校验后继续使用平台功能。
+              </div>
 
               <!-- 头像上传预览区 -->
               <div class="avatar-uploader">
@@ -251,6 +379,27 @@ onBeforeUnmount(() => {
 
               <!-- 表单项 -->
               <div class="fields-grid">
+                <label class="field field-full">
+                  <span class="field-label-row">
+                    <span class="field-label">
+                      绑定邮箱
+                      <span v-if="mandatoryEmail || !hasBoundEmail" class="req-badge">必填</span>
+                      <span v-else class="verified-badge">已绑定</span>
+                    </span>
+                    <span class="char-count">
+                      {{ needsEmailVerification ? '提交后将弹窗发送 6 位邮箱验证码' : '如需更换邮箱可直接修改并重新验证' }}
+                    </span>
+                  </span>
+                  <input
+                    v-model="form.email"
+                    type="email"
+                    maxlength="128"
+                    class="field-input mono"
+                    :class="{ 'is-highlight': mandatoryEmail }"
+                    placeholder="请输入常用邮箱（例如：yourname@163.com）"
+                  />
+                </label>
+
                 <label class="field">
                   <span class="field-label">显示昵称</span>
                   <input
@@ -319,9 +468,19 @@ onBeforeUnmount(() => {
 
               <footer class="edit-footer">
                 <button
+                  v-if="mandatoryEmail"
                   type="button"
                   class="cancel-btn"
-                  :disabled="savingProfile"
+                  :disabled="busy"
+                  @click="emit('logout')"
+                >
+                  退出登录
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="cancel-btn"
+                  :disabled="busy"
                   @click="emit('close')"
                 >
                   取消
@@ -343,10 +502,13 @@ onBeforeUnmount(() => {
                   follow-mouse
                   :proximity="200"
                   :auto-animate="false"
-                  :disabled="savingProfile || uploadingAvatar"
+                  :disabled="busy || uploadingAvatar"
                   @click="handleSubmit"
                 >
-                  {{ savingProfile ? '保存中...' : '保存修改' }}
+                  <template v-if="sendingCode">发送验证码中...</template>
+                  <template v-else-if="savingProfile">保存中...</template>
+                  <template v-else-if="needsEmailVerification">获取验证码并验证</template>
+                  <template v-else>保存修改</template>
                 </SpecularButton>
               </footer>
             </form>
@@ -355,6 +517,17 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
   </Teleport>
+
+  <!-- 二次验证码弹窗：输入 6 位邮箱验证码通过后才完成绑定与解锁 -->
+  <EmailVerifyCodeModal
+    :open="verifyModalOpen"
+    :email="pendingVerifyEmail"
+    :theme="theme"
+    :initial-cooldown="verifyCooldown"
+    :expire-seconds="verifyExpireSeconds"
+    @back="verifyModalOpen = false"
+    @verified="handleEmailVerified"
+  />
 </template>
 
 <style scoped>
@@ -619,6 +792,58 @@ onBeforeUnmount(() => {
 .field-textarea:focus {
   border-color: var(--em-input-focus);
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+}
+
+.field-input.is-highlight {
+  border-color: rgba(167, 139, 250, 0.55);
+}
+
+.mandatory-banner {
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(167, 139, 250, 0.38);
+  background: rgba(139, 92, 246, 0.12);
+  color: #e9d5ff;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.edit-modal-overlay.is-light .mandatory-banner {
+  background: rgba(124, 58, 237, 0.08);
+  border-color: rgba(124, 58, 237, 0.28);
+  color: #5b21b6;
+}
+
+.req-badge,
+.verified-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.req-badge {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.edit-modal-overlay.is-light .req-badge {
+  color: #dc2626;
+}
+
+.verified-badge {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.edit-modal-overlay.is-light .verified-badge {
+  color: #15803d;
 }
 
 .field-textarea {

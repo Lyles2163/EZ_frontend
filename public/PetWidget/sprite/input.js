@@ -7,10 +7,128 @@
  */
 'use strict';
 
+const TOUCH_LONG_PRESS_MS = 420;
+const TOUCH_HOLD_RING_DELAY_MS = 120;
+const TOUCH_DRAG_THRESHOLD = 10;
+const TOUCH_LONG_PRESS_SLOP = 10;
+
 Object.assign(PetSprite.prototype, {
+  /** 启动触屏长按计时器（120ms 后展示充能光环，420ms 到达时触发右键菜单回调）。 */
+  armTouchLongPress(x, y, onFire) {
+    this.cancelTouchLongPress();
+    this._touchHoldRingTimer = window.setTimeout(() => {
+      this._touchHoldRingTimer = null;
+      if (!this.holdRingEl) return;
+      this.holdRingEl.style.left = Math.round(x) + 'px';
+      this.holdRingEl.style.top = Math.round(y) + 'px';
+      this.holdRingEl.classList.remove('is-active');
+      void this.holdRingEl.offsetWidth;
+      this.holdRingEl.classList.add('is-active');
+    }, TOUCH_HOLD_RING_DELAY_MS);
+    this._touchHoldTimer = window.setTimeout(() => {
+      this._touchHoldTimer = null;
+      this.hideTouchHoldRing();
+      try {
+        if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(18);
+      } catch {
+        /* 忽略不支持震动的环境 */
+      }
+      if (typeof onFire === 'function') onFire(x, y);
+    }, TOUCH_LONG_PRESS_MS);
+  },
+
+  hideTouchHoldRing() {
+    if (this._touchHoldRingTimer !== null && this._touchHoldRingTimer !== undefined) {
+      window.clearTimeout(this._touchHoldRingTimer);
+      this._touchHoldRingTimer = null;
+    }
+    if (this.holdRingEl) this.holdRingEl.classList.remove('is-active');
+  },
+
+  cancelTouchLongPress() {
+    this.hideTouchHoldRing();
+    if (this._touchHoldTimer !== null && this._touchHoldTimer !== undefined) {
+      window.clearTimeout(this._touchHoldTimer);
+      this._touchHoldTimer = null;
+    }
+  },
+
+  /** 触屏长按或系统长按 contextmenu 到点：中止本次按压并打开触屏菜单，松手不再触发点击/抛掷。 */
+  triggerTouchContextMenu(x, y) {
+    const d = this.dragState;
+    if (this.menuOpen || (d && d.dragging)) return;
+    this.cancelTouchLongPress();
+    if (d && d.active) {
+      if (!d.isSyntheticTouch && d.pointerId !== undefined && this.hit) {
+        try {
+          if (this.hit.hasPointerCapture && this.hit.hasPointerCapture(d.pointerId)) {
+            this.hit.releasePointerCapture(d.pointerId);
+          }
+        } catch {
+          /* 忽略释放失败 */
+        }
+      }
+      d.active = false;
+      d.dragging = false;
+      this.hit.classList.remove('dragging');
+      this.stopDragFollow();
+      this.stage.style.transform = 'translateY(' + this.bottomPad + 'px)';
+    }
+    this.touchMenuJustOpened = true;
+    window.setTimeout(() => {
+      this.touchMenuJustOpened = false;
+    }, 480);
+    this.openMenuAt(x, y, { isTouch: true });
+  },
+
+  /** 处理宿主页触控代理转发来的手势（解决 iframe pointer-events:none 下首次触摸无法拖拽/长按的问题）。 */
+  handleHostTouchGesture(msg) {
+    if (!msg || this.capsuleAnimating) return;
+    if (this.captured) {
+      if (typeof this.handleHostCapsuleTouch === 'function') {
+        this.handleHostCapsuleTouch(msg);
+      }
+      return;
+    }
+    const x = Number(msg.x);
+    const y = Number(msg.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const syntheticEvent = {
+      button: 0,
+      buttons: msg.phase === 'up' || msg.phase === 'cancel' ? 0 : 1,
+      clientX: x,
+      clientY: y,
+      screenX: x,
+      screenY: y,
+      pointerId: msg.pointerId ?? 1,
+      pointerType: msg.pointerType || 'touch',
+      ctrlKey: false,
+      metaKey: false,
+      type: msg.phase === 'cancel' ? 'pointercancel' : 'pointer' + msg.phase,
+      _syntheticTouch: true,
+      preventDefault() {},
+      stopPropagation() {},
+    };
+    if (msg.phase === 'down') {
+      this.onPointerDown(syntheticEvent);
+    } else if (msg.phase === 'move') {
+      this.onPointerMove(syntheticEvent);
+    } else if (msg.phase === 'up' || msg.phase === 'cancel') {
+      this.onPointerUp(syntheticEvent);
+    } else if (msg.phase === 'contextmenu') {
+      if (this.dragState.active && !this.dragState.dragging) {
+        this.triggerTouchContextMenu(x, y);
+      } else if (!this.menuOpen && !this.touchMenuJustOpened && !this.justDragged) {
+        this.openMenuAt(x, y, { isTouch: true });
+      }
+    }
+  },
+
   onPointerDown(e) {
     // 只认左键：右键进入拖拽判定会与右键菜单打架
     if (e.button !== 0) return;
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen' || Boolean(e._syntheticTouch);
+    const isSyntheticTouch = Boolean(e._syntheticTouch);
     // 占用锁：用户点了或拖了这只宠物 = 用户接管，立刻撤掉第三方占用。这是唯一一处「渲染端 → 宿主」
     // 的锁上报——宿主看不见鼠标，而锁在它手里（/lock/release 的 force 形态）。
     // 先本地解冻再上报：等叶子往返会让宠物「点了半天才动」，而此刻 frozen 为真说明这次释放必然成功。
@@ -81,16 +199,21 @@ Object.assign(PetSprite.prototype, {
     // 收起悬浮提示：拖拽期间指针始终在身体内，不主动收提示会跟着宠物一路飘（松手后由 onPointerUp 复位）
     this.setTip(false);
     this.stopMove();
-    try {
-      this.hit.setPointerCapture(e.pointerId);
-    } catch {
-      /* 忽略捕获失败 */
+    if (!isSyntheticTouch) {
+      try {
+        this.hit.setPointerCapture(e.pointerId);
+      } catch {
+        /* 忽略捕获失败 */
+      }
     }
     // 记录按下时的指针坐标与宠物位置：桌面端窗口会逐帧移动必须用 screenX/Y；
     // 浏览器模式 iframe 固定铺满视口，直接用 clientX/Y 与 CSS 像素严格一致（不受 DPI/缩放漂移影响）。
     this.dragState = {
       active: true,
       dragging: false,
+      isTouch,
+      isSyntheticTouch,
+      pointerId: e.pointerId,
       sx: IS_BROWSER_MODE ? e.clientX : toLocal(e.screenX),
       sy: IS_BROWSER_MODE ? e.clientY : toLocal(e.screenY),
       petX: this.pos.x,
@@ -104,20 +227,31 @@ Object.assign(PetSprite.prototype, {
     this.dragState.sling = sling;
     this.dragState.anchorX = this.pos.x + this.halfW;
     this.dragState.anchorY = this.pos.y + this.halfH;
+    // 触屏长按 420ms 唤起触屏菜单（移动超出容差自动取消，与拖拽零冲突）
+    if (isTouch && IS_BROWSER_MODE) {
+      this.armTouchLongPress(e.clientX, e.clientY, (mx, my) => this.triggerTouchContextMenu(mx, my));
+    }
     // 舞台「拍平」不能在这里做：纯点击会让人物瞬移上移再落下，只有拖拽超过阈值才拍平。
   },
 
   onPointerMove(e) {
     const d = this.dragState;
     if (!d.active) return;
+    if (d.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== d.pointerId) return;
     // 阈值判定：桌面端用屏幕坐标增量，浏览器模式用视口 CSS 坐标增量
     const ptrX = IS_BROWSER_MODE ? e.clientX : toLocal(e.screenX);
     const ptrY = IS_BROWSER_MODE ? e.clientY : toLocal(e.screenY);
     const dx = ptrX - d.sx;
     const dy = ptrY - d.sy;
+    const dist = Math.hypot(dx, dy);
+    if (d.isTouch && dist > TOUCH_LONG_PRESS_SLOP) {
+      this.cancelTouchLongPress();
+    }
     if (!d.dragging) {
-      if (Math.hypot(dx, dy) < S.DRAG_THRESHOLD) return;
+      const threshold = d.isTouch ? TOUCH_DRAG_THRESHOLD : S.DRAG_THRESHOLD;
+      if (dist < threshold) return;
       d.dragging = true;
+      this.cancelTouchLongPress();
       // 真正开始拖拽才把舞台拍平（人物随光标拿起）
       this.stage.style.transform = 'none';
       // 睡觉：位置照常跟手，但不换拖拽动画——睡姿循环整段归睡觉状态机，顶掉就回不来了。
@@ -125,6 +259,7 @@ Object.assign(PetSprite.prototype, {
         this.playOnce(S.pick(this.animations.drag));
       }
       this.syncInputBusy(); // 拖拽成立：主进程兜底通道闭嘴（见 inputBusy）
+      if (IS_BROWSER_MODE) this.pushInput();
     }
     // 记录指针轨迹（速度一致；初速估算用）
     const now = performance.now();
@@ -137,17 +272,28 @@ Object.assign(PetSprite.prototype, {
 
   onPointerUp(e) {
     const d = this.dragState;
+    if (e && d.active && d.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== d.pointerId) {
+      return;
+    }
+    this.cancelTouchLongPress();
+    if (!d.active && !d.dragging) return;
     const wasDragging = d.dragging;
+    const wasTouch = Boolean(d.isTouch || (e && (e.pointerType === 'touch' || e.pointerType === 'pen')));
+    const wasSyntheticTouch = Boolean(d.isSyntheticTouch);
     d.active = false;
     d.dragging = false;
+    d.isTouch = false;
+    d.isSyntheticTouch = false;
+    d.pointerId = undefined;
     this.hit.classList.remove('dragging');
     this.stopDragFollow(); // 弹簧跟随立即停（位置定格在实时 this.pos）
     this.stage.style.transform = 'translateY(' + this.bottomPad + 'px)';
     this.syncInputBusy(); // 拖拽结束：交还给常规判定（幂等，非拖拽时多调一次不发 IPC）
-    // 提示复位：点击/拖拽期间收起，指针仍在命中区内就恢复。用 hitRect 而不是 getBoundingClientRect
-    // ——命中区是窗口坐标里的权威几何，与 onMouseMove 同源。必须留在 syncInputBusy() 之后：
+    if (IS_BROWSER_MODE) this.pushInput();
+    // 提示复位：点击/拖拽期间收起，指针仍在命中区内就恢复（触屏松手不残留悬浮提示）。用 hitRect 而不是
+    // getBoundingClientRect——命中区是窗口坐标里的权威几何，与 onMouseMove 同源。必须留在 syncInputBusy() 之后：
     // 源码守卫只扫本函数开头 400 字符找上报调用，插到前面会把上报挤出窗口。
-    if (e && Number.isFinite(e.clientX)) {
+    if (!wasTouch && e && Number.isFinite(e.clientX)) {
       const r = this.hitRect;
       const px = IS_BROWSER_MODE ? e.clientX - this.pos.x : e.clientX - this.margin.l;
       const py = IS_BROWSER_MODE ? e.clientY - this.pos.y : e.clientY - this.margin.t;
@@ -161,6 +307,9 @@ Object.assign(PetSprite.prototype, {
       const inside = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
       this.hoverBody = inside;
       this.setTip(inside);
+    } else if (wasTouch) {
+      this.hoverBody = false;
+      this.setTip(false);
     }
     if (wasDragging) {
       this.justDragged = true;
@@ -237,6 +386,9 @@ Object.assign(PetSprite.prototype, {
           window.__dshPetDebug.lastDragRelease = { x: this.pos.x, y: this.pos.y };
         }
       }
+    } else if (wasSyntheticTouch && e && e.type !== 'pointercancel' && !this.touchMenuJustOpened) {
+      // 宿主触控代理转发的短点按不会自动派发原生 click，此处显式触发点击回应动画
+      this.onClick(e);
     }
   },
 
@@ -287,9 +439,23 @@ Object.assign(PetSprite.prototype, {
     else this.pushInput(); // 浏览器模式：宿主据此决定整窗要不要继续接鼠标（拖拽中光标会跑出命中盒）
   },
 
-  /** 浏览器模式：把「忙 + 需要鼠标的矩形」一次发给宿主 */
+  /** 浏览器模式：区分「有浮层 DOM 必须由 iframe 直接接管」与「本体拖拽中」。 */
+  overlayInputOpen() {
+    return Boolean(this.menuOpen || this.chatOpen || this.todoOpen || this.balanceClickable());
+  },
+
+  /** 浏览器模式：把「忙 + 浮层态 + 需要鼠标的矩形 + 精灵球/拖拽态」一次发给宿主 */
   pushInput() {
-    postInputState({ busy: this.inputBusy(), rects: this._inputRects || [] });
+    postInputState({
+      busy: this.inputBusy(),
+      overlayOpen: this.overlayInputOpen(),
+      rects: this._inputRects || [],
+      captured: Boolean(this.captured),
+      dragging: Boolean(
+        (this.dragState && this.dragState.dragging) || (this.ballDrag && this.ballDrag.dragging),
+      ),
+      animating: Boolean(this.capsuleAnimating),
+    });
   },
 
   /**
@@ -306,14 +472,26 @@ Object.assign(PetSprite.prototype, {
     if (over === this._hoverReported) return;
     this._hoverReported = over;
     window.__dshPetDebug.hover = over;
-    postInputState({ busy: this.inputBusy(), hover: over, rects });
+    postInputState({
+      busy: this.inputBusy(),
+      overlayOpen: this.overlayInputOpen(),
+      hover: over,
+      rects,
+      captured: Boolean(this.captured),
+      dragging: Boolean(
+        (this.dragState && this.dragState.dragging) || (this.ballDrag && this.ballDrag.dragging),
+      ),
+      animating: Boolean(this.capsuleAnimating),
+    });
   },
 
   syncInputRegions() {
     const rects = [];
     // 控件矩形 = 主进程允许接收点击的区域，矩形外继续穿透。可点的余额气泡悬在余量区，不登记就点不到。
     const controls = [
-      ...document.querySelectorAll('.dsh-pet-menu-column, .dsh-pet-chat, .dsh-pet-todo, .pet-bubble.is-clickable'),
+      ...document.querySelectorAll(
+        '.dsh-pet-menu-column, .pet-touch-menu, .pet-touch-menu-backdrop, .dsh-pet-chat, .dsh-pet-todo, .pet-bubble.is-clickable',
+      ),
     ];
     // 挂载期（position() → sendBounds）会先于 bindEvents 走到这里，那时观察器还没建；
     // 矩形照算，登记留给 bindEvents 末尾那一次补报。
@@ -375,7 +553,15 @@ Object.assign(PetSprite.prototype, {
       // 浏览器模式：失去交互/失焦/移出窗口时显式归还穿透权，避免宿主 hovering 残留挡住页面点击
       this._hoverReported = false;
       window.__dshPetDebug.hover = false;
-      postInputState({ busy: false, hover: false, rects: this._inputRects || [] });
+      postInputState({
+        busy: false,
+        overlayOpen: false,
+        hover: false,
+        rects: this._inputRects || [],
+        captured: Boolean(this.captured),
+        dragging: false,
+        animating: Boolean(this.capsuleAnimating),
+      });
     }
   },
 
@@ -388,7 +574,8 @@ Object.assign(PetSprite.prototype, {
   onMouseMove(e) {
     // 拖拽态下所有按键已松开：说明 pointerup/pointercancel/lostpointercapture 全丢了，
     // 就地按松手收尾，否则 dragState.active 与 inputBusy 永久为 true（穿透永不恢复）。
-    if (this.dragState.active && e.buttons === 0) {
+    // 触屏按压期间忽略浏览器合成 mousemove（其 buttons 恒为 0），避免中断触屏拖拽。
+    if (this.dragState.active && !this.dragState.isTouch && e.buttons === 0) {
       this.onPointerUp(e);
       return;
     }
@@ -404,9 +591,9 @@ Object.assign(PetSprite.prototype, {
       this.setTip(false); // 菜单/弹窗期间提示让位，不跟浮层抢注意力
       return;
     }
-    // 精灵球拖拽期间若所有按键已松开，就地收尾防止穿透锁死
+    // 精灵球拖拽期间若所有按键已松开，就地收尾防止穿透锁死（触屏期间忽略合成 mousemove）
     if (this.ballDrag && this.ballDrag.active) {
-      if (e.buttons === 0) {
+      if (!this.ballDrag.isTouch && e.buttons === 0) {
         this.onCapsulePointerUp(e);
         return;
       }
@@ -476,8 +663,8 @@ Object.assign(PetSprite.prototype, {
     // 这里直接压当前前台那一帧：平时靠 pendingSquash 等新动画就位，这条路没有换源。
     if (this.sleeping) {
       playClickSound();
-      const front = this.front === 0 ? this.videoA : this.videoB;
-      if (front) this.startSquash(front);
+      const visual = this.activeVisualEl ? this.activeVisualEl() : this.front === 0 ? this.videoA : this.videoB;
+      if (visual) this.startSquash(visual);
       this.postSleepAction('wake');
       // 入睡过渡里被点：这次入睡作废，按普通点击播回应动画——「起来」那段不再播。
       // 先本地清状态：等叶子回来时 setSleep 会因「本来没睡」直接返回，不会插一段 end。

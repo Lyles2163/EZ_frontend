@@ -922,6 +922,8 @@ const props = withDefaults(defineProps<CrystalizedBallProps>(), {
   className: ''
 });
 
+const emit = defineEmits<{ ready: [] }>();
+
 const containerRef = useTemplateRef<HTMLDivElement>('containerRef');
 
 const base = computed(() => BALL_PRESETS[props.preset] || BALL_PRESETS.plasma);
@@ -966,13 +968,23 @@ watchEffect(() => {
 
 onMounted(() => {
   const container = containerRef.value;
-  if (!container) return;
+  if (!container) {
+    emit('ready');
+    return;
+  }
 
-  const renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+  let renderer: Renderer;
+  try {
+    renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+  } catch {
+    emit('ready');
+    return;
+  }
   const gl = renderer.gl;
   const gl2 = gl as unknown as WebGL2RenderingContext;
   if (!renderer.isWebgl2) {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
+    emit('ready');
     return;
   }
   const canvas = gl.canvas;
@@ -1228,6 +1240,7 @@ onMounted(() => {
   let introClock = 0;
   let visible = true;
   let alive = true;
+  let readyEmitted = false;
   let surge = 0;
   let stirring = 0;
   let stirEnergy = 0;
@@ -1446,6 +1459,11 @@ onMounted(() => {
     compositeUniforms.uLight.value = s.light ? 1 : 0;
     renderer.render({ scene: compositeMesh, clear: false });
 
+    if (!readyEmitted) {
+      readyEmitted = true;
+      emit('ready');
+    }
+
     const settling =
         Math.abs(target - heat.power) > 0.002 ||
         surge > 0.002 ||
@@ -1455,8 +1473,9 @@ onMounted(() => {
     if (visible && (moving || introClock < 1 || settling)) raf = requestAnimationFrame(frame);
   };
 
-  const start = () => {
-    if (raf || !visible || !alive) return;
+  const start = (forceWarmup = false) => {
+    if (raf || !alive) return;
+    if (!visible && !forceWarmup) return;
     last = performance.now();
     raf = requestAnimationFrame(frame);
   };
@@ -1533,8 +1552,9 @@ onMounted(() => {
   });
   intersectionObserver.observe(container);
 
-  wake = start;
-  resize();
+  wake = () => start(false);
+  resizePending = true;
+  start(true);
 
   cleanup = () => {
     alive = false;

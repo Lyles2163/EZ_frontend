@@ -1,8 +1,9 @@
 <!-- src/components/practice/FlashcardDeck.vue -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { formatStudyAnswer, shuffleCards } from '../../api/practice/study'
+import { difficultyText, formatStudyAnswer, shuffleCards } from '../../api/practice/study'
 import type { StudyQuestion } from '../../api/practice/types'
+import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
 import { usePracticeStore, type FlashcardPreset } from '../../stores/practice'
 import HoloCard from '../vuebits/HoloCard.vue'
@@ -39,8 +40,15 @@ const emit = defineEmits<{
 }>()
 
 const theme = useTheme()
+const { isMinimalActive } = useMinimalMode()
 const practiceStore = usePracticeStore()
 const holoRef = ref<InstanceType<typeof HoloCard> | null>(null)
+const isNarrowViewport = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false)
+
+function syncViewport(): void {
+  if (typeof window === 'undefined') return
+  isNarrowViewport.value = window.innerWidth < 768
+}
 
 const flipped = ref(false)
 const hideOptions = ref(false)
@@ -180,6 +188,24 @@ const holoBundle = computed(() => {
   })
 })
 
+const currentDiffLabel = computed(() =>
+  currentCard.value ? difficultyText(currentCard.value.difficulty) : null,
+)
+
+const currentHasChoices = computed(
+  () => Boolean(currentCard.value && (currentCard.value.type === 1 || currentCard.value.type === 2) && currentCard.value.options.length > 0),
+)
+
+/**
+ * 窄屏（<768px）、极简模式或超长题自动切换原生 HTML 翻卡视图：
+ * 避免 1200px SVG 在手机端被缩成极小字号，也确保超长题干/选项/解析完整展示不裁切。
+ */
+const useReadableHtmlCard = computed(() => {
+  if (isNarrowViewport.value || isMinimalActive.value) return true
+  if (!holoBundle.value) return false
+  return holoBundle.value.truncated || holoBundle.value.svgHeight > 1020
+})
+
 const masteredCount = computed(() =>
   props.cards.reduce((acc, c) => acc + (masteredIds.value.has(c.questionId) ? 1 : 0), 0),
 )
@@ -301,8 +327,15 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  syncViewport()
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', syncViewport, { passive: true })
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', syncViewport)
+})
 </script>
 
 <template>
@@ -322,8 +355,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </div>
 
       <div class="deck-toggles">
-        <!-- 卡片质感切换（沉静模式下自动锁定纯净黑白素面） -->
-        <div v-if="!calm" class="holo-preset-group" role="group" aria-label="卡片质感">
+        <!-- 卡片质感切换（沉静模式与原生高清阅读态下隐藏全息质感条） -->
+        <div v-if="!calm && !useReadableHtmlCard" class="holo-preset-group" role="group" aria-label="卡片质感">
           <button
             v-for="p in HOLO_PRESETS"
             :key="p.id"
@@ -337,7 +370,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             {{ p.label }}
           </button>
         </div>
-        <span v-else class="calm-card-tag">纯净无条纹 · 黑白素面</span>
+        <span v-else-if="calm" class="calm-card-tag">纯净无条纹 · 黑白素面</span>
 
         <button
           type="button"
@@ -411,10 +444,110 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </template>
     </div>
 
-    <!-- ================= 3D 翻卡主舞台（支持纯净无条纹与 WebGL 全息质感） ================= -->
+    <!-- ================= 3D 翻卡主舞台（支持原生完整阅读卡与 WebGL 全息卡） ================= -->
     <template v-else>
       <div class="holo-stage">
-        <div class="holo-pedestal">
+        <div v-if="useReadableHtmlCard" class="readable-card-wrap">
+          <article
+            class="readable-card"
+            :class="{ 'is-flipped': flipped }"
+            role="button"
+            tabindex="0"
+            :aria-pressed="flipped"
+            :aria-label="`第 ${currentCard.index} 题，点击翻转查看${flipped ? '题目正面' : '标准答案与解析'}`"
+            @click="flip"
+            @keydown.enter.prevent="flip"
+            @keydown.space.prevent="flip"
+          >
+            <template v-if="!flipped">
+              <header class="rc-head">
+                <div class="rc-pills">
+                  <span class="rc-pill">题目正面</span>
+                  <span class="rc-pill rc-pill--accent">{{ currentCard.typeName || '题目' }}</span>
+                  <span class="rc-pill rc-pill--mono">#{{ String(currentCard.index).padStart(2, '0') }}</span>
+                  <span
+                    v-if="currentDiffLabel"
+                    class="rc-pill"
+                    :class="`rc-pill--d${currentCard.difficulty}`"
+                  >
+                    {{ currentDiffLabel }}
+                  </span>
+                  <span v-if="isCurrentMastered" class="rc-pill rc-pill--accent">✓ 已记牢</span>
+                </div>
+                <span class="rc-pos">
+                  {{ currentCard.favorited ? '★ · ' : '' }}{{ safeIndex + 1 }} / {{ visibleCards.length }}
+                </span>
+              </header>
+
+              <div class="rc-body">
+                <p class="rc-stem">{{ currentCard.title }}</p>
+
+                <div v-if="currentCard.tags.length" class="rc-tags">
+                  <span v-for="t in currentCard.tags" :key="t" class="rc-tag">{{ t }}</span>
+                </div>
+
+                <div v-if="currentHasChoices && hideOptions" class="rc-hidden-box">
+                  <strong>主动回忆模式 · 选项已隐藏</strong>
+                  <span>先在脑海中回忆关键结论，再点击卡面或按 Space 翻面核对答案</span>
+                </div>
+
+                <ul v-else-if="currentHasChoices" class="rc-options">
+                  <li v-for="o in currentCard.options" :key="o.optionKey" class="rc-opt">
+                    <span class="rc-opt-key">{{ o.optionKey }}</span>
+                    <span class="rc-opt-text">{{ o.content }}</span>
+                  </li>
+                </ul>
+
+                <div v-else class="rc-prompt-box">
+                  {{
+                    currentCard.type === 3
+                      ? '判断题 · 请先判断正误，再点击卡面翻转核对解析'
+                      : currentCard.type === 4
+                        ? '填空题 · 请先回想各空关键词，再翻转核对标准答案'
+                        : '简答题 · 请先梳理核心作答要点，再翻转查看参考答案与精解'
+                  }}
+                </div>
+              </div>
+
+              <footer class="rc-foot">↻ 点击卡面或按 Space 翻转查看标准答案与解析</footer>
+            </template>
+
+            <template v-else>
+              <header class="rc-head">
+                <div class="rc-pills">
+                  <span class="rc-pill rc-pill--accent">答案与精解</span>
+                  <span class="rc-pill">{{ currentCard.typeName || '题目' }}</span>
+                </div>
+                <span class="rc-pos">
+                  #{{ String(currentCard.index).padStart(2, '0') }} · {{ safeIndex + 1 }} / {{ visibleCards.length }}
+                </span>
+              </header>
+
+              <div class="rc-body">
+                <p class="rc-stem-brief">{{ currentCard.title }}</p>
+
+                <section v-if="formattedAnswer" class="rc-answer-box">
+                  <div class="rc-sec-label">标准答案</div>
+                  <div class="rc-answer-head">{{ formattedAnswer.headline }}</div>
+                  <ul v-if="formattedAnswer.details.length" class="rc-answer-details">
+                    <li v-for="(d, idx) in formattedAnswer.details" :key="idx">{{ d }}</li>
+                  </ul>
+                </section>
+
+                <section class="rc-analysis-box">
+                  <div class="rc-sec-label">深度解析</div>
+                  <p class="rc-analysis-text">
+                    {{ currentCard.analysis?.trim() || '该题暂未补充文字解析，可结合上方标准答案与知识点标签复盘巩固。' }}
+                  </p>
+                </section>
+              </div>
+
+              <footer class="rc-foot">↻ 再次点击卡面翻回题目正面</footer>
+            </template>
+          </article>
+        </div>
+
+        <div v-else class="holo-pedestal">
           <HoloCard
             ref="holoRef"
             :class-name="isPlainCard ? 'study-holo-card study-holo-card--plain' : 'study-holo-card'"
@@ -863,6 +996,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   line-height: 1.75;
   color: var(--text-primary);
   white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .ft-answer strong {
@@ -874,10 +1009,284 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 8px;
   font-size: 14px;
   color: var(--text-secondary);
+}
+
+.ft-list li {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* ============ 原生高清完整阅读翻卡（移动端 / 极简态 / 超长题自动启用） ============ */
+.readable-card-wrap {
+  width: min(860px, 100%);
+}
+
+.readable-card {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 20px;
+  border: 1px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: var(--text-primary);
+  padding: 22px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  cursor: pointer;
+  user-select: text;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.14);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.readable-card:hover {
+  border-color: var(--p-accent);
+}
+
+.rc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--p-border);
+}
+
+.rc-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rc-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rc-pill--accent {
+  border-color: color-mix(in srgb, var(--p-accent) 40%, transparent);
+  background: var(--p-accent-soft);
+  color: var(--p-accent);
+}
+
+.rc-pill--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.rc-pill--d1 {
+  color: var(--p-correct);
+  background: rgba(34, 197, 94, 0.12);
+  border-color: transparent;
+}
+
+.rc-pill--d2 {
+  color: var(--p-pending);
+  background: rgba(245, 158, 11, 0.12);
+  border-color: transparent;
+}
+
+.rc-pill--d3 {
+  color: var(--p-wrong);
+  background: rgba(239, 68, 68, 0.12);
+  border-color: transparent;
+}
+
+.rc-pos {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.rc-stem {
+  margin: 0;
+  font-size: clamp(16px, 2.2vw, 19px);
+  font-weight: 700;
+  line-height: 1.75;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rc-stem-brief {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rc-tag {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rc-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 10px;
+}
+
+.rc-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  min-width: 0;
+}
+
+.rc-opt-key {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--p-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--p-accent) 36%, transparent);
+  color: var(--p-accent);
+  margin-top: 1px;
+}
+
+.rc-opt-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rc-hidden-box,
+.rc-prompt-box {
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px dashed var(--p-border-strong);
+  background: var(--p-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.rc-hidden-box strong {
+  color: var(--p-accent);
+}
+
+.rc-answer-box,
+.rc-analysis-box {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--p-border);
+  background: var(--p-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rc-answer-box {
+  border-color: color-mix(in srgb, var(--p-accent) 36%, var(--p-border));
+  background: color-mix(in srgb, var(--p-accent) 8%, var(--p-surface-2));
+}
+
+.rc-sec-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--p-accent);
+}
+
+.rc-analysis-box .rc-sec-label {
+  color: var(--text-muted);
+}
+
+.rc-answer-head {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-primary);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rc-answer-details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rc-analysis-text {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rc-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--p-border);
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .kbd-legend {
@@ -968,6 +1377,58 @@ kbd {
 @media (max-width: 900px) {
   .action-dock {
     justify-content: center;
+  }
+}
+
+@media (max-width: 767px) {
+  .deck-bar {
+    gap: 8px 10px;
+  }
+  .deck-toggles {
+    width: 100%;
+  }
+  .holo-preset-group {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .holo-preset-group::-webkit-scrollbar {
+    display: none;
+  }
+  .readable-card {
+    padding: 16px 16px 14px;
+    border-radius: 16px;
+    gap: 13px;
+  }
+  .rc-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .action-dock {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .dock-nav-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .dock-nav-group .nav-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .dock-nav-group .nav-btn kbd {
+    display: none;
+  }
+  .dock-mark-group {
+    width: 100%;
+    justify-content: center;
+  }
+  .fulltext-drawer {
+    padding: 14px 16px;
+  }
+  .kbd-legend {
+    display: none;
   }
 }
 

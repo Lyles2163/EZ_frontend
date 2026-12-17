@@ -19,14 +19,11 @@ import { useChat } from '../../composables/useChat'
 import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
-import { requestTurnstileToken } from '../../composables/useTurnstileModal'
 
 const theme = useTheme()
 const { isMinimalActive } = useMinimalMode()
 const chat = useChat()
 const { reload: reloadPracticeSubjects } = useSubjects()
-
-let pendingTurnstileToken: string | null = null
 
 // useChat 返回的是「装着 ref 的普通对象」：模板里只有顶层 ref 会自动解构，
 // chat.messages 是嵌套属性，所以一次性解构出来用，避免 .value 与不解构混写。
@@ -217,29 +214,7 @@ const promptPlaceholder = computed(() => {
     : '输入你想围绕这份文档提问的内容，或直接回车总结重点…'
 })
 
-const verifyBeforeSend = async (): Promise<boolean> => {
-  const cfToken = await requestTurnstileToken({
-    action: 'ai-chat',
-    title: 'AI 对话安全验证',
-    subtitle: '完成人机验证后弹窗将自动关闭并发送消息',
-  })
-  if (!cfToken) return false
-  pendingTurnstileToken = cfToken
-  return true
-}
-
 const send = async (text: string, detail: PromptBarSendDetail): Promise<void> => {
-  let cfToken = pendingTurnstileToken
-  pendingTurnstileToken = null
-  if (!cfToken) {
-    cfToken = await requestTurnstileToken({
-      action: 'ai-chat',
-      title: 'AI 对话安全验证',
-      subtitle: '完成人机验证后弹窗将自动关闭并发送消息',
-    })
-    if (!cfToken) return
-  }
-
   if (pendingFile.value) {
     const fileToProcess = pendingFile.value
     const modeToRun = fileMode.value
@@ -257,7 +232,6 @@ const send = async (text: string, detail: PromptBarSendDetail): Promise<void> =>
       targetSubjectId: Number.isFinite(sid) ? sid : null,
       newSubjectName: subjectNameToUse || undefined,
       maxQuestions: maxQ,
-      turnstileToken: cfToken,
     })
     scrollToEnd()
     if (committed) {
@@ -265,35 +239,13 @@ const send = async (text: string, detail: PromptBarSendDetail): Promise<void> =>
     }
     return
   }
-  await chat.send(text, detail.model?.key, detail.effort, cfToken)
+  await chat.send(text, detail.model?.key, detail.effort)
   scrollToEnd()
 }
 
 const sendStarter = async (prompt: string): Promise<void> => {
   if (sending.value) return
   await send(prompt, { attachments: [] })
-}
-
-const onRetry = async (): Promise<void> => {
-  if (sending.value) return
-  const cfToken = await requestTurnstileToken({
-    action: 'ai-chat',
-    title: 'AI 对话安全验证',
-    subtitle: '完成人机验证后弹窗将自动关闭并重新发送',
-  })
-  if (!cfToken) return
-  await chat.retry(cfToken)
-}
-
-const onRegenerate = async (): Promise<void> => {
-  if (sending.value) return
-  const cfToken = await requestTurnstileToken({
-    action: 'ai-chat',
-    title: 'AI 对话安全验证',
-    subtitle: '完成人机验证后弹窗将自动关闭并重新生成回答',
-  })
-  if (!cfToken) return
-  await chat.regenerate(cfToken)
 }
 
 const attach = (sourceKey?: string): string[] => {
@@ -496,8 +448,8 @@ onMounted(() => {
             :key="turn.key"
             :turn="turn"
             :is-latest-assistant="idx === lastAssistantIndex"
-            @retry="onRetry"
-            @regenerate="onRegenerate"
+            @retry="chat.retry"
+            @regenerate="chat.regenerate"
           />
         </div>
       </div>
@@ -629,7 +581,6 @@ onMounted(() => {
             :default-model="defaultModel"
             :efforts="barEfforts"
             :default-effort="defaultEffort"
-            :on-before-send="verifyBeforeSend"
             :on-attach="attach"
             :on-dictate="dictate"
             :background="isMinimalActive ? (theme === 'dark' ? '#18191d' : '#ffffff') : promptColors.background"
@@ -1108,6 +1059,8 @@ onMounted(() => {
   gap: 6px;
   font-size: 12px;
   color: var(--text-muted);
+  max-width: 100%;
+  min-width: 0;
 }
 
 .dock-select,
@@ -1121,11 +1074,14 @@ onMounted(() => {
   font: inherit;
   font-size: 12.5px;
   outline: none;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .dock-input {
-  flex: 1;
-  min-width: 170px;
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .dock-select:focus,
@@ -1340,6 +1296,24 @@ onMounted(() => {
 
   .hero-inner {
     gap: 14px;
+  }
+
+  .file-mode-switch {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .dock-field {
+    width: 100%;
+  }
+
+  .dock-select {
+    flex: 1;
+  }
+
+  .dock-input {
+    width: 100%;
+    flex: 1 1 100%;
   }
 }
 </style>

@@ -21,6 +21,7 @@ export type EnvName = 'develop' | 'product'
  * ▼ 只需修改这里即可直接切换全项目配置：'develop' | 'product'
  */
 export const ACTIVE_ENV: EnvName = 'develop'
+// export const ACTIVE_ENV: EnvName = 'product'
 
 export interface EnvProfile {
   /** 环境标识 */
@@ -47,6 +48,8 @@ export interface EnvProfile {
   readonly previewPort: number
   /** 是否启用桌宠挂件（true 开启 / false 关闭） */
   readonly petEnabled: boolean
+  /** 是否启用 Cloudflare Turnstile 人机验证弹窗（纯 IP 直连或不用 Cloudflare 时设 false） */
+  readonly turnstileEnabled: boolean
   /** Cloudflare Turnstile 公开站点密钥（仅公钥 Site Key，严禁写入 Secret Key） */
   readonly turnstileSiteKey: string
   /** 构建产物是否生成 SourceMap */
@@ -66,18 +69,19 @@ export const ENV_CONFIG: Record<EnvName, EnvProfile> = {
     devPort: 5173,
     previewPort: 4173,
     petEnabled: true,
+    turnstileEnabled: true,
     // Cloudflare 官方本地测试密钥（始终静默通过，避免 localhost 触发 110200）
     // 测试失败态可临时改 2x00000000000000000000AB；测试交互勾选框可改 3x00000000000000000000FF
     turnstileSiteKey: '1x00000000000000000000AA',
     sourcemap: true,
   },
 
-  /** 线上生产环境（服务器 103.236.98.145 / 域名 ezupwork.cn） */
+  /** 线上生产环境（服务器 103.236.98.145 / 域名 ezupwork.l2.ink） */
   product: {
     env: 'product',
-    publicOrigin: 'https://ezupwork.cn',
+    publicOrigin: 'https://ezupwork.l2.ink',
     serverHost: '103.236.98.145',
-    domain: 'ezupwork.cn',
+    domain: 'ezupwork.l2.ink',
     apiBase: '/gw',
     // 本地切到 product 联调时，/gw 原样转发到线上 Nginx 的 /gw/
     gwTarget: 'http://103.236.98.145',
@@ -85,8 +89,11 @@ export const ENV_CONFIG: Record<EnvName, EnvProfile> = {
     devPort: 5173,
     previewPort: 4173,
     petEnabled: true,
-    // Cloudflare Turnstile 正式站点密钥（需在 Cloudflare Hostname Management 放行 ezupwork.cn）
-    turnstileSiteKey: '0x4AAAAAAGwv91QVvq6cLBYa',
+    // 线上域名（https://ezupwork.l2.ink）已启用 HTTPS，开启 Turnstile 弹窗验证；
+    // 纯 IP 备用地址访问时由 turnstile.ts 自动旁路，避免触发 110200 站点密钥无效
+    turnstileEnabled: true,
+    // Cloudflare Turnstile 正式站点密钥（需在 Cloudflare Hostname Management 放行 ezupwork.l2.ink）
+    turnstileSiteKey: '0x4AAAAAAGwv9IQVvq6cLBYa',
     sourcemap: false,
   },
 }

@@ -78,6 +78,74 @@ function resolveScaleForPreset(preset) {
   const key = normalizeSizePreset(preset) || 'md';
   return { preset: key, scale: PET_SIZE_PRESETS[key] };
 }
+/**
+ * 浏览器内嵌模式响应式画框宽度：
+ * - 桌面宽屏（≥1024px 且高度 ≥640px）完全保持 `baseSize * presetScale` 原值不变；
+ * - 手机（≤480px）按视口宽约 48% 收口中档（人物本体占屏宽约 18%），避免挡住整块屏幕；
+ * - 平板（480px~1024px）平滑线性过渡，且横屏/矮屏额外受视口高度 42% 约束；
+ * - 小 / 中 / 大三档始终保持清晰递增比例，并设可读下限 110px。
+ */
+function resolveResponsivePetSize(baseSize, presetScale, viewportW, viewportH) {
+  const rawDesktop = Math.max(130, Math.round(baseSize * presetScale));
+  if (!IS_BROWSER) return baseSize;
+  const w = Number.isFinite(viewportW) && viewportW > 0 ? viewportW : window.innerWidth || 1440;
+  const h = Number.isFinite(viewportH) && viewportH > 0 ? viewportH : window.innerHeight || 900;
+  if (w >= 1024 && h >= 640) return rawDesktop;
+  const mdBase = baseSize * PET_SIZE_PRESETS.md;
+  let mdCap;
+  if (w <= 480) {
+    mdCap = w * 0.48;
+  } else if (w < 1024) {
+    const t = (w - 480) / (1024 - 480);
+    mdCap = 480 * 0.48 + t * (mdBase - 480 * 0.48);
+  } else {
+    mdCap = mdBase;
+  }
+  const mdEffective = Math.min(mdBase, mdCap, h * 0.42);
+  const ratio = presetScale / PET_SIZE_PRESETS.md;
+  const maxStage = Math.min(rawDesktop, Math.round(w * 0.72), Math.round(h * 0.62));
+  return Math.max(110, Math.min(maxStage, Math.round(mdEffective * ratio)));
+}
+/** 判定当前环境是否偏好触控交互（手机 / 平板 / 粗指针设备）。 */
+function isCoarseTouchEnvironment() {
+  if (!IS_BROWSER) return false;
+  try {
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+  } catch {
+    /* 忽略不支持 matchMedia 的环境 */
+  }
+  const ua = (navigator && navigator.userAgent) || '';
+  return /Android|iPhone|iPad|iPod|HarmonyOS|OpenHarmony|Mobile|Tablet/i.test(ua);
+}
+/**
+ * 判定当前浏览器是否容易出现 `<video>` VP9-alpha 丢透明或原生视频层垫黑底：
+ * - 所有移动端浏览器（华为/鸿蒙、小米、夸克、UC、微信 X5、Android WebView、iOS/iPadOS）
+ * - Safari / Apple WebKit（含 macOS Safari）
+ * - 粗指针触屏设备
+ * 这些环境首帧即走 Canvas 透明舞台（探针再区分纯 blit 与黑底抠像），避免闪出黑框；
+ * 桌面 Chromium / Firefox 保持零开销原生 `<video>`，仅在首帧探针实测发现黑底时自动兜底切到抠像。
+ */
+function shouldPreferCanvasStage() {
+  if (!IS_BROWSER) return false;
+  const ua = (navigator && navigator.userAgent) || '';
+  if (
+    /Android|iPhone|iPad|iPod|HarmonyOS|OpenHarmony|HMSCore|HuaweiBrowser|HBPC|Mobile|Tablet|MQQBrowser|MicroMessenger|UCBrowser|Quark|MiuiBrowser|SamsungBrowser/i.test(
+      ua,
+    )
+  ) {
+    return true;
+  }
+  if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox|Electron/i.test(ua)) {
+    return true;
+  }
+  if (navigator && navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua)) {
+    return true;
+  }
+  return isCoarseTouchEnvironment();
+}
+function getCapsuleSizePx() {
+  return IS_BROWSER && VIEW && VIEW.w > 0 && VIEW.w < 640 ? 50 : 58;
+}
 const VIEW_SCREEN = {
   x: Number(params.get('workAreaX') || 0),
   y: Number(params.get('workAreaY') || 0),
@@ -191,6 +259,13 @@ function postInputState(payload) {
   } catch {
     /* 宿主收不到（极端沙箱）：桌宠退回整屏拦截的老行为 */
   }
+}
+/** 仅在浏览器内嵌首帧真正出画（或胶囊落位 / 服务不可用兜底）后通知宿主桌宠就绪，只发一次。 */
+let hostPetReadySent = false;
+function notifyHostPetReady(reason) {
+  if (hostPetReadySent || !IS_BROWSER_MODE) return;
+  hostPetReadySent = true;
+  postInputState({ action: 'pet-ready', reason: reason || 'ready' });
 }
 /** 浏览器模式（被 EZ_frontend 的 iframe 托管）：API 经 vite 代理 /pet -> http://127.0.0.1:3080，
  *  用同源相对路径避开跨域；桌面端仍走 ORIGIN + '/dsh-pet-7340'。 */

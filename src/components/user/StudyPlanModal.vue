@@ -1241,7 +1241,13 @@ onBeforeUnmount(() => {
 
 .check-add-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.check-add-row .ctrl {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .mini-btn {
@@ -1388,8 +1394,8 @@ onBeforeUnmount(() => {
 }
 
 .deadline-field {
-  flex: 1;
-  min-width: 220px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .datetime-ctrl {
@@ -1726,7 +1732,7 @@ onBeforeUnmount(() => {
 
 .review-blocks {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -1897,6 +1903,9 @@ onBeforeUnmount(() => {
   }
   .eval-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .rate-presets {
+    flex-wrap: wrap;
   }
   .archive-item {
     flex-direction: column;

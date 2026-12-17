@@ -557,12 +557,6 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-height: 680px) {
-  .scroll-cue-wrap {
-    margin-top: 0;
-  }
-}
-
 @media (max-width: 767px) {
   .scroll-cue-wrap {
     margin-top: clamp(-54px, -6vh, -32px);
@@ -592,6 +586,12 @@ onBeforeUnmount(() => {
   .footer-phone-row__num {
     margin: 0;
     font-size: 16px;
+  }
+}
+
+@media (max-height: 680px) {
+  .scroll-cue-wrap {
+    margin-top: 0;
   }
 }
 

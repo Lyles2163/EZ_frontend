@@ -587,8 +587,14 @@ const specularProps = computed(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.minimal-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .minimal-nav-btn {
@@ -824,6 +830,10 @@ const specularProps = computed(() => {
 .mobile-drawer {
   width: 100%;
   max-width: 420px;
+  max-height: calc(100vh - 88px);
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 16px;
   border: 1px solid var(--glass-border-strong);
   background: var(--bg-elevated);
@@ -892,6 +902,7 @@ const specularProps = computed(() => {
   appearance: none;
   flex: 1 1 calc(50% - 4px);
   min-width: 120px;
+  max-width: 100%;
   padding: 9px 12px;
   border-radius: 9px;
   border: 1px solid var(--glass-border-strong);
@@ -901,6 +912,9 @@ const specularProps = computed(() => {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobile-tool-btn.is-primary {
@@ -943,8 +957,13 @@ const specularProps = computed(() => {
     gap: 5px;
   }
   .minimal-toggle {
-    padding: 0 9px;
+    width: 34px;
+    padding: 0;
+    justify-content: center;
     font-size: 12px;
+  }
+  .minimal-toggle-text {
+    display: none;
   }
   .minimal-nav-btn {
     padding: 0 9px;

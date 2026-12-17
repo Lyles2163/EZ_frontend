@@ -53,7 +53,6 @@ export interface UploadForm {
   title?: string
   book?: string
   subjectId?: number
-  turnstileToken?: string
 }
 
 /** 后端 rag.ingest.allowed-extensions 的默认值，前端用来限制选择器与预校验 */
@@ -93,7 +92,6 @@ export const uploadDocument = (form: UploadForm): Promise<RagDoc> => {
   return request<RagDoc>('/ai/kb/documents', {
     rawBody: fd,
     timeoutMs: 300_000,
-    turnstileToken: form.turnstileToken,
   })
 }
 

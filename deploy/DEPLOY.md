@@ -63,7 +63,7 @@ export const ACTIVE_ENV: EnvName = 'develop' // 改为 'product' 立即切换线
    - Nginx（`sudo apt install -y nginx` 或 `dnf install -y nginx`）
    - Node.js `>= 22.12.0`（供 `pet-server` 与 `ez-pet-proxy` 运行）
 4. **Cloudflare Turnstile 白名单**：
-   - 登录 Cloudflare Dashboard → **Turnstile** → 对应站点密钥（`0x4AAAAAAGwv91QVvq6cLBYa`）→ **Hostname Management** → 添加 `ezupwork.cn`（添加根域名后会自动覆盖 `www.ezupwork.cn`）。
+   - 登录 Cloudflare Dashboard → **Turnstile** → 对应站点密钥（`0x4AAAAAAGwv9IQVvq6cLBYa`）→ **Hostname Management** → 添加 `ezupwork.l2.ink`（或 `ezupwork.cn`）。
    - 后端 Spring Boot / Nacos 配置中填入对应的 **Secret Key**（前端绝不保存 Secret Key）。
 
 ### 3.2 Windows 本地打包并上传

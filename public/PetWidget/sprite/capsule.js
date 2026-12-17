@@ -8,10 +8,14 @@
  */
 'use strict';
 
-const CAPSULE_SIZE = 58;
-const CAPSULE_HALF = CAPSULE_SIZE / 2;
 const CAPSULE_EDGE_PAD = 14;
 const CAPSULE_DRAG_THRESHOLD = 4;
+const CAPSULE_TOUCH_DRAG_THRESHOLD = 8;
+const CAPSULE_DOUBLE_TAP_MS = 360;
+
+function currentCapsuleSize() {
+  return typeof getCapsuleSizePx === 'function' ? getCapsuleSizePx() : 58;
+}
 
 const CAPSULE_SVG_MARKUP =
   '<svg class="pet-capsule-svg" viewBox="0 0 64 64" aria-hidden="true">' +
@@ -82,10 +86,11 @@ const CAPSULE_SVG_MARKUP =
 const CAPSULE_PARTICLE_COLORS = ['#7dd3fc', '#ffffff', '#93c5fd', '#fef08a', '#c4b5fd'];
 
 function clampCapsuleCenter(cx, cy) {
-  const minX = CAPSULE_HALF + CAPSULE_EDGE_PAD;
-  const maxX = Math.max(minX, VIEW.w - CAPSULE_HALF - CAPSULE_EDGE_PAD);
-  const minY = CAPSULE_HALF + CAPSULE_EDGE_PAD;
-  const maxY = Math.max(minY, VIEW.h - CAPSULE_HALF - CAPSULE_EDGE_PAD);
+  const half = currentCapsuleSize() / 2;
+  const minX = half + CAPSULE_EDGE_PAD;
+  const maxX = Math.max(minX, VIEW.w - half - CAPSULE_EDGE_PAD);
+  const minY = half + CAPSULE_EDGE_PAD;
+  const maxY = Math.max(minY, VIEW.h - half - CAPSULE_EDGE_PAD);
   return {
     x: Math.round(Math.min(maxX, Math.max(minX, cx))),
     y: Math.round(Math.min(maxY, Math.max(minY, cy))),
@@ -162,6 +167,8 @@ Object.assign(PetSprite.prototype, {
     this.ballDrag = {
       active: false,
       dragging: false,
+      isTouch: false,
+      isSyntheticTouch: false,
       pointerId: null,
       sx: 0,
       sy: 0,
@@ -174,6 +181,8 @@ Object.assign(PetSprite.prototype, {
       tilt: 0,
     };
     this.ballJustDragged = false;
+    this.ballLastTapAt = 0;
+    this.ballTipFlashTimer = null;
     this.ballEl = null;
     this.ballBodyEl = null;
     this.ballTipEl = null;
@@ -182,9 +191,10 @@ Object.assign(PetSprite.prototype, {
 
     const el = document.createElement('div');
     el.className = 'pet-capsule';
+    el.style.setProperty('--capsule-size', currentCapsuleSize() + 'px');
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
-    el.setAttribute('aria-label', '星海精灵球（可拖动，双击或右键显示桌宠）');
+    el.setAttribute('aria-label', '星海精灵球（可拖动，双击或长按显示桌宠）');
 
     const body = document.createElement('div');
     body.className = 'pet-capsule-body';
@@ -192,7 +202,7 @@ Object.assign(PetSprite.prototype, {
 
     const tip = document.createElement('div');
     tip.className = 'pet-capsule-tip';
-    tip.textContent = '双击或右键显示桌宠';
+    tip.textContent = isCoarseTouchEnvironment() ? '双击或长按显示桌宠' : '双击或右键显示桌宠';
     tip.setAttribute('aria-hidden', 'true');
 
     el.appendChild(body);
@@ -275,13 +285,16 @@ Object.assign(PetSprite.prototype, {
   },
 
   placeCapsuleAt(cx, cy, persist) {
+    const size = currentCapsuleSize();
+    const half = size / 2;
     const pt = clampCapsuleCenter(cx, cy);
     this.ballPos = pt;
     if (this.ballEl) {
-      this.ballEl.style.left = Math.round(pt.x - CAPSULE_HALF) + 'px';
-      this.ballEl.style.top = Math.round(pt.y - CAPSULE_HALF) + 'px';
+      this.ballEl.style.setProperty('--capsule-size', size + 'px');
+      this.ballEl.style.left = Math.round(pt.x - half) + 'px';
+      this.ballEl.style.top = Math.round(pt.y - half) + 'px';
       if (this.ballTipEl) {
-        this.ballTipEl.classList.toggle('is-below', pt.y < CAPSULE_SIZE + 44);
+        this.ballTipEl.classList.toggle('is-below', pt.y < size + 44);
       }
     }
     if (persist) writeSavedCapsuleRatio(pt.x, pt.y);
@@ -324,6 +337,7 @@ Object.assign(PetSprite.prototype, {
     this.renderBubble();
     if (this.videoA) this.videoA.pause();
     if (this.videoB) this.videoB.pause();
+    if (typeof this.stopCanvasLoop === 'function') this.stopCanvasLoop();
   },
 
   /** 释放后恢复视频播放与空闲动画链（兼容刷新直达精灵球后首次释放，直接拉起首个动画帧）。 */
@@ -342,6 +356,7 @@ Object.assign(PetSprite.prototype, {
     }
     const p = frontEl.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
+    if (typeof this.syncCanvasLoopState === 'function') this.syncCanvasLoopState();
     if (preloadOnly) return;
     if (this.sleeping && this.sleepSet && this.sleepPhase === 'loop') return;
     if (this.animations.clicks && this.animations.clicks.length) {
@@ -613,12 +628,15 @@ Object.assign(PetSprite.prototype, {
   stopCapsuleDrag() {
     const bd = this.ballDrag;
     if (!bd) return;
+    if (typeof this.cancelTouchLongPress === 'function') this.cancelTouchLongPress();
     if (bd.raf !== null) {
       cancelAnimationFrame(bd.raf);
       bd.raf = null;
     }
     bd.active = false;
     bd.dragging = false;
+    bd.isTouch = false;
+    bd.isSyntheticTouch = false;
     bd.pointerId = null;
     bd.tilt = 0;
     if (this.ballEl) {
@@ -627,14 +645,56 @@ Object.assign(PetSprite.prototype, {
     }
   },
 
+  flashCapsuleTip() {
+    if (!this.ballEl) return;
+    if (this.ballTipFlashTimer !== null) window.clearTimeout(this.ballTipFlashTimer);
+    this.ballEl.classList.add('is-tip-flash');
+    this.ballTipFlashTimer = window.setTimeout(() => {
+      this.ballTipFlashTimer = null;
+      if (this.ballEl) this.ballEl.classList.remove('is-tip-flash');
+    }, 1800);
+  },
+
+  /** 接收宿主页触控代理转发给精灵球的手势（支持拖拽、双击释放与长按菜单）。 */
+  handleHostCapsuleTouch(msg) {
+    if (this.capsuleState !== 'captured') return;
+    const x = Number(msg.x);
+    const y = Number(msg.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const ev = {
+      button: 0,
+      buttons: msg.phase === 'up' || msg.phase === 'cancel' ? 0 : 1,
+      clientX: x,
+      clientY: y,
+      pointerId: msg.pointerId ?? 1,
+      pointerType: msg.pointerType || 'touch',
+      type: msg.phase === 'cancel' ? 'pointercancel' : 'pointer' + msg.phase,
+      _syntheticTouch: true,
+      preventDefault() {},
+      stopPropagation() {},
+    };
+    if (msg.phase === 'down') this.onCapsulePointerDown(ev);
+    else if (msg.phase === 'move') this.onCapsulePointerMove(ev);
+    else if (msg.phase === 'up' || msg.phase === 'cancel') this.onCapsulePointerUp(ev);
+    else if (msg.phase === 'contextmenu') {
+      if (this.ballDrag && this.ballDrag.dragging) return;
+      this.stopCapsuleDrag();
+      this.openCapsuleMenuAt(x, y, { isTouch: true });
+    }
+  },
+
   onCapsulePointerDown(e) {
     if (this.capsuleState !== 'captured' || e.button !== 0) return;
     e.preventDefault();
     this.closeMenu();
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen' || Boolean(e._syntheticTouch);
+    const isSyntheticTouch = Boolean(e._syntheticTouch);
     const pt = this.ballPos || this.getDefaultCapsuleCenter();
     const bd = this.ballDrag;
     bd.active = true;
     bd.dragging = false;
+    bd.isTouch = isTouch;
+    bd.isSyntheticTouch = isSyntheticTouch;
     bd.pointerId = e.pointerId;
     bd.sx = e.clientX;
     bd.sy = e.clientY;
@@ -646,12 +706,25 @@ Object.assign(PetSprite.prototype, {
     bd.tilt = 0;
     this.ballJustDragged = false;
     if (this.ballEl) {
-      this.ballEl.classList.remove('is-gliding', 'is-landed');
-      try {
-        this.ballEl.setPointerCapture(e.pointerId);
-      } catch {
-        /* 合成事件无 pointerId 时忽略 */
+      this.ballEl.classList.remove('is-gliding', 'is-landed', 'is-tip-flash');
+      if (!isSyntheticTouch) {
+        try {
+          this.ballEl.setPointerCapture(e.pointerId);
+        } catch {
+          /* 合成事件无 pointerId 时忽略 */
+        }
       }
+    }
+    if (isTouch && typeof this.armTouchLongPress === 'function') {
+      this.armTouchLongPress(e.clientX, e.clientY, (mx, my) => {
+        if (!this.ballDrag || !this.ballDrag.active || this.ballDrag.dragging) return;
+        this.stopCapsuleDrag();
+        this.ballMenuJustOpened = true;
+        window.setTimeout(() => {
+          this.ballMenuJustOpened = false;
+        }, 480);
+        this.openCapsuleMenuAt(mx, my, { isTouch: true });
+      });
     }
     this.setInteractive(true);
     this.syncInputBusy();
@@ -660,12 +733,20 @@ Object.assign(PetSprite.prototype, {
   onCapsulePointerMove(e) {
     const bd = this.ballDrag;
     if (!bd || !bd.active) return;
+    if (bd.pointerId !== null && e.pointerId !== undefined && e.pointerId !== bd.pointerId) return;
     const dx = e.clientX - bd.sx;
     const dy = e.clientY - bd.sy;
+    const dist = Math.hypot(dx, dy);
+    if (bd.isTouch && dist > CAPSULE_TOUCH_DRAG_THRESHOLD && typeof this.cancelTouchLongPress === 'function') {
+      this.cancelTouchLongPress();
+    }
     if (!bd.dragging) {
-      if (Math.hypot(dx, dy) < CAPSULE_DRAG_THRESHOLD) return;
+      const threshold = bd.isTouch ? CAPSULE_TOUCH_DRAG_THRESHOLD : CAPSULE_DRAG_THRESHOLD;
+      if (dist < threshold) return;
       bd.dragging = true;
+      if (typeof this.cancelTouchLongPress === 'function') this.cancelTouchLongPress();
       if (this.ballEl) this.ballEl.classList.add('is-dragging');
+      this.pushInput();
     }
     const vx = e.clientX - bd.lastX;
     bd.lastX = e.clientX;
@@ -690,8 +771,10 @@ Object.assign(PetSprite.prototype, {
     if (!bd || !bd.active) return;
     if (e && bd.pointerId !== null && e.pointerId !== undefined && e.pointerId !== bd.pointerId) return;
     const wasDragging = bd.dragging;
+    const wasTouch = bd.isTouch;
+    const wasSyntheticTouch = bd.isSyntheticTouch;
     const pid = bd.pointerId;
-    if (this.ballEl && pid !== null) {
+    if (!wasSyntheticTouch && this.ballEl && pid !== null) {
       try {
         if (this.ballEl.hasPointerCapture && this.ballEl.hasPointerCapture(pid)) {
           this.ballEl.releasePointerCapture(pid);
@@ -712,6 +795,16 @@ Object.assign(PetSprite.prototype, {
         void this.ballEl.offsetWidth;
         this.ballEl.classList.add('is-landed');
       }
+    } else if (wasTouch && e && e.type !== 'pointercancel' && !this.ballMenuJustOpened) {
+      // 触屏双击释放桌宠；单击闪现提示让用户明确交互方式
+      const now = performance.now();
+      if (now - this.ballLastTapAt <= CAPSULE_DOUBLE_TAP_MS) {
+        this.ballLastTapAt = 0;
+        this.releaseFromCapsule();
+      } else {
+        this.ballLastTapAt = now;
+        this.flashCapsuleTip();
+      }
     }
     this.syncInputBusy();
     this.syncInputRegions();
@@ -725,26 +818,27 @@ Object.assign(PetSprite.prototype, {
     this.releaseFromCapsule();
   },
 
-  onCapsuleContextMenu(e) {
+  openCapsuleMenuAt(x, y, opts) {
     if (this.capsuleState !== 'captured') return;
-    if (this.ballDrag && this.ballDrag.dragging) return;
-    e.preventDefault();
-    e.stopPropagation();
     if (this.menuOpen) this.closeMenu();
 
     const tree = [
       { label: '显示桌宠', action: 'show-pet' },
       { label: '回到初始位置', action: 'ball-home' },
     ];
+    const useTouchMenu =
+      IS_BROWSER_MODE && (Boolean(opts && opts.isTouch) || isCoarseTouchEnvironment() || VIEW.w < 680);
     this.menuOpen = true;
+    this.menuIsTouch = useTouchMenu;
     if (this.ballEl) this.ballEl.classList.add('is-menu-open');
     this.setInteractive(true);
     this.syncInputBusy();
     window.__dshPetDebug.menuOpen = true;
-    const m = S.mountContextMenu({
+    const mountOpts = {
       tree,
-      x: e.clientX,
-      y: e.clientY,
+      x: Number.isFinite(x) ? x : (this.ballPos ? this.ballPos.x : VIEW.w / 2),
+      y: Number.isFinite(y) ? y : (this.ballPos ? this.ballPos.y : VIEW.h / 2),
+      title: '星海精灵球',
       clamp: this.visibleClampRect(),
       onAction: (leaf) => {
         this.closeMenu();
@@ -759,14 +853,27 @@ Object.assign(PetSprite.prototype, {
       },
       onClose: () => {
         this.menuOpen = false;
+        this.menuIsTouch = false;
+        this.menuClose = null;
         if (this.ballEl) this.ballEl.classList.remove('is-menu-open');
         window.__dshPetDebug.menuOpen = false;
         this.syncInputBusy();
         if (!this.inputBusy()) this.setInteractive(false);
       },
-    });
+    };
+    const m = useTouchMenu ? mountTouchMenu(mountOpts) : S.mountContextMenu(mountOpts);
     this.menuClose = m.close;
     this.syncInputRegions();
+  },
+
+  onCapsuleContextMenu(e) {
+    if (this.capsuleState !== 'captured') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (this.ballDrag && this.ballDrag.dragging) return;
+    if (this.ballMenuJustOpened) return;
+    if (this.ballDrag && this.ballDrag.active) this.stopCapsuleDrag();
+    this.openCapsuleMenuAt(e.clientX, e.clientY, { isTouch: isCoarseTouchEnvironment() });
   },
 
   capsuleGoHome() {
@@ -785,6 +892,10 @@ Object.assign(PetSprite.prototype, {
 
   disposeCapsule() {
     this.capsuleToken++;
+    if (this.ballTipFlashTimer !== null) {
+      window.clearTimeout(this.ballTipFlashTimer);
+      this.ballTipFlashTimer = null;
+    }
     this.clearCapsuleTimers();
     this.stopCapsuleDrag();
     if (this.ballEl) {

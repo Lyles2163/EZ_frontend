@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ElectricLogo from '../vuebits/ElectricLogo.vue'
+import { useHomeReadiness } from '../../composables/useHomeReadiness'
 import type { Theme } from '../../composables/useTheme'
 import {
   SHOWCASE_ACTS,
@@ -10,7 +11,7 @@ import {
   getShowcaseThemePalette,
 } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
-import { useLazyMount } from './useViewportActivation'
+import { useSectionVisibility } from './useViewportActivation'
 
 const props = defineProps<{
   theme: Theme
@@ -19,11 +20,9 @@ const props = defineProps<{
 const router = useRouter()
 const act = SHOWCASE_ACTS[3]!
 const sectionRef = ref<HTMLElement | null>(null)
-const { mountStage, revealed } = useLazyMount(sectionRef, {
-  preMountMargin: '780px 0px',
-  resetOnExit: false,
-  staggerCount: 1,
-})
+const revealed = useSectionVisibility(sectionRef)
+const homeReadiness = useHomeReadiness()
+homeReadiness?.register('act-workflow-electric-logo')
 useAppleScrollReveal(sectionRef, WORKFLOW_STEPS.length)
 
 const activeStepIndex = ref(0)
@@ -142,7 +141,6 @@ onBeforeUnmount(() => {
             <div class="electric-orbit" aria-hidden="true" />
             <div class="electric-aura" aria-hidden="true" />
             <ElectricLogo
-              v-if="mountStage >= 1"
               :src="activeLogoSrc"
               :color="electricColor"
               :glow-color="electricGlow"
@@ -155,6 +153,8 @@ onBeforeUnmount(() => {
               :arcs="1"
               :speed="2.1"
               :interactive="true"
+              :intro="false"
+              @ready="homeReadiness?.markReady('act-workflow-electric-logo')"
             />
           </div>
 

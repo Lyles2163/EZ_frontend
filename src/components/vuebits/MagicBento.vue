@@ -609,6 +609,8 @@ const props = withDefaults(defineProps<MagicBentoProps>(), {
   style: undefined
 });
 
+const emit = defineEmits<{ ready: [] }>();
+
 const rootRef = ref<HTMLDivElement | null>(null);
 const cellRefs: (HTMLDivElement | null)[] = [];
 const cardRefs: (HTMLElement | null)[] = [];
@@ -662,7 +664,10 @@ const setStars = (index: number, element: unknown) => {
 
 onMounted(() => {
   const root = rootRef.value;
-  if (!root) return;
+  if (!root) {
+    emit('ready');
+    return;
+  }
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const motion = !settings.value.disableAnimations && !reduced;
@@ -1155,7 +1160,9 @@ onMounted(() => {
     engine = null;
   };
 
+  measure();
   engine.sync();
+  emit('ready');
 });
 
 onBeforeUnmount(() => {

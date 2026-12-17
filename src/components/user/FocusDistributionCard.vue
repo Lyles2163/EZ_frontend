@@ -748,7 +748,9 @@ function showShareTip(msg: string) {
 
 .range-segment {
   display: grid;
-  grid-template-columns: repeat(4, minmax(68px, 108px));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(432px, 100%);
+  max-width: 100%;
   border-radius: 999px;
   border: 1px solid var(--fc-pill-border);
   overflow: hidden;
@@ -756,13 +758,14 @@ function showShareTip(msg: string) {
 }
 
 .range-tab {
-  padding: 7px 14px;
+  padding: 7px 6px;
   border: 0;
   border-right: 1px solid var(--fc-pill-border);
   background: transparent;
   color: var(--text-muted);
   font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.16s ease;
 }
@@ -780,7 +783,10 @@ function showShareTip(msg: string) {
 .custom-date-row {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
 }
 
 .date-input {
@@ -790,6 +796,8 @@ function showShareTip(msg: string) {
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .date-sep {
@@ -832,6 +840,9 @@ function showShareTip(msg: string) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 5px 12px;
   border-radius: 999px;
   background: var(--bg-elevated, #151824);
@@ -1151,8 +1162,8 @@ function showShareTip(msg: string) {
 }
 
 .rec-input--topic {
-  flex: 1;
-  min-width: 180px;
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .mins-box {
@@ -1294,11 +1305,23 @@ function showShareTip(msg: string) {
 }
 
 @media (max-width: 720px) {
-  .focus-card {
+  .focus-card,
+  .focus-card.is-minimal {
     padding: 16px;
   }
   .legend-grid {
     grid-template-columns: 1fr;
+  }
+  .rec-mask {
+    padding: 10px;
+  }
+  .rec-head,
+  .rec-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .rec-item {
+    flex-wrap: wrap;
   }
 }
 </style>

@@ -20,7 +20,7 @@ const kg = useKnowledgeGraph()
 const theme = useTheme()
 
 const canvasRef = ref<InstanceType<typeof GraphCanvas> | null>(null)
-const panelOpen = ref(true)
+const panelOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 768)
 const createModalOpen = ref(false)
 const createSubmitting = ref(false)
 const actionBusy = ref(false)
@@ -33,7 +33,8 @@ onMounted(() => {
 watch(
   () => kg.viewMode.value,
   mode => {
-    panelOpen.value = mode !== 'list'
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
+    panelOpen.value = mode !== 'list' && !isMobile
   },
 )
 
@@ -852,7 +853,8 @@ async function handleCreateNode(payload: CreateGraphNodeReq) {
 @media (max-width: 860px) {
   .kg-page {
     height: calc(100vh - 180px);
-    min-height: 540px;
+    height: calc(100dvh - 180px);
+    min-height: 480px;
   }
   .kg-control-card {
     width: 224px;
@@ -860,6 +862,39 @@ async function handleCreateNode(payload: CreateGraphNodeReq) {
   .status-legend-bar {
     gap: 6px;
     padding: 6px 10px;
+  }
+}
+
+@media (max-width: 767px) {
+  .kg-page {
+    height: calc(100vh - 176px);
+    height: calc(100dvh - 176px);
+    min-height: 440px;
+    border-radius: 16px;
+  }
+  .panel-toggle-pill {
+    top: 12px;
+    left: 12px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    max-width: calc(100% - 24px);
+  }
+  .kg-control-card {
+    top: 12px;
+    left: 12px;
+    bottom: 84px;
+    width: min(272px, calc(100% - 24px));
+  }
+  .status-legend-bar {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    justify-content: center;
+    gap: 6px 8px;
+  }
+  .kg-toast {
+    max-width: calc(100% - 24px);
+    font-size: 12px;
   }
 }
 </style>

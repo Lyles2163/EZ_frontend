@@ -61,6 +61,7 @@ const props = withDefaults(defineProps<HoloCardProps>(), {
 
 const emit = defineEmits<{
   'update:flipped': [value: boolean];
+  ready: [];
 }>();
 
 const PRESETS: HoloPreset[] = ['bursts', 'stars', 'shards', 'cosmos', 'rainbow', 'swirl', 'glitter', 'gold'];
@@ -410,7 +411,17 @@ onMounted(() => {
   const root = rootRef.value;
   const rotor = rotorRef.value;
   const canvas = canvasRef.value;
-  if (!root || !rotor || !canvas) return;
+  if (!root || !rotor || !canvas) {
+    emit('ready');
+    return;
+  }
+
+  let readyEmitted = false;
+  const notifyReady = () => {
+    if (readyEmitted) return;
+    readyEmitted = true;
+    emit('ready');
+  };
 
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
@@ -606,14 +617,20 @@ onMounted(() => {
   load = (src?: string) => {
     textureReady = false;
     ready.value = false;
-    if (!src) return;
+    if (!src) {
+      notifyReady();
+      return;
+    }
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
     img.onload = () => {
       if (!alive) return;
       if (img.naturalWidth && img.naturalHeight) ratio.value = img.naturalWidth / img.naturalHeight;
-      if (!gl || !program) return;
+      if (!gl || !program) {
+        notifyReady();
+        return;
+      }
       try {
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -624,9 +641,16 @@ onMounted(() => {
         ready.value = true;
         draw();
         wake?.();
+        notifyReady();
       } catch {
         textureReady = false;
+        notifyReady();
       }
+    };
+    img.onerror = () => {
+      if (!alive) return;
+      textureReady = false;
+      notifyReady();
     };
     img.src = src;
   };

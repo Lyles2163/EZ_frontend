@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ShinyText from '../text/ShinyText.vue'
-import MagicBento, { type MagicBentoItem } from '../vuebits/MagicBento.vue'
-import ParticleText from '../vuebits/ParticleText.vue'
+import type { MagicBentoItem } from '../vuebits/MagicBento.vue'
 import TechText from '../vuebits/TechText.vue'
+import { useRouteTransition } from '../../composables/useRouteTransition'
 import type { Theme } from '../../composables/useTheme'
 import {
   MAGIC_BENTO_CARDS,
@@ -12,20 +12,48 @@ import {
   getShowcaseThemePalette,
 } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
-import { useLazyMount } from './useViewportActivation'
+import { useViewportOnce } from './useViewportActivation'
+
+// 01 核心理念中的重型交互画布按需异步分包并随视口懒加载，不阻塞首屏就绪屏障
+const ParticleText = defineAsyncComponent(() => import('../vuebits/ParticleText.vue'))
+const MagicBento = defineAsyncComponent(() => import('../vuebits/MagicBento.vue'))
 
 const props = defineProps<{
   theme: Theme
 }>()
 
 const router = useRouter()
+const routeTransition = useRouteTransition()
 const act = SHOWCASE_ACTS[0]!
 const sectionRef = ref<HTMLElement | null>(null)
-const { mountStage } = useLazyMount(sectionRef, {
-  preMountMargin: '360px 0px',
-  resetOnExit: false,
-  staggerCount: 3,
+const headlineRef = ref<HTMLElement | null>(null)
+const manifestoRef = ref<HTMLElement | null>(null)
+const bentoRef = ref<HTMLElement | null>(null)
+
+// 等待开屏/切页幕布退出遮挡后，才允许 01 核心理念的懒加载视口观察生效
+const pageRevealed = computed(
+  () =>
+    routeTransition.bootSplashPhase.value !== 'active' &&
+    routeTransition.veilPhase.value !== 'active',
+)
+
+// 用户真正下滑到对应区块时才按需挂载并播放各自入场动效（不注册 homeReadiness）
+const particleMounted = useViewportOnce(headlineRef, {
+  rootMargin: '0px 0px -12% 0px',
+  threshold: 0.1,
+  enabled: pageRevealed,
 })
+const techMounted = useViewportOnce(manifestoRef, {
+  rootMargin: '0px 0px -12% 0px',
+  threshold: 0.15,
+  enabled: pageRevealed,
+})
+const bentoMounted = useViewportOnce(bentoRef, {
+  rootMargin: '0px 0px -10% 0px',
+  threshold: 0.08,
+  enabled: pageRevealed,
+})
+
 useAppleScrollReveal(sectionRef, 1)
 
 const palette = computed(() => getShowcaseThemePalette(props.theme))
@@ -57,6 +85,11 @@ onBeforeUnmount(() => {
 
 const bentoColumns = computed(() => (isPhone.value ? 1 : isTablet.value ? 2 : 4))
 const bentoRowHeight = computed(() => (isPhone.value ? 156 : isTablet.value ? 176 : 196))
+const bentoGap = computed(() => (isPhone.value ? 12 : 14))
+const bentoRowCount = computed(() => (isPhone.value ? MAGIC_BENTO_CARDS.length : 3))
+const bentoPlaceholderHeight = computed(
+  () => bentoRowCount.value * bentoRowHeight.value + (bentoRowCount.value - 1) * bentoGap.value,
+)
 
 const bentoItems = computed<MagicBentoItem[]>(() =>
   MAGIC_BENTO_CARDS.map((card) => ({
@@ -97,6 +130,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
         </p>
 
         <div
+          ref="headlineRef"
           class="header-particle-title"
           role="heading"
           aria-level="2"
@@ -104,7 +138,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
           data-apple-motion="headline"
         >
           <ParticleText
-            v-if="mountStage >= 1 && !isPhone"
+            v-if="particleMounted && !isPhone"
             :text="act.title"
             :particle-size="1.85"
             :density="3"
@@ -139,11 +173,11 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
         </p>
       </header>
 
-      <!-- LEARN · SOLVE · EVOLVE 标尺透视与拖拽弹跳特效 -->
-      <div class="manifesto-stage" data-apple-motion="stage">
+      <!-- LEARN · SOLVE · EVOLVE 标尺透视与拖拽弹跳特效（下滑到此处时懒加载挂载并播 metrics 动效） -->
+      <div ref="manifestoRef" class="manifesto-stage" data-apple-motion="stage">
         <div class="manifesto-canvas">
           <TechText
-            v-if="mountStage >= 2"
+            v-if="techMounted"
             text="LEARN · SOLVE · EVOLVE"
             font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
             :font-weight="700"
@@ -165,18 +199,21 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
             intro="metrics"
             :intro-duration="1.5"
           />
+          <span v-else class="sr-only">LEARN · SOLVE · EVOLVE</span>
         </div>
-        <p class="stage-whisper">移动鼠标透视字形结构标尺 · 点击或拖拽任意字母体验弹性复原</p>
+        <p class="stage-whisper" :class="{ 'is-visible': techMounted }">
+          移动鼠标透视字形结构标尺 · 点击或拖拽任意字母体验弹性复原
+        </p>
       </div>
 
-      <!-- MagicBento 磁吸追光矩阵 -->
-      <div class="bento-stage" data-apple-motion="stage">
+      <!-- MagicBento 磁吸追光矩阵（下滑到此处时懒加载挂载并播错峰入场） -->
+      <div ref="bentoRef" class="bento-stage" data-apple-motion="stage">
         <MagicBento
-          v-if="mountStage >= 3"
+          v-if="bentoMounted"
           :items="bentoItems"
           :columns="bentoColumns"
           :row-height="bentoRowHeight"
-          :gap="isPhone ? 12 : 14"
+          :gap="bentoGap"
           :radius="isPhone ? 18 : 22"
           :theme="theme"
           :glow-color="theme === 'dark' ? '#c084fc' : '#7c3aed'"
@@ -191,7 +228,12 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
           :click-effect="true"
           :intro="true"
         />
-        <div v-else class="bento-placeholder" aria-hidden="true" />
+        <div
+          v-else
+          class="bento-placeholder"
+          :style="{ minHeight: `${bentoPlaceholderHeight}px` }"
+          aria-hidden="true"
+        />
       </div>
     </div>
   </section>
@@ -288,7 +330,7 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
 
 .header-particle-title {
   width: 100%;
-  min-height: clamp(64px, 11vw, 124px);
+  min-height: clamp(80px, 11vw, 124px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -300,11 +342,15 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
   letter-spacing: -0.03em;
   line-height: 1.24;
   color: var(--apple-ink);
-  opacity: 0.25;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
 }
 
 .title-fallback--solid {
   opacity: 1;
+  pointer-events: auto;
+  user-select: auto;
   background: var(--apple-headline-grad);
   -webkit-background-clip: text;
   background-clip: text;
@@ -339,6 +385,12 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
   font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--apple-muted);
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.stage-whisper.is-visible {
+  opacity: 1;
 }
 
 .bento-stage {
@@ -347,10 +399,10 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
 
 .bento-placeholder {
   width: 100%;
-  min-height: 580px;
   border-radius: 22px;
   background: var(--apple-surface);
   border: 1px solid var(--apple-hairline);
+  opacity: 0.45;
 }
 
 @media (max-width: 959px) {
@@ -377,9 +429,6 @@ const bentoItems = computed<MagicBentoItem[]>(() =>
     font-size: 11.5px;
     letter-spacing: 0.03em;
     line-height: 1.5;
-  }
-  .bento-placeholder {
-    min-height: 360px;
   }
 }
 </style>

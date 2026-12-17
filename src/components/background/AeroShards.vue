@@ -1328,6 +1328,10 @@ const prepareRenderGraph = async (graph: ReturnType<typeof createRenderGraph>, o
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import {
+  startAeroShardsWebglFallback,
+  type WebglFallbackController,
+} from './aeroShardsWebglFallback';
 
 const props = withDefaults(defineProps<AeroShardsProps>(), {
   backgroundColor: '#120F17',
@@ -1362,11 +1366,18 @@ const props = withDefaults(defineProps<AeroShardsProps>(), {
   className: ''
 });
 
-const emit = defineEmits<{ error: [error: Error] }>();
+const emit = defineEmits<{ error: [error: Error]; ready: [] }>();
 
 const rootRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const ready = ref(false);
+let readyEmitted = false;
+
+const notifyReady = () => {
+  if (readyEmitted) return;
+  readyEmitted = true;
+  emit('ready');
+};
 
 const settings = computed<AeroSettings>(() => {
   const resolvedMaterial = MATERIAL_PRESETS[props.material] || MATERIAL_PRESETS.pearl;
@@ -1497,6 +1508,7 @@ onMounted(() => {
   let disposed = false;
   let runtimeFailed = false;
   let gpu: Awaited<ReturnType<typeof init>> | undefined;
+  let webglFallback: WebglFallbackController | null = null;
   let animationFrameId = 0;
   let timeoutId = 0;
   let unsubscribeResize: (() => void) | undefined;
@@ -1655,15 +1667,59 @@ onMounted(() => {
           hold.pointerId = null;
           resetPointerMotion(pointer);
         }
+        webglFallback?.setVisible(visible);
         wakeRenderer();
       },
       { threshold: [0, 0.02, 0.25] }
   );
   visibilityObserver.observe(root);
 
+  const tryStartWebglFallback = (): boolean => {
+    if (disposed || webglFallback) return Boolean(webglFallback);
+    const fallback = startAeroShardsWebglFallback({
+      canvas,
+      getSettings: () => settings.value,
+      pointer,
+      hold,
+      ripples,
+      reduceMotion,
+      onFirstFrame: () => {
+        requestAnimationFrame(() => {
+          if (!disposed) {
+            ready.value = true;
+            notifyReady();
+          }
+        });
+      }
+    });
+    if (!fallback) return false;
+    webglFallback = fallback;
+    webglFallback.setVisible(visible);
+    resizeObserver?.disconnect();
+    resizeObserver = new ResizeObserver(() => {
+      updateBounds();
+      webglFallback?.resize();
+    });
+    resizeObserver.observe(canvas);
+    wakeRenderer = () => {
+      webglFallback?.wake();
+    };
+    wake = wakeRenderer;
+    return true;
+  };
+
   void (async () => {
     try {
       ready.value = false;
+      // 非安全上下文（如 http://公网IP）下浏览器会屏蔽 navigator.gpu，直接切入 WebGL 自动降级渲染
+      const hasWebGpu =
+          typeof navigator !== 'undefined' &&
+          'gpu' in navigator &&
+          Boolean((navigator as Navigator & { gpu?: unknown }).gpu);
+      if (!hasWebGpu) {
+        if (tryStartWebglFallback()) return;
+      }
+
       const resolvedQuality = resolveQuality(canvas);
       const preset = QUALITY_PRESETS[resolvedQuality] || QUALITY_PRESETS.medium;
       gpu = await init({ powerPreference: 'low-power' });
@@ -1931,7 +1987,10 @@ onMounted(() => {
         if (firstFrame) {
           firstFrame = false;
           requestAnimationFrame(() => {
-            if (!disposed) ready.value = true;
+            if (!disposed) {
+              ready.value = true;
+              notifyReady();
+            }
           });
         }
       };
@@ -2054,6 +2113,10 @@ onMounted(() => {
       wake = wakeRenderer;
       wakeRenderer();
     } catch (error) {
+      // WebGPU 适配器不可用或初始化失败时，自动降级到 WebGL 渲染，避免页面退化为纯色背景
+      if (!disposed && tryStartWebglFallback()) {
+        return;
+      }
       reportFailure(error);
     }
   })();
@@ -2076,6 +2139,8 @@ onMounted(() => {
     if (animationFrameId) cancelAnimationFrame(animationFrameId);
     if (timeoutId) window.clearTimeout(timeoutId);
     wake = () => {};
+    webglFallback?.dispose();
+    webglFallback = null;
     gpu?.dispose();
   };
 });

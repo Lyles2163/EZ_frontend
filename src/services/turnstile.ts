@@ -11,12 +11,15 @@ export const TURNSTILE_SCRIPT_URL =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 export const TURNSTILE_SCRIPT_ID = 'cf-turnstile-api-script'
 export const TURNSTILE_HEADER = 'X-Turnstile-Token'
+/** Turnstile 关闭时由弹窗编排器返回的占位放行令牌（不会作为 X-Turnstile-Token 发往后端） */
+export const TURNSTILE_BYPASS_TOKEN = 'turnstile-disabled'
 
 const DEFAULT_LOAD_TIMEOUT_MS = 15_000
 
 export type TurnstileAction =
   | 'login'
   | 'register'
+  | 'password-reset'
   | 'ai-chat'
   | 'ai-image'
   | 'ai-question-import'
@@ -77,12 +80,43 @@ export function resolveTurnstileSiteKey(override?: string, envValue?: string): s
   return typeof fromEnv === 'string' ? fromEnv.trim() : ''
 }
 
+const RAW_IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/
+
+function isNonLoopbackRawIp(host: string): boolean {
+  const clean = host.trim().toLowerCase()
+  if (!clean || clean === '127.0.0.1' || clean === 'localhost') return false
+  return RAW_IPV4_RE.test(clean)
+}
+
 /**
- * 构造透传给后端的 Turnstile 请求头。未提供有效 token 时返回空对象，不污染无关请求。
+ * 判断当前是否启用 Cloudflare Turnstile 人机验证：
+ * - VITE_TURNSTILE_ENABLED === 'false' 时显式关闭
+ * - 通过公网纯 IPv4 地址（如 103.236.98.145）直接访问时自动旁路，避免正式 Site Key 报 110200/400020
+ */
+export function isTurnstileEnabled(envValue?: string, hostname?: string): boolean {
+  const raw =
+    envValue !== undefined
+      ? envValue
+      : typeof import.meta !== 'undefined' && import.meta.env
+        ? import.meta.env.VITE_TURNSTILE_ENABLED
+        : undefined
+  if (String(raw ?? 'true').trim().toLowerCase() === 'false') return false
+  const host =
+    hostname !== undefined
+      ? hostname
+      : typeof window !== 'undefined' && window.location
+        ? window.location.hostname
+        : ''
+  if (isNonLoopbackRawIp(host)) return false
+  return true
+}
+
+/**
+ * 构造透传给后端的 Turnstile 请求头。未提供有效 token（或处于关闭放行占位态）时返回空对象，不污染无关请求。
  */
 export function buildTurnstileHeaders(token?: string | null): Record<string, string> {
   const clean = typeof token === 'string' ? token.trim() : ''
-  return clean ? { [TURNSTILE_HEADER]: clean } : {}
+  return clean && clean !== TURNSTILE_BYPASS_TOKEN ? { [TURNSTILE_HEADER]: clean } : {}
 }
 
 /**

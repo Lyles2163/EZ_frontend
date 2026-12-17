@@ -491,8 +491,8 @@ function onPeriodChange(v: string) {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  flex: 1;
-  min-width: 280px;
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .focus-input {
@@ -550,6 +550,7 @@ function onPeriodChange(v: string) {
 .quick-presets {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
   color: var(--text-muted);
@@ -890,6 +891,7 @@ function onPeriodChange(v: string) {
   }
   .focus-right {
     align-items: flex-start;
+    width: 100%;
   }
 }
 </style>

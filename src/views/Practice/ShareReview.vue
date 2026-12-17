@@ -667,7 +667,7 @@ onMounted(() => {
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -715,6 +715,7 @@ onMounted(() => {
 
 .tabs-group {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 3px;
   border-radius: 999px;
   border: 1px solid var(--p-border);
@@ -1086,7 +1087,10 @@ onMounted(() => {
   margin: 0;
   font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-opt-list {
@@ -1094,6 +1098,8 @@ onMounted(() => {
   padding-left: 18px;
   font-size: 12.5px;
   color: var(--text-secondary);
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-opt-list .opt-ok {
@@ -1176,6 +1182,31 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
+  .rev-hero,
+  .card {
+    padding: 15px 14px;
+  }
+  .tabs-group {
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: 12px;
+  }
+  .pill-tab {
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+  .search {
+    min-width: 0;
+    width: 100%;
+  }
+  .drawer-mask {
+    padding: 10px;
+  }
+  .drawer-head,
+  .drawer-body,
+  .drawer-foot {
+    padding-inline: 14px;
+  }
   .tc-preview-io {
     grid-template-columns: minmax(0, 1fr);
   }

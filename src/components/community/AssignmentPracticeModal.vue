@@ -482,6 +482,7 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
 .prac-modal {
   width: min(880px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   border-radius: 22px;
@@ -496,12 +497,14 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   padding: 18px 24px;
   border-bottom: 1px solid var(--divider, rgba(255, 255, 255, 0.08));
 }
 
 .prac-head-left {
+  flex: 1 1 200px;
   min-width: 0;
 }
 
@@ -523,7 +526,8 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
 .prac-head-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   flex: none;
 }
 
@@ -595,7 +599,8 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   padding: 16px 20px;
   margin-bottom: 16px;
   border-radius: 16px;
@@ -659,6 +664,8 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   margin-bottom: 10px;
 }
 
@@ -702,6 +709,8 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   font-size: 15px;
   line-height: 1.55;
   white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-options,
@@ -717,8 +726,11 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
 
 .q-opt {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 10px 13px;
   border-radius: 12px;
   border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
@@ -726,8 +738,17 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   color: var(--text-primary);
   text-align: left;
   font-size: 14px;
+  line-height: 1.55;
   cursor: pointer;
   transition: all 0.16s;
+}
+
+.q-opt__txt {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-opt--half {
@@ -784,6 +805,9 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   border: 1px solid rgba(16, 185, 129, 0.25);
   font-size: 13px;
   line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .q-analysis-txt {
@@ -791,8 +815,14 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   color: var(--text-secondary);
 }
 
+.roster-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .roster-table {
   width: 100%;
+  min-width: 560px;
   border-collapse: collapse;
   font-size: 13.5px;
 }
@@ -835,7 +865,8 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   padding: 14px 24px;
   border-top: 1px solid var(--divider, rgba(255, 255, 255, 0.08));
 }
@@ -879,5 +910,29 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
 .prac-btn--primary:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .prac-mask {
+    padding: 10px;
+  }
+  .prac-modal {
+    border-radius: 16px;
+    max-height: 94vh;
+    max-height: 94dvh;
+  }
+  .prac-head,
+  .prac-body,
+  .prac-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .q-card {
+    padding: 14px;
+  }
+  .prac-foot-btns {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 </style>

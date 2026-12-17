@@ -61,7 +61,6 @@ export interface SendWithFileOptions {
   targetSubjectId?: number | null
   newSubjectName?: string
   maxQuestions?: number
-  turnstileToken?: string
 }
 
 /** 一条消息在 UI 里的完整形状：历史行与流式中的行共用同一个类型，模板里就不用分两套分支。 */
@@ -263,12 +262,7 @@ function createChat() {
     lastPayload = null
   }
 
-  const send = async (
-    text: string,
-    modelKey?: string,
-    effort?: string,
-    turnstileToken?: string,
-  ): Promise<void> => {
+  const send = async (text: string, modelKey?: string, effort?: string): Promise<void> => {
     if (!text || sending.value) return
     if (activeId.value == null) await startConversation()
     const conversationId = activeId.value
@@ -283,7 +277,7 @@ function createChat() {
       regenerate: false,
       useRag: useRag.value
     }
-    await run(lastPayload, turnstileToken)
+    await run(lastPayload)
   }
 
   /**
@@ -305,7 +299,7 @@ function createChat() {
         const userIntent = trimmedPrompt || '请帮我梳理这份文档的核心知识点与重点内容。'
         const composed = `📎 已上传文件：《${parsed.fileName}》（共 ${parsed.extractedChars} 字）\n\n${userIntent}\n\n---\n【文档正文内容】\n${docClip}`
         sending.value = false
-        await send(composed, chosenModelKey, opts.effort, opts.turnstileToken)
+        await send(composed, chosenModelKey, opts.effort)
         return null
       } catch (err) {
         sending.value = false
@@ -373,7 +367,6 @@ function createChat() {
         autoCommit: true,
         subjectId: opts.targetSubjectId ?? null,
         newSubjectName: opts.targetSubjectId == null ? (opts.newSubjectName?.trim() || undefined) : undefined,
-        turnstileToken: opts.turnstileToken,
       })
       activeImportJobId = created.jobId
       importAbortController = new AbortController()
@@ -514,7 +507,7 @@ function createChat() {
   }
 
   /** 重新生成：不带 content，后端按 regenerate 复用上个问题并把旧答案置 superseded。 */
-  const regenerate = async (turnstileToken?: string): Promise<void> => {
+  const regenerate = async (): Promise<void> => {
     if (sending.value || activeId.value == null || !lastPayload) return
     // superseded 不进对话流（MessageQueryService 把它过滤了），所以本地也得撤掉，
     // 否则刷新前会看见一条刷新后就消失的旧答案。
@@ -527,13 +520,13 @@ function createChat() {
       clientMsgId: newClientMsgId(),
       regenerate: true,
       useRag: useRag.value
-    }, turnstileToken)
+    })
   }
 
   /** 复用 lastPayload（含原 clientMsgId）：后端靠 uk_conv_client 保证不产生第二条用户消息。 */
-  const retry = async (turnstileToken?: string): Promise<void> => {
+  const retry = async (): Promise<void> => {
     if (sending.value || !lastPayload) return
-    await run(lastPayload, turnstileToken)
+    await run(lastPayload)
   }
 
   const stop = (): void => {
@@ -560,7 +553,7 @@ function createChat() {
     if (id != null) void stopMessage(id).catch(() => undefined)
   }
 
-  const run = async (payload: StreamPayload, turnstileToken?: string): Promise<void> => {
+  const run = async (payload: StreamPayload): Promise<void> => {
     sending.value = true
     errorText.value = ''
     emitChatThinking()
@@ -619,7 +612,7 @@ function createChat() {
     thinking = { target: activeTurn, pending: [], seconds: null, endSeen: false, timer: null }
     controller = new AbortController()
     try {
-      await streamChat(payload, handlersFor(activeTurn), auth.token, controller.signal, turnstileToken)
+      await streamChat(payload, handlersFor(activeTurn), auth.token, controller.signal)
     } catch (err) {
       if (!isAbort(err)) {
         const msg = messageOf(err)

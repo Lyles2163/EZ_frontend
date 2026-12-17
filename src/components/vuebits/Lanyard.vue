@@ -778,8 +778,13 @@ const stepSimulation = (sim: Simulation, dt: number, physics: Physics, time: num
   const steps = Math.max(1, Math.ceil(dt / MAX_STEP - 1e-6));
   const h = dt / steps;
   const { nodes, previous, velocities, body } = sim;
-  const windX = physics.breeze * (Math.sin(time * 0.53) * 0.7 + Math.sin(time * 1.31 + 1.7) * 0.3) * 3;
-  const windZ = physics.breeze * Math.sin(time * 0.37 + 0.6) * 2;
+  const gust = 0.75 + 0.25 * Math.sin(time * 0.29 + 0.4);
+  const windX =
+    physics.breeze * gust * (Math.sin(time * 0.72) * 0.68 + Math.sin(time * 1.48 + 1.7) * 0.32) * 7.2;
+  const windZ =
+    physics.breeze * gust * (Math.sin(time * 0.47 + 0.6) * 0.7 + Math.sin(time * 1.13 + 2.1) * 0.3) * 4.8;
+  const windTwist =
+    physics.breeze * gust * (Math.sin(time * 0.61 + 0.9) * 0.21 + Math.sin(time * 1.19 + 2.4) * 0.09);
   const grab = sim.grab;
   const pin = scratch.pin;
   const nodeDrag = Math.exp(-physics.nodeDrag * h);
@@ -819,11 +824,14 @@ const stepSimulation = (sim: Simulation, dt: number, physics: Physics, time: num
     }
     if (!grab) {
       const spin = body.angular.dot(up);
-      body.angular.addScaledVector(up, (physics.twist * (sim.turn - sim.twist) - physics.twistDamping * spin) * h);
+      body.angular.addScaledVector(
+        up,
+        (physics.twist * (sim.turn + windTwist - sim.twist) - physics.twistDamping * spin) * h,
+      );
     }
     body.velocity.y -= physics.gravity * h;
-    body.velocity.x += windX * 0.35 * h;
-    body.velocity.z += windZ * 0.35 * h;
+    body.velocity.x += windX * 1.0 * h;
+    body.velocity.z += windZ * 0.9 * h;
     body.position.addScaledVector(body.velocity, h);
     rotateBody(body.quaternion, scratch.f.copy(body.angular).multiplyScalar(h));
 
@@ -890,6 +898,10 @@ const props = withDefaults(defineProps<LanyardProps>(), {
   style: undefined
 });
 
+const emit = defineEmits<{
+  ready: [payload: { frontImage?: string; backImage?: string; webglFallback?: boolean }];
+}>();
+
 const containerRef = useTemplateRef<HTMLDivElement>('containerRef');
 
 const settings = computed<Settings>(() => ({
@@ -920,12 +932,16 @@ let teardown: (() => void) | null = null;
 
 const setup = () => {
   const container = containerRef.value;
-  if (!container) return;
+  if (!container) {
+    emit('ready', { frontImage: props.frontImage, backImage: props.backImage, webglFallback: true });
+    return;
+  }
 
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   } catch {
+    emit('ready', { frontImage: props.frontImage, backImage: props.backImage, webglFallback: true });
     return;
   }
   renderer.setClearColor(0x000000, 0);
@@ -1141,6 +1157,8 @@ const setup = () => {
         images.strap = strap;
         paintFaces();
         repaintStrap();
+        render();
+        emit('ready', { frontImage: s.frontImage, backImage: s.backImage });
       });
     }
     const faceKey = `${layoutKey}|${s.cardColor}|${s.imageFit}`;

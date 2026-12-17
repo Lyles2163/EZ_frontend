@@ -691,6 +691,7 @@ onBeforeUnmount(() => {
   --tone-color: var(--p-accent);
   position: relative;
   max-height: min(86vh, 740px);
+  max-height: min(86dvh, 740px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -863,6 +864,7 @@ onBeforeUnmount(() => {
 
 /* ============ 待自评 ============ */
 .judge-guide {
+  flex: none;
   padding: 14px 16px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--p-pending) 9%, var(--v-glass));
@@ -884,6 +886,7 @@ onBeforeUnmount(() => {
 }
 
 .judge-grid {
+  flex: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
@@ -963,6 +966,7 @@ onBeforeUnmount(() => {
 
 /* ============ 精简正确答案条 ============ */
 .answer-strip {
+  flex: none;
   padding: 12px 16px;
   border-radius: 15px;
   background: color-mix(in srgb, var(--p-correct) 5%, var(--v-glass));
@@ -988,6 +992,7 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .answer-strip-head {
@@ -1025,6 +1030,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0.02em;
   color: var(--p-correct);
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .answer-details {
@@ -1046,6 +1052,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .option-key {
@@ -1077,6 +1084,7 @@ onBeforeUnmount(() => {
 
 /* ============ 视觉核心：答案解析卡片 ============ */
 .analysis-hero {
+  flex: none;
   position: relative;
   overflow: hidden;
   padding: 18px 20px 22px 23px;
@@ -1166,6 +1174,7 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .analysis-empty {
@@ -1176,6 +1185,7 @@ onBeforeUnmount(() => {
 }
 
 .tip-box {
+  flex: none;
   padding: 14px 16px;
   border-radius: 16px;
   background: var(--v-glass);
@@ -1375,8 +1385,18 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 600px) {
+  .verdict-backdrop {
+    padding: 12px;
+  }
+  .verdict-modal-wrap {
+    width: 100%;
+  }
+  .verdict-dialog {
+    max-height: min(90vh, 740px);
+    max-height: min(90dvh, 740px);
+  }
   .verdict-head {
-    padding: 16px 16px 13px;
+    padding: 14px 16px 12px;
   }
   .verdict-body {
     padding: 14px 16px 16px;
@@ -1388,7 +1408,30 @@ onBeforeUnmount(() => {
     font-size: 15px;
   }
   .verdict-foot {
-    padding: 12px 16px 16px;
+    padding: 12px 16px 14px;
+  }
+  .foot-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .foot-left {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .foot-left .foot-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .foot-right {
+    width: 100%;
+  }
+  .foot-right > *,
+  .foot-right :deep(button) {
+    width: 100%;
+    justify-content: center;
   }
   .judge-grid {
     grid-template-columns: minmax(0, 1fr);

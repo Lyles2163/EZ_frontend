@@ -56,6 +56,7 @@ interface TechTextProps {
   clickKick?: boolean;
   intro?: 'none' | 'type' | 'assemble' | 'metrics';
   introDuration?: number;
+  introWhen?: boolean;
   guides?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -89,6 +90,7 @@ const props = withDefaults(defineProps<TechTextProps>(), {
   clickKick: true,
   intro: 'none',
   introDuration: 2,
+  introWhen: true,
   guides: false,
   className: ''
 });
@@ -123,6 +125,8 @@ const noise = (...values: number[]) => {
 
 const signed = (value: number) => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '0');
 
+const emit = defineEmits<{ ready: [] }>();
+
 const containerRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 let wakeRef: () => void = () => {};
@@ -154,6 +158,7 @@ const readSettings = (): Settings => ({
   clickKick: props.clickKick,
   intro: props.intro,
   introDuration: props.introDuration,
+  introWhen: props.introWhen,
   guides: props.guides
 });
 
@@ -165,7 +170,10 @@ onMounted(() => {
   const ctx = canvas?.getContext('2d');
   const scratch = document.createElement('canvas');
   const scratchCtx = scratch.getContext('2d');
-  if (!container || !canvas || !ctx || !scratchCtx) return;
+  if (!container || !canvas || !ctx || !scratchCtx) {
+    emit('ready');
+    return;
+  }
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   let width = 1;
@@ -190,7 +198,14 @@ onMounted(() => {
   let introKind = '';
   let introducing = false;
   let fontsReady = !document.fonts;
+  let readyEmitted = false;
   let guideAlpha = 0;
+
+  const notifyReady = () => {
+    if (readyEmitted || !alive) return;
+    readyEmitted = true;
+    emit('ready');
+  };
   const kicks: Kick[] = [];
   const press = { x: 0, y: 0, time: 0, index: -1 };
   const pointer = { x: 0, y: 0, inside: false };
@@ -205,7 +220,8 @@ onMounted(() => {
 
   const fontsLoaded = () => {
     fontsReady = true;
-    refreshFonts();
+    layoutKey = '';
+    wake(!readyEmitted);
   };
 
   const family = (s: Settings) => s.fontFamily || getComputedStyle(container).fontFamily || 'sans-serif';
@@ -777,9 +793,19 @@ onMounted(() => {
       introClock = 0;
     }
     const introOn = introKind !== 'none' && !reducedMotion && glyphs.length > 0;
-    if (introOn && fontsReady) introClock += dt;
-    const progress = introOn ? clamp01((introClock - INTRO_DELAY) / Math.max(0.3, s.introDuration)) : 1;
+    const waitingIntro = introOn && !s.introWhen;
+    if (introOn && fontsReady && !waitingIntro) introClock += dt;
+    const progress = introOn
+      ? waitingIntro
+        ? 0
+        : clamp01((introClock - INTRO_DELAY) / Math.max(0.3, s.introDuration))
+      : 1;
     introducing = introOn && progress < 1;
+
+    // 处于等待播放态（如开屏 loading 尚未结束）时，提前生成 assemble 像素单元，确保放行瞬间零卡顿起播
+    if (waitingIntro && introKind === 'assemble') {
+      for (const glyph of glyphs) ensureCells(glyph, view);
+    }
 
     const sweeping = !introducing && s.sweep && !reducedMotion && !pointer.inside && dragging < 0;
     if (sweeping) clock += dt * s.speed;
@@ -942,10 +968,20 @@ onMounted(() => {
     });
     if (presence > 0.001) drawReveal(s);
     drawFrame(s, accent);
+    if (
+      fontsReady &&
+      (!introducing || waitingIntro) &&
+      glyphs.length > 0 &&
+      container.clientWidth > 0 &&
+      container.clientHeight > 0 &&
+      !readyEmitted
+    ) {
+      notifyReady();
+    }
 
     const settling =
         moving ||
-        introducing ||
+        (introducing && !waitingIntro) ||
         kicks.length > 0 ||
         (guideAlpha > 0.005 && guideAlpha < 0.995) ||
         Math.abs(presence - (s.reveal === 'area' && active && dragging < 0 ? 1 : 0)) > 0.002 ||
@@ -953,16 +989,17 @@ onMounted(() => {
     if ((active || settling) && visible && alive) raf = requestAnimationFrame(tick);
   };
 
-  const wake = () => {
-    if (raf || !visible || !alive) return;
+  const wake = (forceWarmup = false) => {
+    if (raf || !alive) return;
+    if (!visible && !forceWarmup) return;
     last = performance.now();
     raf = requestAnimationFrame(tick);
   };
-  wakeRef = wake;
+  wakeRef = () => wake(false);
 
   const resize = () => {
     sizeDirty = true;
-    wake();
+    wake(!readyEmitted && fontsReady);
   };
 
   const locate = (e: PointerEvent) => {
@@ -1035,13 +1072,24 @@ onMounted(() => {
     wake();
   });
   intersectionObserver.observe(container);
-  const themeObserver = new MutationObserver(wake);
+  const themeObserver = new MutationObserver(() => wake(false));
   for (const node of [document.documentElement, document.body]) {
     if (node) themeObserver.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
   }
   const schemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
-  schemeQuery?.addEventListener?.('change', wake);
-  if (document.fonts) document.fonts.ready.then(fontsLoaded, fontsLoaded);
+  const onSchemeChange = () => wake(false);
+  schemeQuery?.addEventListener?.('change', onSchemeChange);
+  if (document.fonts) {
+    const initialSettings = readSettings();
+    const wanted = fontFor(initialSettings, 64);
+    requestedFont = wanted;
+    Promise.allSettled([document.fonts.ready, document.fonts.load(wanted, initialSettings.text)]).then(() => {
+      if (!alive) return;
+      fontsLoaded();
+    });
+  } else {
+    fontsReady = true;
+  }
 
   resize();
 
@@ -1053,7 +1101,7 @@ onMounted(() => {
     window.removeEventListener('resize', resize);
     intersectionObserver.disconnect();
     themeObserver.disconnect();
-    schemeQuery?.removeEventListener?.('change', wake);
+    schemeQuery?.removeEventListener?.('change', onSchemeChange);
     container.style.cursor = '';
     container.removeEventListener('pointermove', onMove);
     container.removeEventListener('pointerenter', onMove);

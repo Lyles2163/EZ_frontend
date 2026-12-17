@@ -31,6 +31,8 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE?: string
   /** 是否启用桌宠挂件，缺省开启（设为 'false' 时关闭） */
   readonly VITE_PET_ENABLED?: string
+  /** 是否启用 Cloudflare Turnstile 人机验证，缺省开启（设为 'false' 时静默放行，不加载 Cloudflare 脚本） */
+  readonly VITE_TURNSTILE_ENABLED?: string
   /** Cloudflare Turnstile 公开站点密钥（Site Key，严禁放 Secret Key） */
   readonly VITE_TURNSTILE_SITE_KEY?: string
 }

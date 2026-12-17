@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import AppHeader from './views/Header.vue'
 import RouteTransitionVeil from './components/common/RouteTransitionVeil.vue'
+import { isTurnstileEnabled } from './services/turnstile'
 import TurnstileModal from './components/common/TurnstileModal.vue'
 import PetWidget from './components/PetWidget.vue'
 import StudyPlanFloatingWidget from './components/user/StudyPlanFloatingWidget.vue'
 import StudyPlanModal from './components/user/StudyPlanModal.vue'
 import StudyPlanReminderModal from './components/user/StudyPlanReminderModal.vue'
+import MandatoryEmailBindGate from './components/user/MandatoryEmailBindGate.vue'
 import { THEME_TOGGLE_EVENT } from './composables/useTheme'
 import { useMinimalMode } from './composables/useMinimalMode'
 import { useRouteTransition } from './composables/useRouteTransition'
@@ -49,6 +51,7 @@ const studyPlanStore = useStudyPlanStore()
 const isVeilActive = computed(() => routeTransition.veilPhase.value === 'active')
 const isCalmDrill = computed(() => route.name === 'practice-drill' && practiceStore.calmFocus)
 const petEnabled = import.meta.env.VITE_PET_ENABLED !== 'false'
+const turnstileEnabled = isTurnstileEnabled()
 
 watch(
     isMinimalActive,
@@ -107,7 +110,8 @@ onBeforeUnmount(() => {
     <StudyPlanFloatingWidget />
     <StudyPlanModal />
     <StudyPlanReminderModal />
-    <TurnstileModal />
+    <MandatoryEmailBindGate :theme="theme" />
+    <TurnstileModal v-if="turnstileEnabled" />
 
     <!-- 桌宠挂件：切页幕布展开、沉静刷题或极简模式期间优雅淡隐，避免分散注意力 -->
     <PetWidget

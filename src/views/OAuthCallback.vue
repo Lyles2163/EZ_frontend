@@ -2,7 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ElectricBorder from '../components/login/ElectricBorder.vue'
-import { completeOAuthLogin, type OAuthProvider } from '../api/auth'
+import {
+  completeOAuthLogin,
+  extractOAuthCallbackCode,
+  parseOAuthProvider,
+} from '../api/auth'
 import { useTheme } from '../composables/useTheme'
 import { resolveRedirect, useAuthStore } from '../stores/auth'
 
@@ -19,16 +23,13 @@ const error = ref('')
 
 const electricColor = computed(() => (theme.value === 'dark' ? '#fafafa' : '#18181b'))
 
-function parseProvider(raw: unknown): OAuthProvider | null {
-  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
-  if (value === 'github' || value === 'qq') return value
-  return null
-}
-
-const provider = computed(() => parseProvider(route.params.provider))
+const provider = computed(() => parseOAuthProvider(route.params.provider))
 const providerLabel = computed(() => {
   if (provider.value === 'github') return 'GitHub'
+  if (provider.value === 'google') return 'Google'
+  if (provider.value === 'gitee') return 'Gitee'
   if (provider.value === 'qq') return 'QQ'
+  if (provider.value === 'alipay') return '支付宝'
   return '第三方'
 })
 
@@ -72,7 +73,7 @@ onMounted(async () => {
     return
   }
 
-  const code = queryString(route.query.code)
+  const code = extractOAuthCallbackCode(route.query as Record<string, unknown>)
   const state = queryString(route.query.state)
   if (!code || !state) {
     loading.value = false
@@ -119,6 +120,7 @@ onMounted(async () => {
 <style scoped>
 .oauth-page {
   min-height: calc(100vh - 96px);
+  min-height: calc(100svh - 96px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -219,5 +221,17 @@ onMounted(async () => {
 
 .back-btn:hover {
   border-color: var(--primary-500);
+}
+
+@media (max-width: 767px) {
+  .oauth-page {
+    min-height: calc(100vh - 80px);
+    min-height: calc(100svh - 80px);
+    padding: 14px 12px 32px;
+  }
+  .oauth-card {
+    padding: 22px 18px;
+    gap: 14px;
+  }
 }
 </style>

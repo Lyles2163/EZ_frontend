@@ -842,6 +842,8 @@ function onMainTabChange(val: string) {
   position: relative;
   min-height: calc(100vh - 64px);
   padding: 24px 24px 56px;
+  box-sizing: border-box;
+  overflow-x: clip;
   color: var(--text-primary);
   /* 暗色高对比度午夜青灰层阶（对齐刷题工作台）：背景 #0c1220 → 外卡 #172033 → 内卡/控件 #202c44 → 输入 #243047 */
   --text-primary: #f8fafc;
@@ -1296,6 +1298,7 @@ function onMainTabChange(val: string) {
 .code-pill {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 7px 13px;
   border-radius: 12px;
@@ -1367,6 +1370,7 @@ function onMainTabChange(val: string) {
 
 .welcome-btns {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1581,6 +1585,27 @@ function onMainTabChange(val: string) {
   }
   .cm-rail {
     position: static;
+  }
+}
+
+@media (max-width: 767px) {
+  .cm-page {
+    padding: 12px 12px 44px;
+  }
+  .cm-rail,
+  .cm-page.is-minimal .cm-rail {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .class-hero,
+  .welcome-card,
+  .cm-page.is-minimal .welcome-card {
+    padding: 16px 14px;
+  }
+  .cm-stage,
+  .cm-page.is-minimal .cm-stage {
+    padding: 14px;
+    border-radius: 16px;
   }
 }
 </style>

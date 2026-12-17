@@ -13,13 +13,171 @@ const OPEN_LABEL = { desktop: '打开软件', standalone: '打开 AI 设置', we
 /** 睡觉拒绝台词的气泡时长（ms）：比默认 10s 略短，它只是「被打扰了」的一句回绝。 */
 const SLEEP_REFUSE_BUBBLE_MS = 8000;
 
-Object.assign(PetSprite.prototype, {
-  onContextMenu(e) {
-    const d = this.dragState;
-    if (d.active || d.dragging || this.justDragged || this.menuOpen) return;
+/**
+ * 触屏 / 窄屏下钻式菜单挂载：
+ * - 单面板渲染，支持点击分支向下钻取并用「‹ 返回」回到上一级，无需 hover 即可畅选全部子菜单（动作、配图、桌宠大小等）；
+ * - 带透明遮罩，点外部立即关闭且不误触宿主页按钮；所有菜单项最小高度 40px，适配手机与平板手指点击。
+ */
+function mountTouchMenu(opts) {
+  const { tree, x, y, clamp, title, onAction, onClose } = opts;
+  const c =
+    clamp && Number.isFinite(clamp.x + clamp.y + clamp.w + clamp.h)
+      ? clamp
+      : { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'pet-touch-menu-backdrop';
+  backdrop.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const panel = document.createElement('div');
+  panel.className = 'pet-touch-menu';
+  panel.setAttribute('role', 'menu');
+  panel.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const head = document.createElement('div');
+  head.className = 'pet-touch-menu-head';
+  const list = document.createElement('div');
+  list.className = 'pet-touch-menu-list';
+  panel.appendChild(head);
+  panel.appendChild(list);
+
+  const stack = [{ title: title || '桌宠菜单', nodes: tree }];
+  const openedAt = performance.now();
+  let closed = false;
+
+  const positionPanel = () => {
+    const pad = 10;
+    const pw = panel.offsetWidth || 240;
+    const ph = panel.offsetHeight || 260;
+    const maxL = Math.max(c.x + pad, c.x + c.w - pw - pad);
+    const maxT = Math.max(c.y + pad, c.y + c.h - ph - pad);
+    // 靠近屏幕底半区时优先向上展开，避免压住手指或被底部栏遮挡
+    const preferTop = y > c.y + c.h * 0.52 ? y - ph - 12 : y + 10;
+    const preferLeft = x > c.x + c.w * 0.55 ? x - pw + 24 : x - 24;
+    panel.style.left = Math.round(Math.max(c.x + pad, Math.min(preferLeft, maxL))) + 'px';
+    panel.style.top = Math.round(Math.max(c.y + pad, Math.min(preferTop, maxT))) + 'px';
+  };
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKeyDown, true);
+    backdrop.remove();
+    panel.remove();
+    if (onClose) onClose();
+  };
+
+  const onKeyDown = (e) => {
+    if (closed) return;
+    if (e.key === 'Escape') close();
+  };
+
+  const renderLevel = () => {
+    const cur = stack[stack.length - 1];
+    head.innerHTML = '';
+    if (stack.length > 1) {
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'pet-touch-menu-back';
+      backBtn.textContent = '‹ 返回';
+      backBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (stack.length > 1) {
+          stack.pop();
+          renderLevel();
+        }
+      });
+      head.appendChild(backBtn);
+    }
+    const titleEl = document.createElement('span');
+    titleEl.className = 'pet-touch-menu-title';
+    titleEl.textContent = cur.title;
+    head.appendChild(titleEl);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'pet-touch-menu-close';
+    closeBtn.setAttribute('aria-label', '关闭菜单');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    });
+    head.appendChild(closeBtn);
+
+    list.innerHTML = '';
+    list.scrollTop = 0;
+    for (const node of cur.nodes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pet-touch-menu-item';
+      const isBranch = Array.isArray(node.children);
+      if (!isBranch && node.thumb) {
+        const img = document.createElement('img');
+        img.className = 'pet-touch-menu-thumb';
+        img.src = node.thumb;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        btn.appendChild(img);
+        btn.classList.add('is-pic');
+      }
+      const lbl = document.createElement('span');
+      lbl.className = 'pet-touch-menu-label';
+      lbl.textContent = node.label;
+      btn.appendChild(lbl);
+      if (isBranch) {
+        const arrow = document.createElement('span');
+        arrow.className = 'pet-touch-menu-arrow';
+        arrow.textContent = '›';
+        btn.appendChild(arrow);
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          stack.push({ title: node.label, nodes: node.children });
+          renderLevel();
+        });
+      } else {
+        if (node.hint && !/Ctrl|Cmd|Shift|Alt|键/i.test(node.hint)) {
+          const hint = document.createElement('span');
+          hint.className = 'pet-touch-menu-hint';
+          hint.textContent = node.hint;
+          btn.appendChild(hint);
+        }
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          onAction(node);
+        });
+      }
+      list.appendChild(btn);
+    }
+    positionPanel();
+  };
+
+  // 防长按松手瞬间落到遮罩上导致菜单秒关：留 140ms 宽限
+  const onBackdropDismiss = (e) => {
+    if (performance.now() - openedAt < 140) return;
     e.preventDefault();
-    this.stopThrow(); // 菜单弹出前停住飞行中的宠物
-    this.stopMove(); // 菜单悬停期间宠物不漫游
+    e.stopPropagation();
+    close();
+  };
+  backdrop.addEventListener('pointerdown', onBackdropDismiss);
+  backdrop.addEventListener('click', onBackdropDismiss);
+
+  document.body.appendChild(backdrop);
+  document.body.appendChild(panel);
+  document.addEventListener('keydown', onKeyDown, true);
+  renderLevel();
+
+  return { el: panel, close };
+}
+
+Object.assign(PetSprite.prototype, {
+  buildPetMenuTree() {
     // 桌面专属工具根项 + 共享菜单树（动作 → 分类 → 具体动画）。碎碎念/对话无条件显示：手动触发
     // 不受 whisperEnabled 限制（该字段只影响自动轮询）。首项文案与去向随宿主形态变，见 OPEN_LABEL。
     // 顺序：打开软件 / 余额 / 待办 / 碎碎念 / 对话 / 配图 / 睡觉 → 动作树 → 显示位置 / 重载配置 / 回到初始位置。
@@ -50,20 +208,12 @@ Object.assign(PetSprite.prototype, {
           { label: '碎碎念', action: 'whisper' },
           { label: '对话', action: 'chat', hint: S.CHAT_HOTKEY_HINT },
         ];
-    // 「配图」：与浏览器端同一份分支（纳入对话的配图 / 其他），点一张就用它说一句；没有可用图时
-    // 返回 null，整项不出现。数据来自拍平层吹入的条目级字段（this.pet.memes / chatImageEnabled /
-    // chatImageLimit），与网页端同一个 flattenConfigPets；缩略图走 BASE 的 /pic/memes 绝对地址
-    // （桌面窗口是 file://，相对路径取不到图）。
     const memeBranch = S.buildMemeBranch(this.pet, (name) => S.memeThumbUrl(BASE, this.pet.assetRoot, name));
     if (memeBranch) tools.push(memeBranch);
-    // 睡觉/起来：睡着时这一项是「起来」（点它等于叫醒），醒着时是「睡觉」。两种文案共用一个位置，
-    // 排在「配图」之后、动作树之前（与浏览器端的菜单同一排法）。
-    // 该条目没配 animations.sleep 就整项不出现——与配置注释「不写 = 没有睡觉功能」一致。
     if (Array.isArray(this.animations.sleep) && this.animations.sleep.length > 0) {
       if (this.sleeping) tools.push({ label: '起来', action: 'wake', hint: S.SLEEP_HOTKEY_HINT });
       else tools.push({ label: '睡觉', action: 'sleep', hint: S.SLEEP_HOTKEY_HINT });
     }
-    // 动作树之后是维护类：浏览器模式提供独立的「桌宠大小（小/中/大）」与「隐藏桌宠（收入精灵球）」。
     const tail = IS_BROWSER_MODE
       ? [
           {
@@ -79,40 +229,68 @@ Object.assign(PetSprite.prototype, {
           { label: '回到初始位置', action: 'home' },
         ]
       : [
-          // 显示位置（仅网页/仅桌面/两者/都不）：改这只宠物的 display 配置，由宿主重载生效。
-          // 与浏览器端注入同一份子菜单，两端文案与取值不会漂移。不就地开关窗：窗口是进程启动时按
-          // DSH_PET_PETS 一次性建的，就地增删既改不了磁盘配置也改不了窗口数量。
           S.displayMenuBranch(),
-          // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
           { label: '重载配置', action: 'reload' },
           { label: '回到初始位置', action: 'home' },
         ];
-    // 第三方菜单项统一收在「更多」下：0 项不出现；某个 owner 只有 1 项时跳过 owner 那层直接平铺。
-    // 放在最后——「更多」不插在工具项与动作之间。
     const more = S.buildMoreBranch(this.menuItems);
-    const tree = tools.concat(S.buildMenuTree(this.animations), tail, more ? [more] : []);
+    return tools.concat(S.buildMenuTree(this.animations), tail, more ? [more] : []);
+  },
+
+  /** 在视口坐标 (x, y) 打开宠物菜单：移动端 / 平板端 / 窄屏自动采用下钻式触屏菜单，桌面宽屏沿用经典级联右键菜单。 */
+  openMenuAt(x, y, opts) {
+    if (this.menuOpen) this.closeMenu();
+    if (this.captured && typeof this.openCapsuleMenuAt === 'function') {
+      this.openCapsuleMenuAt(x, y, opts);
+      return;
+    }
+    this.stopThrow(); // 菜单弹出前停住飞行中的宠物
+    this.stopMove(); // 菜单悬停期间宠物不漫游
+    const tree = this.buildPetMenuTree();
     if (!tree.length) return;
+    const useTouchMenu =
+      IS_BROWSER_MODE && (Boolean(opts && opts.isTouch) || isCoarseTouchEnvironment() || VIEW.w < 680);
     this.menuOpen = true;
-    this.setInteractive(true); // 菜单是窗口内 DOM：悬停期间整窗保持可交互，关闭后恢复命中区穿透
+    this.menuIsTouch = useTouchMenu;
+    this.setTip(false);
+    this.setInteractive(true); // 菜单是窗口内 DOM：悬停/操作期间整窗保持可交互，关闭后恢复命中区穿透
     this.syncInputBusy();
     window.__dshPetDebug.menuOpen = true;
-    const m = S.mountContextMenu({
+    const mountOpts = {
       tree,
-      x: e.clientX,
-      y: e.clientY,
+      x: Number.isFinite(x) ? x : this.pos.x + this.halfW,
+      y: Number.isFinite(y) ? y : this.pos.y + this.halfH,
+      title: this.pet.name || '桌宠菜单',
       // 只允许在「窗口 ∩ 工作区」内显示：宠物贴边时外扩余量伸出屏幕，菜单走进那里会被 OS 裁掉
       clamp: this.visibleClampRect(),
       onAction: (leaf) => this.onMenuAction(leaf),
       // 菜单被点外/Esc 关闭（非菜单项路径）：同样复位可交互标记，恢复命中区判定
       onClose: () => {
         this.menuOpen = false;
+        this.menuIsTouch = false;
+        this.menuClose = null;
         window.__dshPetDebug.menuOpen = false;
         this.syncInputBusy();
         if (!this.inputBusy()) this.setInteractive(false);
       },
-    });
+    };
+    const m = useTouchMenu ? mountTouchMenu(mountOpts) : S.mountContextMenu(mountOpts);
     this.menuClose = m.close;
-    this.syncInputRegions(); // mountContextMenu 完成布局后才能读取菜单矩形
+    this.syncInputRegions(); // mount 完成布局后才能读取菜单矩形
+  },
+
+  onContextMenu(e) {
+    e.preventDefault();
+    const d = this.dragState;
+    if (d.dragging || this.justDragged || this.menuOpen || this.touchMenuJustOpened) return;
+    // 安卓 / 鸿蒙浏览器在长按未松手（d.active === true）时会直接派发 contextmenu：
+    // 不再错误拦截，而是先干净中止按压状态再弹出触屏菜单。
+    if (d.active && !d.dragging) {
+      this.triggerTouchContextMenu(e.clientX, e.clientY);
+      return;
+    }
+    const isTouch = Boolean(e._fromTouch) || isCoarseTouchEnvironment();
+    this.openMenuAt(e.clientX, e.clientY, { isTouch });
   },
 
   /** keepFacing = 调用方已显式指定朝向：跳过下面「文字类动画点播前强制朝左」的镜像修正，显式值优先。 */
@@ -219,6 +397,7 @@ Object.assign(PetSprite.prototype, {
       this.menuClose = null;
     }
     this.menuOpen = false;
+    this.menuIsTouch = false;
     if (this.ballEl) this.ballEl.classList.remove('is-menu-open');
     window.__dshPetDebug.menuOpen = false;
     this.syncInputBusy(); // 菜单关：若没有别的占用（拖拽/弹窗）则交还常规判定

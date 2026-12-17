@@ -53,19 +53,23 @@ try {
     if (-not (Test-Path $PetHtml)) { throw "Missing PetWidget static page: $PetHtml" }
 
     # Guardrail: verify product Turnstile Site Key from env.config.ts is live and baked into dist/assets/*.js
-    $ExpectedSiteKey = [string]$ProdCfg.turnstileSiteKey
-    if ([string]::IsNullOrWhiteSpace($ExpectedSiteKey)) {
-        throw 'turnstileSiteKey is empty in env.config.ts (product profile)'
+    if ($ProdCfg.turnstileEnabled -eq $false) {
+        Write-Host '  -> Build artifacts check passed (Turnstile disabled in product profile).' -ForegroundColor Green
+    } else {
+        $ExpectedSiteKey = [string]$ProdCfg.turnstileSiteKey
+        if ([string]::IsNullOrWhiteSpace($ExpectedSiteKey)) {
+            throw 'turnstileSiteKey is empty in env.config.ts (product profile)'
+        }
+        if ($ExpectedSiteKey -match '^[123]x00000000000000000000') {
+            throw "Safety check failed: env.config.ts product profile uses a Cloudflare test Site Key ($ExpectedSiteKey)."
+        }
+        $AssetsJs = Get-ChildItem -Path (Join-Path $RepoRoot 'dist\assets') -Filter '*.js' -ErrorAction SilentlyContinue
+        $ProdKeyHit = $AssetsJs | Select-String -Pattern $ExpectedSiteKey -SimpleMatch -Encoding utf8
+        if (-not $ProdKeyHit) {
+            throw "Safety check failed: Expected production Turnstile Site Key ($ExpectedSiteKey) was not found in dist/assets/*.js."
+        }
+        Write-Host ("  -> Build artifacts and Turnstile production key ({0}) check passed." -f $ExpectedSiteKey) -ForegroundColor Green
     }
-    if ($ExpectedSiteKey -match '^[123]x00000000000000000000') {
-        throw "Safety check failed: env.config.ts product profile uses a Cloudflare test Site Key ($ExpectedSiteKey)."
-    }
-    $AssetsJs = Get-ChildItem -Path (Join-Path $RepoRoot 'dist\assets') -Filter '*.js' -ErrorAction SilentlyContinue
-    $ProdKeyHit = $AssetsJs | Select-String -Pattern $ExpectedSiteKey -SimpleMatch -Encoding utf8
-    if (-not $ProdKeyHit) {
-        throw "Safety check failed: Expected production Turnstile Site Key ($ExpectedSiteKey) was not found in dist/assets/*.js."
-    }
-    Write-Host ("  -> Build artifacts and Turnstile production key ({0}) check passed." -f $ExpectedSiteKey) -ForegroundColor Green
 
     Write-Host '[3/4] Staging release files and creating tarball...' -ForegroundColor Cyan
     if (Test-Path $StagingDir) { Remove-Item -Path $StagingDir -Recurse -Force }

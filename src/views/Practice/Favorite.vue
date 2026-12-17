@@ -212,8 +212,11 @@ function redo(questionId: number): void {
 .brief {
   margin: 0;
   font-size: 14.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .meta {
@@ -269,5 +272,25 @@ function redo(questionId: number): void {
   font-size: 12.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .head {
+    padding: 16px;
+  }
+  .title {
+    font-size: 19px;
+  }
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px 15px;
+  }
+  .acts {
+    justify-content: flex-end;
+    padding-top: 10px;
+    border-top: 1px solid var(--p-border);
+  }
 }
 </style>

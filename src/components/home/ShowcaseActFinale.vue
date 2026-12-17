@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ShinyText from '../text/ShinyText.vue'
 import LogoLoop from '../logo/LogoLoop.vue'
 import Lanyard from '../vuebits/Lanyard.vue'
+import { useHomeReadiness } from '../../composables/useHomeReadiness'
 import type { Theme } from '../../composables/useTheme'
 import { buildDeveloperTechLogos } from './developerTechLogos'
 import {
@@ -10,7 +11,6 @@ import {
   SHOWCASE_ACTS,
 } from './homeShowcaseData'
 import { useAppleScrollReveal } from './useAppleScrollReveal'
-import { useLazyMount } from './useViewportActivation'
 
 const props = defineProps<{
   theme: Theme
@@ -18,11 +18,8 @@ const props = defineProps<{
 
 const act = SHOWCASE_ACTS[4]!
 const sectionRef = ref<HTMLElement | null>(null)
-const { mountStage } = useLazyMount(sectionRef, {
-  preMountMargin: '420px 0px',
-  resetOnExit: false,
-  staggerCount: 1,
-})
+const homeReadiness = useHomeReadiness()
+homeReadiness?.register('act-finale-lanyard')
 useAppleScrollReveal(sectionRef, 1)
 
 const shinyHead = computed(() =>
@@ -35,11 +32,13 @@ const techLogos = computed(() => buildDeveloperTechLogos(props.theme))
 
 const frontBadgeUrl = ref<string>('')
 const backBadgeUrl = ref<string>('')
+const badgesReady = ref(false)
 let cachedPortrait: HTMLImageElement | null = null
-let portraitRequested = false
+let portraitSettled = false
 let paintedTheme: Theme | null = null
 let paintedWithPortrait = false
 let paintToken = 0
+let unmounted = false
 const createdObjectUrls: string[] = []
 
 function revokeOldUrl(url: string, delayMs = 0) {
@@ -193,16 +192,6 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     fctx.fillStyle = isDark ? 'rgba(255,255,255,0.34)' : 'rgba(24,24,27,0.35)'
     fctx.font = `700 26px monospace`
     fctx.fillText('ID // 2163', W - 84, 1354)
-
-    void encodeCanvasAsync(front).then((url) => {
-      if (token !== paintToken) {
-        revokeOldUrl(url)
-        return
-      }
-      const prev = frontBadgeUrl.value
-      frontBadgeUrl.value = url
-      if (prev) revokeOldUrl(prev, 1500)
-    })
   }
 
   // ========== 背面：开发者通行证 ==========
@@ -254,51 +243,84 @@ function paintAuthorBadges(portrait: HTMLImageElement | null, theme: Theme) {
     bctx.font = `500 28px ${font}`
     bctx.fillText('按住拖拽挂牌体验 3D 物理摆动复原', W / 2, 1180)
     bctx.fillText('轻点牌面即可 180° 翻转回人像正面', W / 2, 1232)
-
-    void encodeCanvasAsync(back).then((url) => {
-      if (token !== paintToken) {
-        revokeOldUrl(url)
-        return
-      }
-      const prev = backBadgeUrl.value
-      backBadgeUrl.value = url
-      if (prev) revokeOldUrl(prev, 1500)
-    })
   }
+
+  void Promise.all([encodeCanvasAsync(front), encodeCanvasAsync(back)]).then(([frontUrl, backUrl]) => {
+    if (unmounted || token !== paintToken) {
+      revokeOldUrl(frontUrl)
+      revokeOldUrl(backUrl)
+      return
+    }
+    const prevFront = frontBadgeUrl.value
+    const prevBack = backBadgeUrl.value
+    frontBadgeUrl.value = frontUrl
+    backBadgeUrl.value = backUrl
+    if (portraitSettled) {
+      badgesReady.value = true
+    }
+    if (prevFront) revokeOldUrl(prevFront, 1500)
+    if (prevBack) revokeOldUrl(prevBack, 1500)
+  })
 }
 
-function ensureBadgesReady() {
-  paintAuthorBadges(cachedPortrait, props.theme)
-  if (portraitRequested || typeof Image === 'undefined') return
-  portraitRequested = true
+function loadPortraitAndPaintBadges() {
+  if (typeof document === 'undefined') {
+    homeReadiness?.markReady('act-finale-lanyard')
+    return
+  }
+  if (typeof Image === 'undefined') {
+    portraitSettled = true
+    paintAuthorBadges(null, props.theme)
+    return
+  }
   const img = new Image()
   img.crossOrigin = 'anonymous'
   img.decoding = 'async'
-  img.onload = () => {
-    cachedPortrait = img
-    paintAuthorBadges(img, props.theme)
+  const finish = (loaded: HTMLImageElement | null) => {
+    if (unmounted) return
+    cachedPortrait = loaded
+    portraitSettled = true
+    paintAuthorBadges(loaded, props.theme)
   }
+  img.onload = () => finish(img)
+  img.onerror = () => finish(null)
   img.src = AUTHOR_PROFILE.avatarUrl
 }
 
-watch(
-  () => mountStage.value >= 1,
-  (ready) => {
-    if (ready) ensureBadgesReady()
-  },
-  { immediate: true },
-)
+function handleLanyardReady(payload: {
+  frontImage?: string
+  backImage?: string
+  webglFallback?: boolean
+}) {
+  if (payload.webglFallback) {
+    homeReadiness?.markReady('act-finale-lanyard')
+    return
+  }
+  if (
+    badgesReady.value &&
+    Boolean(frontBadgeUrl.value) &&
+    payload.frontImage === frontBadgeUrl.value &&
+    payload.backImage === backBadgeUrl.value
+  ) {
+    homeReadiness?.markReady('act-finale-lanyard')
+  }
+}
+
+onMounted(() => {
+  loadPortraitAndPaintBadges()
+})
 
 watch(
   () => props.theme,
   (nextTheme) => {
-    if (mountStage.value >= 1 || frontBadgeUrl.value) {
+    if (portraitSettled || frontBadgeUrl.value) {
       paintAuthorBadges(cachedPortrait, nextTheme)
     }
   },
 )
 
 onBeforeUnmount(() => {
+  unmounted = true
   paintToken += 1
   while (createdObjectUrls.length > 0) {
     const url = createdObjectUrls.pop()
@@ -339,7 +361,6 @@ onBeforeUnmount(() => {
       <!-- 3D 挂牌舞台：顺应悬垂直觉，下滑时自上方垂落入画、上滑时轻盈收回 -->
       <div class="lanyard-theatre" data-apple-motion="stage-drop">
         <Lanyard
-          v-if="mountStage >= 1"
           :front-image="frontBadgeUrl"
           :back-image="backBadgeUrl"
           image-fit="contain"
@@ -350,10 +371,12 @@ onBeforeUnmount(() => {
           :strap-color="theme === 'dark' ? '#1c1b29' : '#27272a'"
           :size="0.68"
           :strap-length="0.18"
-          :breeze="0.44"
-          :elasticity="0.55"
+          :breeze="0.88"
+          :damping="0.32"
+          :elasticity="0.58"
           :interactive="true"
-          :intro="true"
+          :intro="false"
+          @ready="handleLanyardReady"
         />
       </div>
 
@@ -379,7 +402,7 @@ onBeforeUnmount(() => {
           labels="hover"
           :draggable="true"
           :scroll-boost="0.16"
-          :intro="true"
+          :intro="false"
           aria-label="项目前后端技术栈与 AI 模型生态"
           class-name="developer-logo-loop"
         />

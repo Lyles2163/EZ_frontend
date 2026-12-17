@@ -117,7 +117,6 @@ export interface CreateImportJobRequest {
   autoCommit?: boolean
   subjectId?: number | null
   newSubjectName?: string
-  turnstileToken?: string
 }
 
 export interface CreateImportJobResponse {
@@ -312,7 +311,6 @@ export function extractQuestionsFromFile(payload: {
   modelKey?: string
   maxQuestions?: number
   instruction?: string
-  turnstileToken?: string
 }): Promise<ExtractQuestionsResponse> {
   const fd = new FormData()
   fd.append('file', payload.file, payload.file.name)
@@ -324,7 +322,6 @@ export function extractQuestionsFromFile(payload: {
     method: 'POST',
     rawBody: fd,
     timeoutMs: 180_000,
-    turnstileToken: payload.turnstileToken,
   })
 }
 
@@ -357,7 +354,6 @@ export function createQuestionImportJob(
     method: 'POST',
     rawBody: fd,
     timeoutMs: 60_000,
-    turnstileToken: payload.turnstileToken,
   })
 }
 
@@ -487,17 +483,13 @@ export async function streamQuestionImportJob(
   await readImportJobEventStream(res, handlers)
 }
 
-export function parseFileTextForChat(
-  file: File,
-  turnstileToken?: string,
-): Promise<ParsedFileTextResponse> {
+export function parseFileTextForChat(file: File): Promise<ParsedFileTextResponse> {
   const fd = new FormData()
   fd.append('file', file, file.name)
   return request<ParsedFileTextResponse>('/ai/question-import/parse-text', {
     method: 'POST',
     rawBody: fd,
     timeoutMs: 45_000,
-    turnstileToken,
   })
 }
 
@@ -549,7 +541,6 @@ export function extractOjProblemsFromFile(payload: {
   modelKey?: string
   maxProblems?: number
   instruction?: string
-  turnstileToken?: string
 }): Promise<ExtractOjResponse> {
   const fd = new FormData()
   fd.append('file', payload.file, payload.file.name)
@@ -561,7 +552,6 @@ export function extractOjProblemsFromFile(payload: {
     method: 'POST',
     rawBody: fd,
     timeoutMs: 180_000,
-    turnstileToken: payload.turnstileToken,
   })
 }
 

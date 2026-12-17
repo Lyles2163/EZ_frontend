@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { parseJudgeCorrectValue, shouldAutoSubmitOnSelect } from '../../components/practice/singleInstantJudge'
 import { errorText } from '../../api/practice/errors'
 import { createSeqGuard } from '../../api/practice/http'
 import { fetchStudyQuestions } from '../../api/practice/question'
@@ -29,6 +30,8 @@ import EmptyState from '../../components/practice/EmptyState.vue'
 import ErrorBar from '../../components/practice/ErrorBar.vue'
 import FlashcardDeck from '../../components/practice/FlashcardDeck.vue'
 import QuestionBody from '../../components/practice/QuestionBody.vue'
+import ScratchpadWindow from '../../components/practice/ScratchpadWindow.vue'
+import { hasStoredDraft } from '../../components/practice/scratchpad/storage'
 import ShareSubmitModal from '../../components/practice/ShareSubmitModal.vue'
 import ShinyText from '../../components/text/ShinyText.vue'
 import { useDrill, type DrillTarget } from '../../composables/useDrill'
@@ -42,7 +45,7 @@ const route = useRoute()
 const router = useRouter()
 const theme = useTheme()
 const { isMinimalActive } = useMinimalMode()
-const { current: currentSubject, ensure, reload: reloadSubjects, store: subjectStore } = useSubjects()
+const { current: currentSubject, subjects: subjectList, ensure, reload: reloadSubjects, store: subjectStore } = useSubjects()
 const drill = useDrill(() => currentSubject.value?.id ?? null)
 
 const shareModalOpen = ref(false)
@@ -67,8 +70,18 @@ function onCurrentSubjectShareUpdated(res: ShareStatusResult): void {
 }
 
 const activeMode = ref<PracticeMode>('seq')
-const railOpen = ref(true)
+const isCompactRail = ref(typeof window !== 'undefined' && window.innerWidth <= 1120)
+const railOpen = ref(typeof window === 'undefined' ? true : window.innerWidth > 1120)
 let railOpenBeforeMinimal: boolean | null = null
+
+function syncCompactRailViewport(): void {
+  if (typeof window === 'undefined') return
+  const nextCompact = window.innerWidth <= 1120
+  if (nextCompact !== isCompactRail.value) {
+    isCompactRail.value = nextCompact
+    if (nextCompact) railOpen.value = false
+  }
+}
 
 // ---- 沉静式黑白极简刷题状态 ----
 const isCalmMode = computed(() => subjectStore.calmFocus)
@@ -176,13 +189,44 @@ function onDrillKeydown(event: KeyboardEvent): void {
   if (
     shouldExitCalmOnEscape({
       calmActive: isCalmMode.value,
-      hasModalOpen: verdictOpen.value || shareModalOpen.value,
+      hasModalOpen: verdictOpen.value || shareModalOpen.value || scratchpadOpen.value,
       defaultPrevented: event.defaultPrevented,
     })
   ) {
     event.preventDefault()
     exitCalmMode()
   }
+}
+
+// ---- 可拖拽草稿纸状态（纯前端按题号本地缓存） ----
+const scratchpadOpen = ref(false)
+const scratchpadHasDraft = ref(false)
+const scratchpadDraftKey = computed(() => {
+  const qId = activeMode.value === 'memorize' ? activeStudyId.value : drill.currentId.value
+  if (typeof qId === 'number' && qId > 0) {
+    return `drill:q:${qId}`
+  }
+  return `drill:s:${currentSubject.value?.id ?? 0}`
+})
+const scratchpadContextLabel = computed(() => {
+  if (activeMode.value === 'memorize') {
+    const card = studyCards.value.find(c => c.questionId === activeStudyId.value)
+    return card && card.index > 0 ? `第 ${card.index} 题` : (currentSubject.value?.name ?? '')
+  }
+  const idx = drill.question.value?.index
+  return typeof idx === 'number' && idx > 0 ? `第 ${idx} 题` : (currentSubject.value?.name ?? '')
+})
+
+watch(
+  scratchpadDraftKey,
+  key => {
+    scratchpadHasDraft.value = hasStoredDraft(key)
+  },
+  { immediate: true },
+)
+
+function onScratchpadDraftChange(payload: { hasDraft: boolean }): void {
+  scratchpadHasDraft.value = payload.hasDraft
 }
 
 // ---- 判分结果弹窗状态 ----
@@ -323,11 +367,21 @@ function switchMode(next: PracticeMode): void {
 }
 
 function selectCell(questionId: number): void {
+  if (isCompactRail.value) {
+    railOpen.value = false
+  }
   if (activeMode.value === 'memorize') {
     flashcardRef.value?.jumpToQuestion(questionId)
     return
   }
   navigateTo({ kind: 'question', questionId })
+}
+
+function onMobileSubjectChange(event: Event): void {
+  const id = Number((event.target as HTMLSelectElement).value)
+  if (Number.isInteger(id) && id > 0) {
+    subjectStore.setSubject(id)
+  }
 }
 
 function nextQuestion(): void {
@@ -337,7 +391,7 @@ function nextQuestion(): void {
 
 async function onSubmit(): Promise<void> {
   const qid = drill.currentId.value
-  if (qid === null) return
+  if (qid === null || drill.busy.value) return
   const prevResult = drill.result.value
   await drill.submit()
   if (
@@ -347,12 +401,18 @@ async function onSubmit(): Promise<void> {
     && drill.result.value !== prevResult
   ) {
     verdictSelfJudgeOutcome.value = null
-    verdictAllowAutoNext.value = true
+    verdictAllowAutoNext.value = drill.result.value.isCorrect === true
     verdictOpen.value = true
     if (isCalmMode.value) {
       calmSolvedCount.value += 1
     }
   }
+}
+
+async function onInstantSelect(value: string | boolean): Promise<void> {
+  if (!isInstantJudge.value || drill.busy.value) return
+  drill.model.value = value
+  await onSubmit()
 }
 
 async function onJudge(isCorrect: boolean): Promise<void> {
@@ -413,6 +473,14 @@ const subjectProgress = computed(() => {
   return Math.min(100, Math.round((s.myTotal / s.questionCount) * 100))
 })
 
+const isInstantJudge = computed(() => shouldAutoSubmitOnSelect(drill.question.value?.type))
+
+const instantHintText = computed(() =>
+  subjectStore.autoNextSeconds > 0
+    ? `点选即判 · 答对显示解析 ${subjectStore.autoNextSeconds}s 后自动下一题，答错停留复盘`
+    : '点击任意选项即可直接判题',
+)
+
 const revealedResult = computed(() => (drill.showAnswer.value ? drill.result.value : null))
 
 const formattedVerdictAnswer = computed(() => {
@@ -422,6 +490,15 @@ const formattedVerdictAnswer = computed(() => {
     answerJson: revealedResult.value.correctAnswerJson,
     options: drill.question.value.options,
   })
+})
+
+const questionVerdict = computed(() => {
+  if (!revealedResult.value) return null
+  return {
+    isCorrect: revealedResult.value.isCorrect,
+    correctKeys: formattedVerdictAnswer.value?.correctKeys ?? [],
+    correctJudge: parseJudgeCorrectValue(revealedResult.value.correctAnswerJson),
+  }
 })
 
 const hasVerdictToReview = computed(() =>
@@ -461,7 +538,9 @@ function loadForSubject(first: boolean): void {
 
 onMounted(async () => {
   if (typeof window !== 'undefined') {
+    syncCompactRailViewport()
     window.addEventListener('keydown', onDrillKeydown)
+    window.addEventListener('resize', syncCompactRailViewport)
   }
   if (typeof document !== 'undefined') {
     syncFullscreenState()
@@ -481,6 +560,7 @@ onBeforeUnmount(() => {
   stopCalmTimer()
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onDrillKeydown)
+    window.removeEventListener('resize', syncCompactRailViewport)
   }
   if (typeof document !== 'undefined') {
     document.removeEventListener('fullscreenchange', syncFullscreenState)
@@ -528,7 +608,187 @@ watch(() => route.query.mode, () => {
       'drill--minimal': isMinimalActive && !isCalmMode,
     }"
   >
-    <!-- 顶部简洁专注控制条 -->
+    <!-- 移动端专属紧凑顶栏（<=767px：切科、进度、3个对齐图标与等宽模式切换） -->
+    <header class="mobile-drill-bar span-all">
+      <div class="m-bar-top">
+        <div class="m-subject-box">
+          <div class="m-subject-select-wrap">
+            <span v-if="isCalmMode" class="m-calm-dot" aria-hidden="true" />
+            <select
+              v-if="subjectList.length > 0"
+              class="m-subject-select"
+              :value="currentSubject?.id ?? ''"
+              aria-label="切换当前练习科目"
+              @change="onMobileSubjectChange"
+            >
+              <option v-if="!currentSubject" value="" disabled>请选择科目</option>
+              <option v-for="s in subjectList" :key="s.id" :value="s.id">
+                {{ s.name }}
+              </option>
+            </select>
+            <span v-else class="m-subject-fallback">{{ currentSubject?.name ?? '未选择科目' }}</span>
+            <svg
+              v-if="subjectList.length > 0"
+              class="m-subject-caret"
+              viewBox="0 0 16 16"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </div>
+          <div v-if="currentSubject" class="m-stat-line">
+            <template v-if="isCalmMode">
+              <span class="calm-timer">{{ calmTimerText }}</span>
+              <span class="meta-dot">·</span>
+            </template>
+            <span>共 <b>{{ currentSubject.questionCount }}</b> 题</span>
+            <span class="meta-dot">·</span>
+            <span>正确率 <b>{{ percent(currentSubject.myAccuracy) }}</b></span>
+          </div>
+        </div>
+
+        <div class="m-bar-icons">
+          <button
+            v-if="activeMode !== 'memorize'"
+            type="button"
+            class="m-icon-btn"
+            :class="{ 'is-fav': drill.favorited.value }"
+            :aria-label="drill.favorited.value ? '取消收藏' : '收藏本题'"
+            :title="drill.favorited.value ? '已收藏' : '收藏'"
+            @click="drill.toggleFav()"
+          >
+            <span class="m-star-glyph" aria-hidden="true">{{ drill.favorited.value ? '★' : '☆' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="m-icon-btn"
+            :class="{ 'is-active': scratchpadOpen }"
+            :aria-label="scratchpadOpen ? '关闭草稿纸' : '打开草稿纸'"
+            :aria-pressed="scratchpadOpen"
+            title="草稿纸"
+            @click="scratchpadOpen = !scratchpadOpen"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <span v-if="scratchpadHasDraft" class="m-draft-dot" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            class="m-icon-btn m-icon-btn--card"
+            :class="{ 'is-active': railOpen }"
+            aria-label="打开答题卡"
+            title="答题卡"
+            @click="railOpen = !railOpen"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span v-if="cardDisplayCount > 0" class="m-card-dot">{{ cardDisplayCount > 99 ? '99+' : cardDisplayCount }}</span>
+          </button>
+
+          <MinimalMoreMenu label="更多" align="right" compact aria-label="刷题更多设置">
+            <template #trigger>
+              <span class="m-more-trigger" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <circle cx="5" cy="12" r="1.9" />
+                  <circle cx="12" cy="12" r="1.9" />
+                  <circle cx="19" cy="12" r="1.9" />
+                </svg>
+              </span>
+            </template>
+            <template #default="{ close }">
+              <div v-if="activeMode !== 'memorize'" class="min-menu-autonext">
+                <AutoNextControl
+                  :model-value="subjectStore.autoNextSeconds"
+                  :calm="isCalmMode || isMinimalActive"
+                  variant="inline"
+                  @update:model-value="subjectStore.setAutoNextSeconds($event)"
+                />
+              </div>
+              <div v-if="activeMode !== 'memorize'" class="min-menu-divider" />
+              <button
+                type="button"
+                class="min-menu-item"
+                @click="close(); toggleCalmMode()"
+              >
+                <span>{{ isCalmMode ? '退出沉静模式' : '沉静专注刷题' }}</span>
+                <span class="min-menu-meta">{{ isCalmMode ? '退出' : '全屏' }}</span>
+              </button>
+              <button
+                v-if="isCalmMode"
+                type="button"
+                class="min-menu-item"
+                @click="close(); requestThemeToggle()"
+              >
+                <span>{{ theme === 'dark' ? '切换白纸黑字' : '切换墨夜白字' }}</span>
+              </button>
+              <button
+                v-if="currentSubject?.personal"
+                type="button"
+                class="min-menu-item"
+                @click="close(); openCurrentSubjectShare()"
+              >
+                <span>{{ shareActionButtonLabel(currentSubject.shareStatus) }}</span>
+                <span class="min-menu-meta">公共库</span>
+              </button>
+            </template>
+          </MinimalMoreMenu>
+        </div>
+      </div>
+
+      <div class="m-mode-seg" role="tablist" aria-label="切换刷题与背题模式">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeMode === 'seq'"
+          class="m-mode-tab"
+          :class="{ 'is-on': activeMode === 'seq' }"
+          @click="switchMode('seq')"
+        >
+          顺序练习
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeMode === 'smart'"
+          class="m-mode-tab"
+          :class="{ 'is-on': activeMode === 'smart' }"
+          @click="switchMode('smart')"
+        >
+          智能练习
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeMode === 'memorize'"
+          class="m-mode-tab"
+          :class="{ 'is-on': activeMode === 'memorize' }"
+          @click="switchMode('memorize')"
+        >
+          背题翻卡
+        </button>
+      </div>
+
+      <div v-if="currentSubject" class="m-progress-line" aria-hidden="true">
+        <div class="m-progress-fill" :style="{ width: `${subjectProgress}%` }" />
+      </div>
+    </header>
+
+    <!-- 顶部简洁专注控制条（桌面与平板 >=768px） -->
     <header class="studio-bar span-all">
       <div class="bar-left">
         <div class="bar-title-row">
@@ -627,6 +887,22 @@ watch(() => route.query.mode, () => {
         <template v-if="isMinimalActive && !isCalmMode">
           <button
             class="tool-btn"
+            :class="{ 'is-active': scratchpadOpen }"
+            type="button"
+            :aria-pressed="scratchpadOpen"
+            :title="scratchpadOpen ? '关闭草稿纸' : '打开可拖拽草稿纸（按题本地保存）'"
+            @click="scratchpadOpen = !scratchpadOpen"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <span>草稿纸</span>
+            <span v-if="scratchpadHasDraft" class="tool-draft-dot" aria-hidden="true" />
+          </button>
+
+          <button
+            class="tool-btn"
             :class="{ 'is-active': railOpen }"
             type="button"
             :title="railOpen ? '收起答题卡，扩大题目阅读区' : '展开右侧答题卡'"
@@ -699,6 +975,22 @@ watch(() => route.query.mode, () => {
           >
             <span aria-hidden="true">{{ drill.favorited.value ? '★' : '☆' }}</span>
             <span>{{ drill.favorited.value ? '已收藏' : '收藏' }}</span>
+          </button>
+
+          <button
+            class="tool-btn"
+            :class="{ 'is-active': scratchpadOpen }"
+            type="button"
+            :aria-pressed="scratchpadOpen"
+            :title="scratchpadOpen ? '关闭草稿纸' : '打开可拖拽草稿纸（按题本地保存）'"
+            @click="scratchpadOpen = !scratchpadOpen"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <span>草稿纸</span>
+            <span v-if="scratchpadHasDraft" class="tool-draft-dot" aria-hidden="true" />
           </button>
 
           <button
@@ -886,95 +1178,134 @@ watch(() => route.query.mode, () => {
             :question="drill.question.value"
             :model-value="drill.model.value"
             :calm="isCalmMode"
+            :disabled="drill.busy.value"
+            :verdict="questionVerdict"
             @update:model-value="drill.model.value = $event"
+            @instant-select="onInstantSelect"
           />
 
-          <footer class="actions">
-            <template v-if="isCalmMode || isMinimalActive">
-              <button
-                type="button"
-                class="calm-btn calm-btn--primary"
-                :disabled="drill.busy.value"
-                @click="onSubmit()"
-              >
-                {{ drill.busy.value ? '提交中…' : '提交答案' }}
-              </button>
+          <footer
+            class="actions"
+            :class="{ 'actions--instant-idle': isInstantJudge && !hasVerdictToReview && !drill.canJudge.value }"
+          >
+            <!-- 单选题 / 判断题：点选选项即自动判题，答对显示解析后自动切题，答错停留复盘 -->
+            <template v-if="isInstantJudge">
+              <span v-if="drill.busy.value" class="instant-status" role="status">
+                正在判题…
+              </span>
 
-              <button
-                v-if="hasVerdictToReview"
-                type="button"
-                class="calm-btn calm-btn--secondary"
-                @click="nextQuestion()"
-              >
-                下一题 →
-              </button>
+              <template v-else-if="hasVerdictToReview">
+                <button
+                  type="button"
+                  class="action-pill actions-secondary"
+                  @click="reopenVerdict()"
+                >
+                  查看解析
+                </button>
+                <button
+                  type="button"
+                  class="action-pill action-pill--accent actions-primary"
+                  @click="nextQuestion()"
+                >
+                  下一题 →
+                </button>
+              </template>
+
+              <span v-else class="instant-hint">
+                {{ instantHintText }}
+              </span>
             </template>
 
+            <!-- 多选题 / 填空题 / 简答题：需主动点击提交 -->
             <template v-else>
-              <SpecularButton
-                size="md"
-                :radius="999"
-                :tint="primaryBtn.tint"
-                :tint-opacity="1"
-                :blur="0"
-                :text-color="primaryBtn.textColor"
-                :line-color="primaryBtn.lineColor"
-                :base-color="primaryBtn.baseColor"
-                :intensity="0.88"
-                :shine-size="14"
-                :shine-fade="40"
-                :thickness="1"
-                :speed="0.35"
-                follow-mouse
-                :proximity="180"
-                :auto-animate="false"
-                :disabled="drill.busy.value"
-                @click="onSubmit()"
-              >
-                {{ drill.busy.value ? '提交中…' : '提交答案' }}
-              </SpecularButton>
+              <template v-if="isCalmMode || isMinimalActive">
+                <button
+                  type="button"
+                  class="calm-btn calm-btn--primary actions-primary"
+                  :disabled="drill.busy.value"
+                  @click="onSubmit()"
+                >
+                  {{ drill.busy.value ? '提交中…' : '提交答案' }}
+                </button>
 
-              <SpecularButton
+                <button
+                  v-if="hasVerdictToReview"
+                  type="button"
+                  class="calm-btn calm-btn--secondary actions-secondary"
+                  @click="nextQuestion()"
+                >
+                  下一题 →
+                </button>
+              </template>
+
+              <template v-else>
+                <SpecularButton
+                  class="actions-primary-wrap"
+                  size="md"
+                  :radius="999"
+                  :tint="primaryBtn.tint"
+                  :tint-opacity="1"
+                  :blur="0"
+                  :text-color="primaryBtn.textColor"
+                  :line-color="primaryBtn.lineColor"
+                  :base-color="primaryBtn.baseColor"
+                  :intensity="0.88"
+                  :shine-size="14"
+                  :shine-fade="40"
+                  :thickness="1"
+                  :speed="0.35"
+                  follow-mouse
+                  :proximity="180"
+                  :auto-animate="false"
+                  :disabled="drill.busy.value"
+                  @click="onSubmit()"
+                >
+                  {{ drill.busy.value ? '提交中…' : '提交答案' }}
+                </SpecularButton>
+
+                <SpecularButton
+                  v-if="hasVerdictToReview"
+                  class="actions-secondary-wrap"
+                  size="md"
+                  :radius="999"
+                  :tint="secondaryBtn.tint"
+                  :tint-opacity="0.96"
+                  :blur="0"
+                  :text-color="secondaryBtn.textColor"
+                  :line-color="secondaryBtn.lineColor"
+                  :base-color="secondaryBtn.baseColor"
+                  :intensity="0.82"
+                  :shine-size="12"
+                  :shine-fade="38"
+                  :thickness="1"
+                  :speed="0.38"
+                  follow-mouse
+                  :proximity="180"
+                  :auto-animate="false"
+                  @click="nextQuestion()"
+                >
+                  下一题 →
+                </SpecularButton>
+              </template>
+
+              <button
                 v-if="hasVerdictToReview"
-                size="md"
-                :radius="999"
-                :tint="secondaryBtn.tint"
-                :tint-opacity="0.96"
-                :blur="0"
-                :text-color="secondaryBtn.textColor"
-                :line-color="secondaryBtn.lineColor"
-                :base-color="secondaryBtn.baseColor"
-                :intensity="0.82"
-                :shine-size="12"
-                :shine-fade="38"
-                :thickness="1"
-                :speed="0.38"
-                follow-mouse
-                :proximity="180"
-                :auto-animate="false"
-                @click="nextQuestion()"
+                type="button"
+                class="action-pill actions-secondary"
+                @click="reopenVerdict()"
               >
-                下一题 →
-              </SpecularButton>
+                查看结果与解析
+              </button>
+
+              <button
+                v-else-if="drill.canJudge.value"
+                type="button"
+                class="action-pill action-pill--pending"
+                @click="openPendingJudge()"
+              >
+                {{ isCalmMode ? '待自评：去完成自评' : '✦ 待自评：去完成自评' }}
+              </button>
             </template>
-
-            <button
-              v-if="hasVerdictToReview"
-              type="button"
-              class="action-pill"
-              @click="reopenVerdict()"
-            >
-              查看结果与解析
-            </button>
-
-            <button
-              v-else-if="drill.canJudge.value"
-              type="button"
-              class="action-pill action-pill--pending"
-              @click="openPendingJudge()"
-            >
-              {{ isCalmMode ? '待自评：去完成自评' : '✦ 待自评：去完成自评' }}
-            </button>
 
             <button
               v-if="!isMinimalActive"
@@ -1008,35 +1339,55 @@ watch(() => route.query.mode, () => {
       </div>
     </template>
 
-    <!-- ================= 右侧可折叠答题卡 ================= -->
-    <aside v-if="railOpen" class="rail">
-      <div class="rail-card">
-        <div class="rail-head">
-          <div class="rail-title-group">
-            <span class="rail-title">{{ activeMode === 'memorize' ? '卡片索引' : '答题卡' }}</span>
-            <span class="rail-count">{{ cardDisplayCount }} 题</span>
+    <!-- ================= 右侧可折叠答题卡（<=1120px 自动 Teleport 到 body 作为原生底部抽屉） ================= -->
+    <Teleport to="body" :disabled="!isCompactRail">
+      <div
+        v-if="railOpen && isCompactRail"
+        class="rail-sheet-backdrop"
+        aria-hidden="true"
+        @click="railOpen = false"
+      />
+      <aside
+        v-if="railOpen"
+        class="rail"
+        :class="[
+          { 'rail--sheet': isCompactRail },
+          theme === 'dark' ? 'rail--dark' : 'rail--light',
+          { 'rail--calm': isCalmMode, 'rail--minimal': isMinimalActive && !isCalmMode },
+        ]"
+        :role="isCompactRail ? 'dialog' : undefined"
+        :aria-modal="isCompactRail ? 'true' : undefined"
+        :aria-label="isCompactRail ? (activeMode === 'memorize' ? '卡片索引' : '答题卡') : undefined"
+      >
+        <div class="rail-card">
+          <div v-if="isCompactRail" class="rail-sheet-handle" aria-hidden="true" />
+          <div class="rail-head">
+            <div class="rail-title-group">
+              <span class="rail-title">{{ activeMode === 'memorize' ? '卡片索引' : '答题卡' }}</span>
+              <span class="rail-count">{{ cardDisplayCount }} 题</span>
+            </div>
+            <button
+              type="button"
+              class="rail-close"
+              title="收起答题卡"
+              aria-label="收起答题卡"
+              @click="railOpen = false"
+            >
+              ✕
+            </button>
           </div>
-          <button
-            type="button"
-            class="rail-close"
-            title="收起答题卡"
-            aria-label="收起答题卡"
-            @click="railOpen = false"
-          >
-            ✕
-          </button>
-        </div>
 
-        <AnswerCard
-          :cells="drill.cardCells.value"
-          :current-id="activeCardId"
-          :total="cardDisplayCount"
-          :loading-more="drill.cardLoading.value && drill.cardCells.value.length > 0"
-          :calm="isCalmMode"
-          @select="selectCell"
-        />
-      </div>
-    </aside>
+          <AnswerCard
+            :cells="drill.cardCells.value"
+            :current-id="activeCardId"
+            :total="cardDisplayCount"
+            :loading-more="drill.cardLoading.value && drill.cardCells.value.length > 0"
+            :calm="isCalmMode"
+            @select="selectCell"
+          />
+        </div>
+      </aside>
+    </Teleport>
 
     <!-- 居中判分结果与答案解析弹窗 -->
     <DrillVerdictModal
@@ -1069,6 +1420,15 @@ watch(() => route.query.mode, () => {
       @close="shareModalOpen = false"
       @updated="onCurrentSubjectShareUpdated"
     />
+
+    <ScratchpadWindow
+      v-model:open="scratchpadOpen"
+      :draft-key="scratchpadDraftKey"
+      :context-label="scratchpadContextLabel"
+      :calm="isCalmMode"
+      :minimal="isMinimalActive && !isCalmMode"
+      @draft-change="onScratchpadDraftChange"
+    />
   </section>
 </template>
 
@@ -1092,6 +1452,105 @@ watch(() => route.query.mode, () => {
   grid-column: 1 / -1;
 }
 
+.mobile-drill-bar {
+  display: none;
+}
+
+.rail-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1140;
+  background: rgba(6, 10, 20, 0.58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.rail--sheet {
+  --p-surface: #172033;
+  --p-surface-2: #202c44;
+  --p-surface-hover: #283652;
+  --p-border: rgba(148, 163, 184, 0.24);
+  --p-border-strong: rgba(203, 213, 225, 0.38);
+  --p-accent: #34d399;
+  --p-accent-soft: rgba(52, 211, 153, 0.16);
+  --p-accent-contrast: #052e16;
+  --p-idle: rgba(148, 163, 184, 0.16);
+  --p-correct: #34d399;
+  --p-wrong: #f87171;
+  --p-pending: #fbbf24;
+
+  position: fixed !important;
+  top: auto !important;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1150;
+  grid-column: auto !important;
+  color: var(--text-primary);
+}
+
+.rail--sheet.rail--light {
+  --p-surface: #ffffff;
+  --p-surface-2: #f4f6fb;
+  --p-surface-hover: #ebeff7;
+  --p-border: rgba(15, 23, 42, 0.10);
+  --p-border-strong: rgba(15, 23, 42, 0.22);
+  --p-accent: #059669;
+  --p-accent-soft: rgba(5, 150, 105, 0.10);
+  --p-accent-contrast: #ffffff;
+  --p-idle: rgba(15, 23, 42, 0.06);
+  --p-correct: #16a34a;
+  --p-wrong: #dc2626;
+  --p-pending: #d97706;
+}
+
+.rail--sheet.rail--minimal,
+.rail--sheet.rail--calm {
+  --p-surface: var(--bg-elevated);
+  --p-surface-2: var(--min-surface, var(--glass-bg));
+  --p-surface-hover: var(--min-surface-hover, var(--glass-bg-hover));
+  --p-border: var(--min-border, var(--glass-border));
+  --p-border-strong: var(--min-border-strong, var(--glass-border-strong));
+  --p-accent: var(--primary-500);
+  --p-accent-soft: var(--min-accent-soft, rgba(128, 128, 128, 0.14));
+  --p-accent-contrast: var(--primary-contrast);
+}
+
+.rail--sheet .rail-card {
+  max-height: 76vh;
+  max-height: 76dvh;
+  border-radius: 22px 22px 0 0;
+  border-bottom: 0;
+  padding: 10px 16px 24px;
+  background: var(--p-surface);
+  box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.42);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.rail-sheet-handle {
+  display: block;
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--p-border-strong);
+  margin: 0 auto 6px;
+}
+
+.instant-hint {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.instant-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--p-accent);
+}
+
 /* ============ 顶部统一控制条 ============ */
 .studio-bar {
   position: relative;
@@ -1113,13 +1572,16 @@ watch(() => route.query.mode, () => {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-width: 180px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .bar-title-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .title {
@@ -1127,6 +1589,7 @@ watch(() => route.query.mode, () => {
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .personal-pill {
@@ -1278,7 +1741,9 @@ watch(() => route.query.mode, () => {
 .bar-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .tool-btn {
@@ -1323,6 +1788,14 @@ watch(() => route.query.mode, () => {
   font-variant-numeric: tabular-nums;
 }
 
+.tool-draft-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--p-accent);
+  flex: none;
+}
+
 /* ============ 主阅读与翻卡内容区 ============ */
 .stage-main {
   grid-column: 1;
@@ -1339,6 +1812,9 @@ watch(() => route.query.mode, () => {
 }
 
 .question-card {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 32px 36px;
   border-radius: 24px;
   border: 1px solid var(--p-border);
@@ -1502,27 +1978,322 @@ watch(() => route.query.mode, () => {
   .drill {
     grid-template-columns: minmax(0, 1fr);
   }
-  .stage-main,
-  .rail {
+  .stage-main {
     grid-column: 1;
-  }
-  .rail {
-    position: static;
-  }
-  .rail-card {
-    max-height: none;
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 767px) {
+  .drill {
+    gap: 12px;
+    padding-bottom: 24px;
+  }
+
   .studio-bar {
-    padding: 14px 16px;
+    display: none;
   }
+
+  .mobile-drill-bar {
+    position: relative;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 12px 13px;
+    border-radius: 16px;
+    border: 1px solid var(--p-border);
+    background: color-mix(in srgb, var(--p-surface) 96%, transparent);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+    overflow: visible;
+  }
+
+  .drill--minimal .mobile-drill-bar,
+  .drill--calm .mobile-drill-bar {
+    box-shadow: none;
+    border-radius: 12px;
+    background: var(--p-surface);
+  }
+
+  .m-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .m-subject-box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .m-subject-select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .m-calm-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-primary);
+  }
+
+  .m-subject-select {
+    appearance: none;
+    -webkit-appearance: none;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0 18px 0 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .m-subject-select option {
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+
+  .m-subject-fallback {
+    font-size: 16px;
+    font-weight: 750;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-subject-caret {
+    position: absolute;
+    right: 0;
+    color: var(--text-muted);
+    pointer-events: none;
+    flex: none;
+  }
+
+  .m-stat-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    line-height: 1.3;
+  }
+
+  .m-stat-line b {
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-bar-icons {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .m-icon-btn {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid var(--p-border);
+    background: var(--p-surface-2);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  }
+
+  .m-icon-btn.is-fav {
+    border-color: rgba(251, 191, 36, 0.5);
+    background: rgba(251, 191, 36, 0.14);
+    color: #fbbf24;
+  }
+
+  .m-icon-btn.is-active {
+    border-color: color-mix(in srgb, var(--p-accent) 48%, transparent);
+    background: var(--p-accent-soft);
+    color: var(--p-accent);
+  }
+
+  .m-star-glyph {
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .m-card-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--p-accent);
+    color: var(--p-accent-contrast, #052e16);
+    font-size: 9.5px;
+    font-weight: 800;
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-draft-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--p-accent);
+  }
+
+  .m-bar-icons :deep(.min-more-trigger) {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    border-color: var(--p-border);
+    background: var(--p-surface-2);
+    color: var(--text-secondary);
+    justify-content: center;
+  }
+
+  .m-more-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .m-mode-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--p-surface-2);
+    border: 1px solid var(--p-border);
+  }
+
+  .m-mode-tab {
+    appearance: none;
+    height: 32px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .m-mode-tab.is-on {
+    background: var(--p-accent);
+    color: var(--p-accent-contrast, #052e16);
+    font-weight: 700;
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--p-accent) 28%, transparent);
+  }
+
+  .drill--minimal .m-mode-tab.is-on,
+  .drill--calm .m-mode-tab.is-on {
+    box-shadow: none;
+  }
+
+  .m-progress-line {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--p-border) 65%, transparent);
+    overflow: hidden;
+  }
+
+  .m-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--p-accent);
+    transition: width 260ms ease;
+  }
+
   .question-card {
-    padding: 22px 18px;
+    padding: 18px 15px 18px;
+    border-radius: 18px;
+    gap: 18px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
   }
+
+  .actions {
+    gap: 10px;
+    padding-top: 14px;
+  }
+
+  .actions--instant-idle {
+    padding-top: 4px;
+    border-top: 0;
+    justify-content: center;
+  }
+
+  .instant-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    opacity: 0.78;
+  }
+
+  .actions-primary,
+  .actions-primary-wrap {
+    flex: 1 1 140px;
+    width: 100%;
+  }
+
+  .actions-primary-wrap :deep(button) {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .actions-secondary,
+  .actions-secondary-wrap {
+    flex: 1 1 120px;
+  }
+
+  .actions-secondary-wrap :deep(button) {
+    width: 100%;
+    justify-content: center;
+  }
+
   .subtle-link {
-    margin-left: 0;
+    display: none;
   }
 }
 
@@ -1840,9 +2611,18 @@ watch(() => route.query.mode, () => {
   color: var(--text-primary);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 767px) {
   .drill--calm .question-card {
-    padding: 24px 20px;
+    padding: 18px 15px;
+    gap: 18px;
+  }
+  .drill--calm .actions.actions--instant-idle {
+    padding-top: 4px;
+    border-top: 0;
+  }
+  .drill--calm .rail-card {
+    border-radius: 22px 22px 0 0;
+    max-height: 76dvh;
   }
 }
 </style>

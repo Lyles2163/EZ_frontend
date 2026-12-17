@@ -467,6 +467,7 @@ html[data-minimal='1'] .cm-page .comment-send:hover:not(:disabled) {
   opacity: 0.88;
 }
 
+html[data-minimal='1'] .cm-page .cm-kpi-big,
 html[data-minimal='1'] .cm-page .post-tag,
 html[data-minimal='1'] .cm-page .c-author,
 html[data-minimal='1'] .cm-page .podium-medal,
@@ -495,10 +496,18 @@ html[data-minimal='1'] .cm-page .react-btn.liked {
   html[data-minimal='1'] .practice-shell:not(.is-calm) {
     --head-clear: 56px;
   }
+  html[data-minimal='1'] .practice-shell:not(.is-calm) .sb,
+  html[data-minimal='1'] .ai-shell .sidebar {
+    border-right: 0 !important;
+  }
   html[data-minimal='1'] .ai-shell {
     --head-clear: 56px;
   }
   html[data-minimal='1'] .ai-shell .sidebar {
     padding-top: calc(var(--head-clear) + 8px) !important;
+  }
+  html[data-minimal='1'] .practice-shell .oj-hero,
+  html[data-minimal='1'] .ai-shell .qi-hero {
+    padding: 14px !important;
   }
 }
