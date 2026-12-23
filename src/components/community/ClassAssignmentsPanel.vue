@@ -8,6 +8,7 @@ import {
   type AssignmentSummaryVO,
 } from '../../api/community'
 import EmptyState from '../practice/EmptyState.vue'
+import EzLoading from '../common/EzLoading.vue'
 import SpecularButton from '../button/SpecularButton.vue'
 import { useTheme } from '../../composables/useTheme'
 
@@ -78,8 +79,8 @@ function progressPct(a: AssignmentSummaryVO): number {
       </div>
     </header>
 
-    <div v-if="loading && assignments.length === 0" class="asgn-skeletons">
-      <div v-for="i in 3" :key="i" class="asgn-skel" />
+    <div v-if="loading && assignments.length === 0" class="asgn-skeletons" style="display:grid;place-items:center;padding:36px 16px;">
+      <EzLoading size="md" label="正在加载班级练习…" />
     </div>
 
     <EmptyState

@@ -6,6 +6,7 @@ import {
   type ClassCoverTone,
   type CreateClassReq,
 } from '../../api/community'
+import EzLoading from '../common/EzLoading.vue'
 
 const props = defineProps<{
   open: boolean
@@ -151,7 +152,8 @@ function handleSubmit() {
           <footer class="cm-modal__foot">
             <button type="button" class="cm-btn cm-btn--ghost" @click="emit('close')">取消</button>
             <button type="submit" class="cm-btn cm-btn--primary" :disabled="submitting">
-              {{ submitting ? '提交中...' : mode === 'create' ? '立即创建' : '确认加入' }}
+              <EzLoading v-if="submitting" size="xs" inline surface="primary" label="提交中…" />
+              <template v-else>{{ mode === 'create' ? '立即创建' : '确认加入' }}</template>
             </button>
           </footer>
         </form>

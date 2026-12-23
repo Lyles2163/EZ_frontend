@@ -11,6 +11,7 @@ import {
 } from '../../api/community'
 import JellyRadio, { type JellyRadioItem } from '../JellyRadio.vue'
 import EmptyState from '../practice/EmptyState.vue'
+import EzLoading from '../common/EzLoading.vue'
 import AuthAvatar from './AuthAvatar.vue'
 import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useTheme } from '../../composables/useTheme'
@@ -294,7 +295,9 @@ function onPeriodChange(v: string) {
       </div>
     </div>
 
-    <div v-if="loading && !leaderboard" class="lb-loading">正在统计全班刷题与学习时长...</div>
+    <div v-if="loading && !leaderboard" class="lb-loading">
+      <EzLoading size="md" label="正在统计全班刷题与学习时长…" />
+    </div>
 
     <EmptyState
       v-else-if="!leaderboard || leaderboard.entries.length === 0"

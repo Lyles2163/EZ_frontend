@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EZ-Up · 顶部导航栏改造预览 v2（仅主导航 6 页改为毛玻璃 Dock）</title>
+  <style>
+    /* ==========================================================================
+       1. EZ-Up 全局主题令牌（同步自 src/App.vue & src/views/Header.vue）
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+      --bg-base: #f4f4f5;
+      --bg-elevated: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.72);
+      --border-subtle: rgba(24, 24, 27, 0.08);
+      --border-strong: rgba(24, 24, 27, 0.16);
+
+      /* 毛玻璃（App.vue 同步 + 通透度增强） */
+      --glass-bg: rgba(255, 255, 255, 0.56);
+      --glass-bg-hover: rgba(255, 255, 255, 0.78);
+      --glass-lite-bg: rgba(255, 255, 255, 0.52);
+      --glass-lite-hover: rgba(255, 255, 255, 0.86);
+      --glass-border: rgba(24, 24, 27, 0.08);
+      --glass-border-strong: rgba(24, 24, 27, 0.18);
+      --glass-rim: rgba(255, 255, 255, 0.85);
+      --glass-highlight: rgba(255, 255, 255, 0.96);
+      --glass-shadow: rgba(15, 23, 42, 0.09);
+      --glass-blur: 24px;
+      --glass-saturate: 175%;
+
+      --primary-500: #18181b;
+      --primary-600: #000000;
+      --primary-contrast: #ffffff;
+      --text-primary: #18181b;
+      --text-secondary: #52525b;
+      --text-muted: #71717a;
+      --divider: rgba(24, 24, 27, 0.08);
+
+      /* 极简态令牌 */
+      --min-border: rgba(15, 23, 42, 0.11);
+      --min-surface-hover: #eceef1;
+      --min-accent: #18181b;
+      --min-accent-contrast: #ffffff;
+
+      /* 背景氛围光（便于直观检验毛玻璃折射） */
+      --orb-1: rgba(99, 102, 241, 0.20);
+      --orb-2: rgba(16, 185, 129, 0.18);
+      --orb-3: rgba(244, 114, 182, 0.14);
+      --grid-dot: rgba(24, 24, 27, 0.075);
+
+      /* 居中 6 页 Dock 亮色令牌 */
+      --dock-well-bg: rgba(24, 24, 27, 0.045);
+      --dock-well-edge: rgba(24, 24, 27, 0.07);
+      --dock-tile: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(242, 244, 248, 0.56) 100%);
+      --dock-tile-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(244, 245, 248, 0.84) 100%);
+      --dock-tile-edge: rgba(24, 24, 27, 0.10);
+      --dock-tile-highlight: rgba(255, 255, 255, 0.98);
+      --dock-tile-shadow: 0 4px 10px -5px rgba(15, 23, 42, 0.18);
+      --dock-tile-active-bg: linear-gradient(180deg, #27272a 0%, #111113 100%);
+      --dock-tile-active-ink: #ffffff;
+      --dock-tile-active-edge: rgba(255, 255, 255, 0.22);
+      --dock-bare-hover-bg: rgba(24, 24, 27, 0.06);
+      --dock-bare-active-bg: #18181b;
+      --dock-bare-active-ink: #ffffff;
+      --dock-ink: #18181b;
+      --dock-label: rgba(255, 255, 255, 0.86);
+      --dock-label-edge: rgba(24, 24, 27, 0.10);
+      --dock-label-ink: #18181b;
+      --dock-dot: rgba(24, 24, 27, 0.72);
+      --dock-press: brightness(0.90);
+      --dock-accent: #18181b;
+    }
+
+    [data-theme='dark'] {
+      color-scheme: dark;
+      --bg-base: #09090b;
+      --bg-elevated: #141417;
+      --bg-card: rgba(24, 24, 28, 0.62);
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.22);
+
+      --glass-bg: rgba(20, 20, 24, 0.54);
+      --glass-bg-hover: rgba(28, 28, 34, 0.68);
+      --glass-lite-bg: rgba(255, 255, 255, 0.06);
+      --glass-lite-hover: rgba(255, 255, 255, 0.13);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --glass-border-strong: rgba(255, 255, 255, 0.24);
+      --glass-rim: rgba(255, 255, 255, 0.14);
+      --glass-highlight: rgba(255, 255, 255, 0.16);
+      --glass-shadow: rgba(0, 0, 0, 0.58);
+      --glass-blur: 24px;
+      --glass-saturate: 175%;
+
+      --primary-500: #fafafa;
+      --primary-600: #ffffff;
+      --primary-contrast: #09090b;
+      --text-primary: #fafafa;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --divider: rgba(255, 255, 255, 0.08);
+
+      --min-border: rgba(255, 255, 255, 0.10);
+      --min-surface-hover: #262930;
+      --min-accent: #f4f4f5;
+      --min-accent-contrast: #111214;
+
+      --orb-1: rgba(99, 102, 241, 0.26);
+      --orb-2: rgba(16, 185, 129, 0.20);
+      --orb-3: rgba(236, 72, 153, 0.16);
+      --grid-dot: rgba(255, 255, 255, 0.065);
+
+      /* 居中 6 页 Dock 暗色令牌 */
+      --dock-well-bg: rgba(255, 255, 255, 0.05);
+      --dock-well-edge: rgba(255, 255, 255, 0.09);
+      --dock-tile: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+      --dock-tile-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.07) 100%);
+      --dock-tile-edge: rgba(255, 255, 255, 0.13);
+      --dock-tile-highlight: rgba(255, 255, 255, 0.22);
+      --dock-tile-shadow: 0 5px 12px -4px rgba(0, 0, 0, 0.56);
+      --dock-tile-active-bg: linear-gradient(180deg, #ffffff 0%, #e4e4e7 100%);
+      --dock-tile-active-ink: #09090b;
+      --dock-tile-active-edge: rgba(255, 255, 255, 0.75);
+      --dock-bare-hover-bg: rgba(255, 255, 255, 0.09);
+      --dock-bare-active-bg: #fafafa;
+      --dock-bare-active-ink: #09090b;
+      --dock-ink: #f4f4f5;
+      --dock-label: rgba(22, 22, 26, 0.82);
+      --dock-label-edge: rgba(255, 255, 255, 0.14);
+      --dock-label-ink: #fafafa;
+      --dock-dot: rgba(255, 255, 255, 0.85);
+      --dock-press: brightness(0.76);
+      --dock-accent: #fafafa;
+    }
+
+    /* 极简模式页面退化（刷题 / AI / 用户 / 圈子生效） */
+    html[data-minimal='1'] {
+      --bg-base: #ffffff;
+      --bg-elevated: #ffffff;
+      --bg-card: #f7f7f8;
+      --border-subtle: rgba(15, 23, 42, 0.10);
+      --orb-1: transparent;
+      --orb-2: transparent;
+      --orb-3: transparent;
+      --grid-dot: transparent;
+    }
+
+    html[data-minimal='1'][data-theme='dark'] {
+      --bg-base: #111214;
+      --bg-elevated: #18191d;
+      --bg-card: #18191d;
+      --border-subtle: rgba(255, 255, 255, 0.09);
+    }
+
+    body[data-scene='clean'] {
+      --orb-1: rgba(161, 161, 170, 0.14);
+      --orb-2: rgba(113, 113, 122, 0.12);
+      --orb-3: rgba(63, 63, 70, 0.10);
+    }
+
+    /* ==========================================================================
+       2. 页面基础 & 氛围背景
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      min-height: 100%;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', Roboto, sans-serif;
+      transition: background-color 0.3s ease, color 0.3s ease;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      min-height: 100vh;
+      background: transparent;
+      color: var(--text-primary);
+      overflow-x: hidden;
+      padding-bottom: 120px;
+    }
+
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      overflow: hidden;
+      transition: opacity 0.35s ease;
+    }
+
+    html[data-minimal='1'] .ambient-bg {
+      opacity: 0;
+    }
+
+    .ambient-grid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: radial-gradient(ellipse 85% 70% at 50% 18%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 70% at 50% 18%, #000 35%, transparent 100%);
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(88px);
+      will-change: transform;
+    }
+    .orb-1 { width: 520px; height: 520px; top: -190px; left: 14%; background: var(--orb-1); }
+    .orb-2 { width: 480px; height: 480px; top: -140px; right: 12%; background: var(--orb-2); }
+    .orb-3 { width: 460px; height: 460px; top: 260px; left: 36%; background: var(--orb-3); }
+
+    /* ==========================================================================
+       3. 原版 Header.vue 顶栏骨架（左 Logo + 中 6 页 Dock + 右原版操作区）
+       ========================================================================== */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        0 16px 40px var(--glass-shadow),
+        inset 0 0 0 0.5px var(--glass-rim),
+        inset 0 1px 0 var(--glass-highlight);
+      transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .glass:hover {
+      background: var(--glass-bg-hover);
+      border-color: var(--glass-border-strong);
+    }
+
+    .glass-lite {
+      background: var(--glass-lite-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.18s ease, opacity 0.2s ease;
+    }
+
+    .app-header {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(92vw, 960px);
+      height: 60px;
+      border-radius: 999px;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      /* 关键：保持 overflow: visible，让中间 6 页 Dock 放大与悬浮提示可顺滑向下探出 */
+      overflow: visible;
+    }
+
+    /* 极简态下保留毛玻璃，但收敛边框阴影 */
+    html[data-minimal='1'] .app-header {
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    }
+
+    .header-container {
+      width: 100%;
+      height: 100%;
+      padding: 0 14px 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    /* 左侧原版 EZ-Up Logo */
+    .logo {
+      appearance: none;
+      border: none;
+      background: transparent;
+      font: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      padding: 4px 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .logo:hover {
+      opacity: 0.78;
+    }
+
+    /* 中间 6 页主导航容器（替代原来的 JellyRadio） */
+    .nav-wrapper {
+      flex: 1;
+      height: 100%;
+      min-width: 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      overflow: visible;
+    }
+
+    /* ==========================================================================
+       4. 中间 6 页 Dock 组件（忠实移植 Dock.vue 物理引擎 + 融入顶栏毛玻璃）
+       ========================================================================== */
+    .dock {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      align-items: flex-start;
+      gap: var(--dock-gap);
+      box-sizing: border-box;
+      height: var(--dock-thickness);
+      padding: var(--dock-pad) 10px;
+      border-radius: 999px;
+      background: transparent;
+      touch-action: none;
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    /* 可选：居中独立微凹槽样式 */
+    .dock.dock--well {
+      height: calc(var(--dock-thickness) - 8px);
+      margin-top: 4px;
+      padding: calc(var(--dock-pad) - 4px) 10px;
+      background: var(--dock-well-bg);
+      box-shadow: inset 0 0 0 1px var(--dock-well-edge);
+    }
+
+    .dock::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      display: none;
+      top: 100%;
+      left: 0;
+      right: 0;
+      height: calc(var(--dock-reach) + 12px);
+    }
+
+    .dock:hover::before {
+      display: block;
+    }
+
+    .dock-item {
+      position: relative;
+      flex: none;
+      width: var(--dock-base);
+      height: var(--dock-base);
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--dock-ink);
+      font: inherit;
+      cursor: pointer;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .dock-item:hover,
+    .dock-item:focus-visible {
+      z-index: 3;
+    }
+
+    .dock-tile {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--dock-base);
+      height: var(--dock-base);
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+
+    .dock-face {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: calc(var(--dock-base) * var(--dock-round) * 0.5);
+      background: var(--dock-tile);
+      box-shadow:
+        inset 0 0 0 1px var(--dock-tile-edge),
+        inset 0 1px 0 var(--dock-tile-highlight),
+        var(--dock-tile-shadow);
+      line-height: 1;
+      transition: filter 0.2s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .dock-item:hover .dock-face {
+      background: var(--dock-tile-hover);
+    }
+
+    .dock-face svg {
+      width: 50%;
+      height: 50%;
+      display: block;
+    }
+
+    /* 当前激活页：黑白反色高亮 */
+    .dock-item.is-active .dock-face {
+      background: var(--dock-tile-active-bg);
+      color: var(--dock-tile-active-ink);
+      box-shadow:
+        inset 0 0 0 1px var(--dock-tile-active-edge),
+        0 6px 14px -4px rgba(0, 0, 0, 0.30);
+    }
+
+    /* 极简裸图标模式（tiles: false） */
+    .dock--bare .dock-face {
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .dock--bare .dock-item:hover .dock-face {
+      background: var(--dock-bare-hover-bg);
+      box-shadow: none;
+    }
+
+    .dock--bare .dock-item.is-active .dock-face {
+      background: var(--dock-bare-active-bg);
+      color: var(--dock-bare-active-ink);
+      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.28);
+    }
+
+    .dock--bare .dock-face svg {
+      width: 52%;
+      height: 52%;
+    }
+
+    .dock-item:active .dock-face {
+      filter: var(--dock-press);
+      transition-duration: 0s;
+    }
+
+    .dock-item:focus-visible .dock-face {
+      outline: 2px solid var(--dock-accent);
+      outline-offset: 2px;
+    }
+
+    /* 顶部 Dock 激活微点 */
+    .dock-dot {
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--dock-dot);
+      pointer-events: none;
+      left: 50%;
+      margin-left: -2px;
+      bottom: calc(100% + 3.5px);
+    }
+
+    /* 悬停毛玻璃中文名称气泡 */
+    .dock-label {
+      position: absolute;
+      top: calc(100% + 11px);
+      left: 50%;
+      transform: translate(-50%, -4px);
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: var(--dock-label);
+      color: var(--dock-label-ink);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      box-shadow:
+        inset 0 0 0 1px var(--dock-label-edge),
+        0 10px 24px -8px rgba(0, 0, 0, 0.28);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .dock-item:focus-visible .dock-label {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    @media (hover: hover) {
+      .dock-item:hover .dock-label {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+    }
+
+    .dock .dock-item[data-hop] .dock-label {
+      opacity: 0 !important;
+    }
+
+    /* ==========================================================================
+       5. 右侧原版 .actions 按钮区（完全保留 Header.vue 风格，极简按钮仅留「简」字）
+       ========================================================================== */
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font: inherit;
+      font-size: 14px;
+      outline: none;
+      color: var(--text-primary);
+      flex-shrink: 0;
+    }
+
+    .icon-btn:hover {
+      background: var(--glass-lite-hover);
+      border-color: var(--glass-border-strong);
+      transform: scale(1.04);
+    }
+
+    .icon-btn:focus-visible,
+    .minimal-toggle:focus-visible,
+    .user-chip:focus-visible {
+      outline: 2px solid var(--glass-border-strong);
+      outline-offset: 2px;
+    }
+
+    .icon-btn .icon {
+      width: 16px;
+      height: 16px;
+      display: block;
+    }
+
+    .icon-btn.is-muted {
+      opacity: 0.54;
+    }
+
+    .icon-btn.is-muted:hover {
+      opacity: 1;
+    }
+
+    /* 极简按钮：保留原版圆形毛玻璃按钮风格，内容精简为单个「简」字 */
+    .minimal-toggle {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--text-primary);
+      flex-shrink: 0;
+    }
+
+    .minimal-toggle:hover {
+      background: var(--glass-lite-hover);
+      border-color: var(--glass-border-strong);
+      transform: scale(1.04);
+    }
+
+    .minimal-toggle.is-active,
+    .leaderboard-btn.is-active {
+      background: var(--primary-500) !important;
+      color: var(--primary-contrast) !important;
+      border-color: var(--primary-500) !important;
+    }
+
+    /* 原版已登录用户胶囊 */
+    .user-chip {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 12px 0 4px;
+      border-radius: 999px;
+      color: var(--text-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .user-chip:hover {
+      background: var(--glass-lite-hover);
+      border-color: var(--glass-border-strong);
+    }
+
+    .user-avatar {
+      width: 26px;
+      height: 26px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--primary-500);
+      color: var(--primary-contrast);
+    }
+
+    .user-name {
+      max-width: 96px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    /* 原版未登录 SpecularButton 风格黑/白高光按钮 */
+    .specular-login-btn {
+      position: relative;
+      appearance: none;
+      height: 34px;
+      padding: 0 16px;
+      border-radius: 40px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #18181b;
+      color: #ffffff;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      overflow: hidden;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transition: transform 0.16s ease, box-shadow 0.2s ease;
+    }
+
+    [data-theme='dark'] .specular-login-btn {
+      background: #fafafa;
+      color: #09090b;
+      border-color: rgba(255, 255, 255, 0.75);
+      box-shadow: 0 4px 16px rgba(255, 255, 255, 0.14), inset 0 1px 0 #ffffff;
+    }
+
+    .specular-login-btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(60px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.32), transparent 70%);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    }
+
+    [data-theme='dark'] .specular-login-btn::after {
+      background: radial-gradient(60px circle at var(--mx, 50%) var(--my, 50%), rgba(24, 24, 27, 0.16), transparent 70%);
+    }
+
+    .specular-login-btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .specular-login-btn:hover::after {
+      opacity: 1;
+    }
+
+    .is-hidden {
+      display: none !important;
+    }
+
+    /* 排除页切换极简提示气泡（同步 Header.vue） */
+    .minimal-notice {
+      position: absolute;
+      top: calc(100% + 10px);
+      right: 14px;
+      max-width: min(340px, calc(100vw - 24px));
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      line-height: 1.45;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 120;
+    }
+
+    .minimal-notice.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ==========================================================================
+       6. 模拟页面内容（滚动经过毛玻璃顶栏下方以验证通透度与对齐）
+       ========================================================================== */
+    .stage {
+      width: min(960px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding-top: 112px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .hero-banner {
+      border-radius: 24px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+      padding: 36px 34px;
+      display: grid;
+      grid-template-columns: 1.25fr 0.9fr;
+      gap: 26px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+
+    .eyebrow .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.6);
+    }
+
+    .hero-title {
+      font-size: clamp(24px, 3.2vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      margin-bottom: 12px;
+    }
+
+    .hero-desc {
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--text-secondary);
+    }
+
+    .status-card {
+      border-radius: 18px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .status-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .route-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--primary-500);
+      color: var(--primary-contrast);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .route-title {
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .route-desc {
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    .status-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .status-tags span {
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .refraction-strip {
+      border-radius: 22px;
+      border: 1px solid var(--border-subtle);
+      padding: 26px 30px;
+      background:
+        radial-gradient(circle at 12% 30%, rgba(56, 189, 248, 0.28), transparent 42%),
+        radial-gradient(circle at 52% 20%, rgba(168, 85, 247, 0.24), transparent 46%),
+        radial-gradient(circle at 88% 70%, rgba(16, 185, 129, 0.25), transparent 44%),
+        var(--bg-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    html[data-minimal='1'] .refraction-strip {
+      background: var(--bg-card);
+    }
+
+    .refraction-strip h2 { font-size: 17px; font-weight: 650; margin-bottom: 5px; }
+    .refraction-strip p { font-size: 13px; color: var(--text-secondary); }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      border-radius: 18px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card-tag {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .card h3 { font-size: 15.5px; font-weight: 650; }
+    .card p { font-size: 13px; line-height: 1.65; color: var(--text-secondary); }
+
+    .icon-map-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .icon-map-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 13px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      font-size: 12.5px;
+    }
+
+    .icon-map-chip .mini-glyph {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .icon-map-chip .mini-glyph svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .icon-map-chip small {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* 模拟桌宠状态挂件 */
+    .pet-badge {
+      position: fixed;
+      right: 22px;
+      bottom: 84px;
+      z-index: 60;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      color: var(--text-primary);
+      -webkit-backdrop-filter: blur(18px) saturate(170%);
+      backdrop-filter: blur(18px) saturate(170%);
+      box-shadow: 0 8px 20px var(--glass-shadow);
+      font-size: 12px;
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+
+    .pet-badge.is-off {
+      opacity: 0;
+      transform: translateY(8px) scale(0.95);
+      pointer-events: none;
+    }
+
+    .pet-badge svg { width: 15px; height: 15px; }
+
+    /* ==========================================================================
+       7. 底部预览控制条
+       ========================================================================== */
+    .control-bar {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100vw - 24px);
+      padding: 7px 10px;
+      border-radius: 18px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 16px 36px var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+      -webkit-backdrop-filter: blur(22px) saturate(175%);
+      backdrop-filter: blur(22px) saturate(175%);
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .ctrl-btn:hover {
+      color: var(--text-primary);
+      background: rgba(128, 128, 128, 0.14);
+    }
+
+    .ctrl-btn.is-on {
+      background: var(--primary-500);
+      color: var(--primary-contrast);
+      font-weight: 600;
+    }
+
+    .ctrl-sep {
+      width: 1px;
+      height: 16px;
+      background: var(--divider);
+      margin: 0 2px;
+    }
+
+    @media (max-width: 900px) {
+      .user-name { display: none; }
+      .user-chip { padding: 0 4px; }
+    }
+
+    @media (max-width: 760px) {
+      .hero-banner { grid-template-columns: 1fr; padding: 24px 20px; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .app-header { top: 12px; width: calc(100vw - 20px); height: 56px; }
+      .header-container { padding: 0 10px 0 14px; gap: 6px; }
+      .desktop-only { display: none !important; }
+    }
+  </style>
+</head>
+<body data-scene="vivid">
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- 顶部毛玻璃导航栏：左原版 Logo + 中 6 页 Dock 图标 + 右原版操作区（极简仅留「简」字） -->
+  <header class="app-header glass">
+    <div class="header-container">
+      <!-- 1. 左侧：原版 EZ-Up Logo -->
+      <button id="btn-logo" type="button" class="logo" aria-label="返回首页">EZ-Up</button>
+
+      <!-- 2. 中间：仅 6 个页面入口改为 Dock 图标 -->
+      <nav id="center-dock-host" class="nav-wrapper" aria-label="主导航"></nav>
+
+      <!-- 3. 右侧：保留 Header.vue 原版控件（极简按钮仅保留「简」字） -->
+      <div class="actions">
+        <!-- 极简模式开关：仅留「简」字 -->
+        <button
+          id="btn-minimal"
+          type="button"
+          class="minimal-toggle glass-lite"
+          aria-pressed="false"
+          title="开启极简模式"
+        >简</button>
+
+        <!-- 桌宠开关（极简生效时自动隐藏） -->
+        <button
+          id="btn-pet"
+          type="button"
+          class="icon-btn glass-lite desktop-only"
+          aria-label="隐藏桌宠"
+          title="隐藏桌宠"
+        ></button>
+
+        <!-- 全屏切换（原版 ⛶） -->
+        <button
+          id="btn-fullscreen"
+          type="button"
+          class="icon-btn glass-lite desktop-only"
+          aria-label="全屏"
+          title="全屏切换"
+        >⛶</button>
+
+        <!-- 实时排行榜（原版奖杯按钮） -->
+        <button
+          id="btn-leaderboard"
+          type="button"
+          class="icon-btn glass-lite leaderboard-btn"
+          aria-label="实时排行榜"
+          title="实时排行榜"
+        >
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+            <path d="M4 22h16" />
+            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+          </svg>
+        </button>
+
+        <!-- 明暗主题切换（原版月亮/太阳按钮） -->
+        <button
+          id="btn-theme"
+          type="button"
+          class="icon-btn glass-lite"
+          aria-label="切换主题"
+          title="切换主题"
+        ></button>
+
+        <!-- 已登录态：原版用户胶囊 + 退出按钮 -->
+        <button id="btn-user-chip" type="button" class="user-chip glass-lite desktop-only" title="EZ 用户">
+          <span class="user-avatar" aria-hidden="true">E</span>
+          <span class="user-name">EZ 用户</span>
+        </button>
+        <button id="btn-logout" type="button" class="icon-btn glass-lite desktop-only" aria-label="退出登录" title="退出登录">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <path d="m16 17 5-5-5-5" />
+            <path d="M21 12H9" />
+          </svg>
+        </button>
+
+        <!-- 未登录态：原版 SpecularButton 风格登录按钮 -->
+        <button id="btn-login" type="button" class="specular-login-btn desktop-only is-hidden">
+          登录
+        </button>
+      </div>
+    </div>
+
+    <!-- 排除页切换极简轻提示 -->
+    <div id="minimal-notice" class="minimal-notice" role="status" aria-live="polite"></div>
+  </header>
+
+  <!-- 模拟桌宠角标 -->
+  <div id="pet-badge" class="pet-badge">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 10V5.5L8.6 8.1a8.2 8.2 0 0 1 6.8 0L19 5.5V10c0 4.6-3 8.5-7 8.5S5 14.6 5 10Z" />
+      <circle cx="9.4" cy="12.2" r="0.95" fill="currentColor" stroke="none" />
+      <circle cx="14.6" cy="12.2" r="0.95" fill="currentColor" stroke="none" />
+    </svg>
+    <span>桌宠显示中</span>
+  </div>
+
+  <!-- 页面模拟内容 -->
+  <main class="stage">
+    <section class="hero-banner">
+      <div>
+        <div class="eyebrow">
+          <span class="dot"></span>
+          <span>改造预览 v2 · 仅 6 个页面改为 Dock 图标，其余保持原样</span>
+        </div>
+        <h1 class="hero-title">左 Logo · 中毛玻璃 Dock · 右原版操作区</h1>
+        <p class="hero-desc">
+          保留 <code>Header.vue</code> 原本的 <strong>EZ-Up</strong> 标识以及右侧全部原生控件（桌宠、全屏、排行榜、主题、用户胶囊 / 登录退出），仅将极简按钮收敛为单字「<strong>简</strong>」，并将中间 6 个主导航页面替换为 <code>Dock.vue</code> 图标交互。
+        </p>
+      </div>
+
+      <div class="status-card">
+        <div class="status-head">
+          <span>当前激活路由</span>
+          <span id="route-path-pill" class="route-pill">/</span>
+        </div>
+        <div id="route-title" class="route-title">首页 · EZ-Up</div>
+        <p id="route-desc" class="route-desc"></p>
+        <div class="status-tags">
+          <span id="meta-theme">主题：亮色</span>
+          <span id="meta-minimal">极简：关闭</span>
+          <span id="meta-auth">账号：已登录</span>
+          <span id="meta-pet">桌宠：显示</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="refraction-strip">
+      <div>
+        <h2>毛玻璃顶栏折射检验带</h2>
+        <p>向下滚动让彩色渐层带穿过顶部 60px 毛玻璃导航栏，同时悬停中间 6 个 Dock 图标，感受图标向下顺滑放大且左右原版按钮完全纹丝不动的效果。</p>
+      </div>
+      <div style="font-size: 12px; color: var(--text-muted); font-family: ui-monospace, monospace;">
+        6-Item Dock · base=38px · peak=56px · align=30px centerline
+      </div>
+    </section>
+
+    <section class="grid-3">
+      <article class="card">
+        <span class="card-tag">Left · 左侧原样</span>
+        <h3>保留 EZ-Up 标识</h3>
+        <p>与原版 <code>Header.vue</code> 一致的字号、字重与点击回首页交互，保持产品识别度。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Center · 6 页 Dock</span>
+        <h3>全图标弹簧放大</h3>
+        <p>仅首页、用户、刷题、AI、圈子、留言墙进入中间 Dock，垂直中心线与左右按钮精准齐平，悬停顺滑向下放大并弹出中文毛玻璃提示。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Right · 右侧原样</span>
+        <h3>原生操作区 + 单字「简」</h3>
+        <p>桌宠、全屏、实时排行榜、主题、用户胶囊、退出 / Specular 登录按钮全部沿用原版样式；极简按钮精简为单字「简」圆钮。</p>
+      </article>
+    </section>
+
+    <section class="card">
+      <span class="card-tag">Dock Pages · 中间 6 个页面图标对照</span>
+      <h3>替代原 JellyRadio 文字标签</h3>
+      <div id="icon-map-list" class="icon-map-list"></div>
+    </section>
+
+    <section class="grid-3">
+      <article class="card">
+        <span class="card-tag">Style Option 01</span>
+        <h3>玻璃磁贴 vs 极简裸图标</h3>
+        <p>可在下方控制条切换「玻璃磁贴」与「极简裸图标」，快速对比图标带精致小方块底座与直接悬浮在毛玻璃顶栏上的观感。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Style Option 02</span>
+        <h3>融入顶栏 vs 居中微凹槽</h3>
+        <p>默认 6 个图标直接融于外层 999px 毛玻璃胶囊；也可切换为「居中微凹槽」，让中间导航区自带一层极淡的独立玻璃底托。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Style Option 03</span>
+        <h3>苹果方圆 vs 全圆图标</h3>
+        <p>默认圆角 <code>0.62</code> 体现 macOS Dock 质感；切换到「圆形图标」后，与右侧 34px 圆形操作按钮形成完全一致的几何语言。</p>
+      </article>
+    </section>
+  </main>
+
+  <!-- 底部调试控制条 -->
+  <div class="control-bar" role="region" aria-label="预览参数控制条">
+    <button id="ctrl-theme" class="ctrl-btn" type="button">亮色模式</button>
+    <button id="ctrl-auth" class="ctrl-btn is-on" type="button">已登录态</button>
+    <span class="ctrl-sep"></span>
+    <button id="ctrl-tiles" class="ctrl-btn is-on" type="button">玻璃磁贴</button>
+    <button id="ctrl-well" class="ctrl-btn" type="button">融入顶栏</button>
+    <button id="ctrl-round" class="ctrl-btn" type="button">苹果方圆</button>
+    <span class="ctrl-sep"></span>
+    <button id="ctrl-scene" class="ctrl-btn is-on" type="button">氛围光斑背景</button>
+  </div>
+
+  <script>
+    /* ==========================================================================
+       1. 图标定义（6 个主导航页 + 原版右侧图标）
+       ========================================================================== */
+    const NAV_ICONS = {
+      '/': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-5.5a1.5 1.5 0 0 1 3 0V21h4a1 1 0 0 0 1-1V9.5"/></svg>`,
+      '/user': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>`,
+      '/practice': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5v-15A2.5 2.5 0 0 1 7 2h12.5v20H7a2.5 2.5 0 0 1 0-5h12.5"/><path d="m9.5 9.5 2 2 4-4"/></svg>`,
+      '/ai': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.85 5.15L19 10l-5.15 1.85L12 17l-1.85-5.15L5 10l5.15-1.85L12 3Z"/><path d="M18.5 15.5l.65 1.85L21 18l-1.85.65-.65 1.85-.65-1.85L16 18l1.85-.65.65-1.85Z"/></svg>`,
+      '/community': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.3"/><path d="M16.5 14.3a4.5 4.5 0 0 1 4.5 5.2"/></svg>`,
+      '/message-wall': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14.5a2.5 2.5 0 0 1-2.5 2.5H8l-4.5 4V5.5A2.5 2.5 0 0 1 6 3h12.5A2.5 2.5 0 0 1 21 5.5v9Z"/><path d="M8.5 8.5h7"/><path d="M8.5 12.2h4.5"/></svg>`
+    };
+
+    const ACTION_ICONS = {
+      petOn: `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10V5.5L8.6 8.1a8.2 8.2 0 0 1 6.8 0L19 5.5V10c0 4.6-3 8.5-7 8.5S5 14.6 5 10Z"/><circle cx="9.4" cy="12.2" r="0.95" fill="currentColor" stroke="none"/><circle cx="14.6" cy="12.2" r="0.95" fill="currentColor" stroke="none"/></svg>`,
+      petOff: `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10V5.5L8.6 8.1a8.2 8.2 0 0 1 6.8 0L19 5.5V10c0 4.6-3 8.5-7 8.5S5 14.6 5 10Z"/><path d="M3.5 3.5 20.5 20.5"/></svg>`,
+      moon: `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+      sun: `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`
+    };
+
+    const NAV_PAGES = [
+      { value: '/', label: '首页' },
+      { value: '/user', label: '用户' },
+      { value: '/practice', label: '刷题' },
+      { value: '/ai', label: 'AI' },
+      { value: '/community', label: '圈子' },
+      { value: '/message-wall', label: '留言墙' }
+    ];
+
+    const ROUTES = {
+      '/': { title: '首页 · EZ-Up', excluded: true, desc: '中间仅 6 个页面采用 Dock 图标，左侧 Logo 与右侧全部控制按钮保持原版布局与质感。' },
+      '/user': { title: '用户中心 · 学习档案', excluded: false, desc: '点击右侧「简」字按钮即可体验工作台极简退化，桌宠按钮会自动隐藏。' },
+      '/practice': { title: '刷题工作台 · 高频题库', excluded: false, desc: '毛玻璃顶栏搭配中间 6 页图标 Dock，既清爽紧凑又保留右侧全部快捷入口。' },
+      '/ai': { title: 'AI 教练 · 智能答疑', excluded: false, desc: '悬停中间图标即时放大并显示悬浮中文标签，点击带顺滑向下弹跳反馈。' },
+      '/community': { title: '学习圈子 · 动态广场', excluded: false, desc: '在下方控制条中可自由对比「玻璃磁贴 / 裸图标」「融入顶栏 / 微凹槽」「方圆 / 圆形」组合。' },
+      '/message-wall': { title: '留言墙 · 灵感便签', excluded: true, desc: '留言墙属于极简排除页，点击「简」字会弹出原版同款轻提示气泡。' },
+      '/leaderboard': { title: '实时排行榜 · 刷题榜单', excluded: false, desc: '当前由右侧原版奖杯按钮进入排行榜，中间 6 页 Dock 自动取消激活态，与 Header.vue 逻辑完全一致。' }
+    };
+
+    /* ==========================================================================
+       2. Dock.vue 物理引擎（专用于中间 6 页图标，原地 DOM 更新避免打断弹跳）
+       ========================================================================== */
+    const HOP = 0.36;
+    const HOP_TIME = 0.36;
+    const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max));
+
+    function createInlineTopDock(hostEl, initialOptions) {
+      const opts = {
+        items: [],
+        baseItemSize: 38,
+        magnification: 56,
+        distance: 145,
+        panelHeight: 60,
+        gap: 10,
+        roundness: 0.62,
+        spring: { mass: 0.1, stiffness: 155, damping: 12.5 },
+        bounce: true,
+        tiles: true,
+        well: false,
+        showLabels: true,
+        showIndicators: true,
+        ...initialOptions
+      };
+
+      const root = document.createElement('div');
+      root.setAttribute('role', 'toolbar');
+      root.setAttribute('aria-label', '主导航');
+      root.setAttribute('aria-orientation', 'horizontal');
+      hostEl.appendChild(root);
+
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      const motion = new Map();
+      const pointer = { x: 0, y: 0, inside: false };
+      let itemRefs = [];
+      let fit = 1;
+      let focused = -1;
+      let lastBase = opts.baseItemSize;
+      let raf = 0;
+      let last = 0;
+      let renderedSig = '';
+
+      function getMetrics() {
+        const rawBase = Math.max(16, opts.baseItemSize);
+        const rawPeak = Math.max(rawBase, opts.magnification);
+        const rawThickness = Math.max(rawBase, opts.panelHeight);
+        const rawGap = Math.max(0, opts.gap);
+        const length =
+          opts.items.length * rawBase +
+          rawGap * Math.max(0, opts.items.length - 1) +
+          24 +
+          (rawPeak - rawBase);
+        return {
+          rawBase,
+          rawPeak,
+          rawThickness,
+          rawGap,
+          length,
+          base: rawBase * fit,
+          peak: rawPeak * fit,
+          thickness: rawThickness,
+          gap: rawGap * fit,
+          distance: Math.max(1, opts.distance) * fit,
+          mass: Math.max(0.01, opts.spring.mass),
+          stiffness: Math.max(1, opts.spring.stiffness),
+          damping: Math.max(0, opts.spring.damping)
+        };
+      }
+
+      function applyRootVars() {
+        const m = getMetrics();
+        const padTop = Math.max(6, (m.thickness - m.base) / 2);
+        root.className = `dock${opts.tiles ? '' : ' dock--bare'}${opts.well ? ' dock--well' : ''}`;
+        root.style.setProperty('--dock-base', `${m.base}px`);
+        root.style.setProperty('--dock-thickness', `${m.thickness}px`);
+        root.style.setProperty('--dock-gap', `${m.gap}px`);
+        root.style.setProperty('--dock-pad', `${padTop}px`);
+        root.style.setProperty('--dock-reach', `${m.peak - m.base}px`);
+        root.style.setProperty('--dock-round', String(clamp(opts.roundness, 0, 1)));
+      }
+
+      function measureFit() {
+        const m = getMetrics();
+        const room = Math.max(180, hostEl.clientWidth - 8);
+        const next = m.length > 0 ? Math.min(1, Math.max(0.68, room / m.length)) : 1;
+        fit = Math.round(next * 1000) / 1000;
+        applyRootVars();
+        wake();
+      }
+
+      function getEntry(index) {
+        let s = motion.get(index);
+        if (!s) {
+          s = {
+            size: getMetrics().base,
+            velocity: 0,
+            lift: 0,
+            rise: 0,
+            launch: 0,
+            gravity: 0,
+            hopping: false,
+            drawn: '',
+            node: null
+          };
+          motion.set(index, s);
+        }
+        return s;
+      }
+
+      function tick(now) {
+        raf = 0;
+        const m = getMetrics();
+        const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
+        last = now;
+
+        if (m.base !== lastBase) {
+          const ratio = m.base / lastBase;
+          motion.forEach(s => {
+            s.size *= ratio;
+            s.velocity *= ratio;
+          });
+          lastBase = m.base;
+        }
+
+        const rect = root.getBoundingClientRect();
+        const center = rect.left + rect.width / 2;
+        const count = opts.items.length;
+        let cursor = -(count * m.base + m.gap * Math.max(0, count - 1)) / 2;
+        const rest = opts.items.map(() => {
+          const mid = cursor + m.base / 2;
+          cursor += m.base + m.gap;
+          return mid;
+        });
+
+        let focus = null;
+        if (pointer.inside) focus = pointer.x - center;
+        else if (rest[focused] !== undefined) focus = rest[focused];
+
+        const steps = Math.max(1, Math.ceil(dt * 240));
+        const h = dt / steps;
+        const k = m.stiffness / m.mass;
+        const c = m.damping / m.mass;
+        let moving = false;
+
+        opts.items.forEach((_, index) => {
+          const node = itemRefs[index];
+          if (!node) return;
+          const s = getEntry(index);
+          const reach = focus === null ? 1 : Math.abs(focus - rest[index]) / m.distance;
+          const target = m.base + (m.peak - m.base) * (reach < 1 ? Math.cos((reach * Math.PI) / 2) ** 2 : 0);
+
+          if (reduce) {
+            s.size = target;
+            s.velocity = 0;
+          } else {
+            for (let i = 0; i < steps; i++) {
+              s.velocity = (s.velocity + h * k * (target - s.size)) / (1 + h * c + h * h * k);
+              s.size += s.velocity * h;
+              if (!s.hopping) continue;
+              s.rise -= s.gravity * h;
+              s.lift += s.rise * h;
+              if (s.lift > 0) continue;
+              s.lift = 0;
+              s.rise *= -0.36;
+              if (s.rise < s.launch * 0.2) {
+                s.rise = 0;
+                s.hopping = false;
+                node.removeAttribute('data-hop');
+              }
+            }
+          }
+
+          if (Math.abs(s.velocity) < 0.01 && Math.abs(target - s.size) < 0.01) {
+            s.size = target;
+            s.velocity = 0;
+          } else {
+            moving = true;
+          }
+          if (s.hopping) moving = true;
+
+          const size = Math.max(1, s.size);
+          const drawn = `${size.toFixed(2)} ${s.lift.toFixed(2)}`;
+          if (drawn === s.drawn && node === s.node) return;
+          s.drawn = drawn;
+          s.node = node;
+
+          const tile = node.firstElementChild;
+          node.style.width = `${size}px`;
+          node.style.height = `${size}px`;
+          if (tile) {
+            tile.style.transform = `translate(0, ${s.lift}px) scale(${size / m.base})`;
+          }
+        });
+
+        if (moving) raf = requestAnimationFrame(tick);
+      }
+
+      function wake() {
+        if (raf) return;
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+
+      function hop(index) {
+        const node = itemRefs[index];
+        if (reduce || !opts.bounce || !node) return;
+        const s = getEntry(index);
+        if (s.hopping) return;
+        const height = s.size * HOP;
+        s.gravity = (8 * height) / (HOP_TIME * HOP_TIME);
+        s.launch = (s.gravity * HOP_TIME) / 2;
+        s.rise = s.launch;
+        s.hopping = true;
+        node.setAttribute('data-hop', '');
+        wake();
+      }
+
+      function syncButton(btn, item) {
+        btn.className = `dock-item${item.active ? ' is-active' : ''}`;
+        btn.setAttribute('aria-label', item.label);
+        if (item.active) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+
+        const face = btn.querySelector('.dock-face');
+        if (face && face.dataset.icon !== item.iconHtml) {
+          face.innerHTML = item.iconHtml;
+          face.dataset.icon = item.iconHtml;
+        }
+
+        const dot = btn.querySelector('.dock-dot');
+        if (opts.showIndicators && item.active) {
+          if (!dot) {
+            const d = document.createElement('span');
+            d.className = 'dock-dot';
+            d.setAttribute('aria-hidden', 'true');
+            btn.appendChild(d);
+          }
+        } else if (dot) {
+          dot.remove();
+        }
+
+        const label = btn.querySelector('.dock-label');
+        if (opts.showLabels && item.label) {
+          if (label) label.textContent = item.label;
+          else {
+            const l = document.createElement('span');
+            l.className = 'dock-label';
+            l.setAttribute('aria-hidden', 'true');
+            l.textContent = item.label;
+            btn.appendChild(l);
+          }
+        } else if (label) {
+          label.remove();
+        }
+      }
+
+      function renderItems() {
+        const sig = opts.items.map(it => it.key).join('|');
+        if (sig === renderedSig && itemRefs.length === opts.items.length) {
+          opts.items.forEach((item, index) => syncButton(itemRefs[index], item));
+          applyRootVars();
+          wake();
+          return;
+        }
+
+        renderedSig = sig;
+        root.innerHTML = '';
+        itemRefs = [];
+        motion.clear();
+
+        opts.items.forEach((item, index) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+
+          const tile = document.createElement('span');
+          tile.className = 'dock-tile';
+
+          const face = document.createElement('span');
+          face.className = 'dock-face';
+          tile.appendChild(face);
+          btn.appendChild(tile);
+
+          syncButton(btn, item);
+
+          btn.addEventListener('click', () => {
+            hop(index);
+            opts.items[index]?.onClick?.();
+          });
+
+          btn.addEventListener('focus', () => {
+            if (btn.matches(':focus-visible')) {
+              focused = index;
+              wake();
+            }
+          });
+
+          btn.addEventListener('blur', () => {
+            focused = -1;
+            wake();
+          });
+
+          btn.addEventListener('keydown', e => {
+            let next;
+            if (e.key === 'ArrowLeft') next = (index - 1 + opts.items.length) % opts.items.length;
+            else if (e.key === 'ArrowRight') next = (index + 1) % opts.items.length;
+            else if (e.key === 'Home') next = 0;
+            else if (e.key === 'End') next = opts.items.length - 1;
+            if (next === undefined) return;
+            e.preventDefault();
+            itemRefs[next]?.focus();
+          });
+
+          root.appendChild(btn);
+          itemRefs[index] = btn;
+        });
+
+        measureFit();
+      }
+
+      root.addEventListener('pointermove', e => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.inside = true;
+        wake();
+      });
+
+      root.addEventListener('pointerdown', e => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.inside = true;
+        wake();
+      });
+
+      const onLeave = () => {
+        pointer.inside = false;
+        wake();
+      };
+      root.addEventListener('pointerleave', onLeave);
+      root.addEventListener('pointercancel', onLeave);
+
+      const ro = new ResizeObserver(measureFit);
+      ro.observe(hostEl);
+
+      renderItems();
+
+      return {
+        update(patch) {
+          Object.assign(opts, patch);
+          renderItems();
+        }
+      };
+    }
+
+    /* ==========================================================================
+       3. 应用状态与联动逻辑（严格同步 Header.vue）
+       ========================================================================== */
+    const state = {
+      theme: 'light',
+      activePath: '/',
+      minimalPreference: false,
+      petHidden: false,
+      isLoggedIn: true,
+      tiles: true,
+      well: false,
+      roundness: 0.62,
+      scene: 'vivid'
+    };
+
+    let noticeTimer = 0;
+
+    function isMinimalActive() {
+      return state.minimalPreference && !ROUTES[state.activePath]?.excluded;
+    }
+
+    function showNotice(text) {
+      const el = document.getElementById('minimal-notice');
+      window.clearTimeout(noticeTimer);
+      el.textContent = text;
+      el.classList.add('is-visible');
+      noticeTimer = window.setTimeout(() => el.classList.remove('is-visible'), 2800);
+    }
+
+    function buildNavItems() {
+      return NAV_PAGES.map(p => ({
+        key: p.value,
+        label: p.label,
+        iconHtml: NAV_ICONS[p.value],
+        active: state.activePath === p.value,
+        onClick: () => selectRoute(p.value)
+      }));
+    }
+
+    const dock = createInlineTopDock(document.getElementById('center-dock-host'), {
+      items: buildNavItems(),
+      baseItemSize: 38,
+      magnification: 56,
+      distance: 145,
+      panelHeight: 60,
+      gap: 10,
+      roundness: state.roundness,
+      tiles: state.tiles,
+      well: state.well
+    });
+
+    function syncUI() {
+      const minimalNow = isMinimalActive();
+      const isLeaderboard = state.activePath === '/leaderboard';
+
+      document.documentElement.setAttribute('data-theme', state.theme);
+      if (minimalNow) document.documentElement.setAttribute('data-minimal', '1');
+      else document.documentElement.removeAttribute('data-minimal');
+      document.body.setAttribute('data-scene', state.scene);
+
+      // 更新中间 6 页 Dock
+      dock.update({
+        items: buildNavItems(),
+        tiles: state.tiles,
+        well: state.well,
+        roundness: state.roundness
+      });
+
+      // 右侧原版按钮状态同步
+      const btnMinimal = document.getElementById('btn-minimal');
+      btnMinimal.classList.toggle('is-active', state.minimalPreference);
+      btnMinimal.setAttribute('aria-pressed', String(state.minimalPreference));
+      btnMinimal.title = !state.minimalPreference
+        ? '开启极简模式（去背景、减少按钮，保留全部功能）'
+        : ROUTES[state.activePath]?.excluded
+          ? '极简模式已开启（首页 / 留言墙保持原视觉，切至刷题/AI/用户/圈子生效）'
+          : '关闭极简模式，恢复完整视觉';
+
+      const btnPet = document.getElementById('btn-pet');
+      btnPet.classList.toggle('is-hidden', minimalNow);
+      btnPet.classList.toggle('is-muted', state.petHidden);
+      btnPet.innerHTML = state.petHidden ? ACTION_ICONS.petOff : ACTION_ICONS.petOn;
+      btnPet.title = state.petHidden ? '显示桌宠' : '隐藏桌宠';
+
+      const btnLeaderboard = document.getElementById('btn-leaderboard');
+      btnLeaderboard.classList.toggle('is-active', isLeaderboard);
+
+      const btnTheme = document.getElementById('btn-theme');
+      btnTheme.innerHTML = state.theme === 'light' ? ACTION_ICONS.moon : ACTION_ICONS.sun;
+      btnTheme.title = state.theme === 'light' ? '切换到暗色模式' : '切换到亮色模式';
+
+      document.getElementById('btn-user-chip').classList.toggle('is-hidden', !state.isLoggedIn);
+      document.getElementById('btn-logout').classList.toggle('is-hidden', !state.isLoggedIn);
+      document.getElementById('btn-login').classList.toggle('is-hidden', state.isLoggedIn);
+
+      // 模拟内容区与桌宠同步
+      const info = ROUTES[state.activePath] || ROUTES['/'];
+      document.getElementById('route-path-pill').textContent = state.activePath;
+      document.getElementById('route-title').textContent = info.title;
+      document.getElementById('route-desc').textContent = info.desc;
+      document.getElementById('meta-theme').textContent = `主题：${state.theme === 'dark' ? '暗色' : '亮色'}`;
+      document.getElementById('meta-minimal').textContent = `极简：${state.minimalPreference ? (minimalNow ? '已生效' : '已开启（排除页）') : '关闭'}`;
+      document.getElementById('meta-auth').textContent = `账号：${state.isLoggedIn ? '已登录' : '未登录'}`;
+      document.getElementById('meta-pet').textContent = `桌宠：${minimalNow ? '极简自动隐藏' : state.petHidden ? '已隐藏' : '显示'}`;
+
+      document.getElementById('pet-badge').classList.toggle('is-off', state.petHidden || minimalNow);
+
+      // 底部调试控制条
+      document.getElementById('ctrl-theme').textContent = state.theme === 'dark' ? '暗色模式' : '亮色模式';
+      document.getElementById('ctrl-auth').textContent = state.isLoggedIn ? '已登录态' : '未登录态';
+      document.getElementById('ctrl-auth').classList.toggle('is-on', state.isLoggedIn);
+      document.getElementById('ctrl-tiles').textContent = state.tiles ? '玻璃磁贴' : '极简裸图标';
+      document.getElementById('ctrl-tiles').classList.toggle('is-on', state.tiles);
+      document.getElementById('ctrl-well').textContent = state.well ? '居中微凹槽' : '融入顶栏';
+      document.getElementById('ctrl-well').classList.toggle('is-on', state.well);
+      document.getElementById('ctrl-round').textContent = state.roundness >= 0.95 ? '圆形图标' : '苹果方圆';
+      document.getElementById('ctrl-round').classList.toggle('is-on', state.roundness >= 0.95);
+      document.getElementById('ctrl-scene').textContent = state.scene === 'vivid' ? '氛围光斑背景' : '纯净中性背景';
+      document.getElementById('ctrl-scene').classList.toggle('is-on', state.scene === 'vivid');
+    }
+
+    function selectRoute(path) {
+      state.activePath = path;
+      syncUI();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'light' ? 'dark' : 'light';
+      syncUI();
+    }
+
+    function toggleMinimal() {
+      state.minimalPreference = !state.minimalPreference;
+      if (state.minimalPreference && ROUTES[state.activePath]?.excluded) {
+        showNotice('已开启极简模式，将在刷题 / AI / 用户 / 圈子页生效');
+      }
+      syncUI();
+    }
+
+    function toggleAuth() {
+      state.isLoggedIn = !state.isLoggedIn;
+      syncUI();
+    }
+
+    // 绑定顶栏原版控件事件
+    document.getElementById('btn-logo').addEventListener('click', () => selectRoute('/'));
+    document.getElementById('btn-minimal').addEventListener('click', toggleMinimal);
+    document.getElementById('btn-pet').addEventListener('click', () => {
+      state.petHidden = !state.petHidden;
+      syncUI();
+    });
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
+    });
+    document.getElementById('btn-leaderboard').addEventListener('click', () => selectRoute('/leaderboard'));
+    document.getElementById('btn-theme').addEventListener('click', toggleTheme);
+    document.getElementById('btn-user-chip').addEventListener('click', () => selectRoute('/user'));
+    document.getElementById('btn-logout').addEventListener('click', toggleAuth);
+
+    const loginBtn = document.getElementById('btn-login');
+    loginBtn.addEventListener('click', toggleAuth);
+    loginBtn.addEventListener('pointermove', e => {
+      const r = loginBtn.getBoundingClientRect();
+      loginBtn.style.setProperty('--mx', `${e.clientX - r.left}px`);
+      loginBtn.style.setProperty('--my', `${e.clientY - r.top}px`);
+    });
+
+    // 底部控制条事件
+    document.getElementById('ctrl-theme').addEventListener('click', toggleTheme);
+    document.getElementById('ctrl-auth').addEventListener('click', toggleAuth);
+    document.getElementById('ctrl-tiles').addEventListener('click', () => {
+      state.tiles = !state.tiles;
+      syncUI();
+    });
+    document.getElementById('ctrl-well').addEventListener('click', () => {
+      state.well = !state.well;
+      syncUI();
+    });
+    document.getElementById('ctrl-round').addEventListener('click', () => {
+      state.roundness = state.roundness >= 0.95 ? 0.62 : 1;
+      syncUI();
+    });
+    document.getElementById('ctrl-scene').addEventListener('click', () => {
+      state.scene = state.scene === 'vivid' ? 'clean' : 'vivid';
+      syncUI();
+    });
+
+    // 渲染 6 页图标对照
+    document.getElementById('icon-map-list').innerHTML = NAV_PAGES.map(
+      p => `
+      <div class="icon-map-chip">
+        <span class="mini-glyph">${NAV_ICONS[p.value]}</span>
+        <div>
+          <div>${p.label}</div>
+          <small>${p.value}</small>
+        </div>
+      </div>`
+    ).join('');
+
+    syncUI();
+  </script>
+</body>
+</html>
