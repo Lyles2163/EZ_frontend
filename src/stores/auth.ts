@@ -10,6 +10,7 @@ import {
 } from '../api/auth'
 import { setTokenGetter } from '../api/request'
 import { decodeJwtClaims } from '../api/user'
+import { clearSharedPracticeCache } from '../composables/practiceCache'
 
 const AUTH_KEY = 'ez-auth'
 
@@ -140,10 +141,12 @@ export const useAuthStore = defineStore('auth', () => {
     exp.value = 0
     remember.value = false
     drop(AUTH_KEY)
+    clearSharedPracticeCache()
   }
 
   /** 账号密码登录与第三方 OAuth 登录共用的落盘逻辑，remember 决定写 localStorage 还是 sessionStorage */
   function applyLogin(result: { token: string; userName: string; exp: TimeValue }, rememberMe: boolean): void {
+    clearSharedPracticeCache()
     token.value = result.token
     userName.value = result.userName
     exp.value = toMillis(result.exp)

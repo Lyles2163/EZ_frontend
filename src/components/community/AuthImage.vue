@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { loadAuthedMediaUrl } from '../../api/community'
+import EzLoading from '../common/EzLoading.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -53,7 +54,9 @@ function onClick() {
       @error="failed = true"
     />
     <div v-else-if="failed" class="cm-img-placeholder">图片加载失败</div>
-    <div v-else class="cm-img-skeleton" />
+    <div v-else class="cm-img-skeleton">
+      <EzLoading size="sm" decorative />
+    </div>
   </div>
 </template>
 
@@ -85,14 +88,9 @@ function onClick() {
 .cm-img-skeleton {
   width: 100%;
   height: 100%;
-  background: linear-gradient(
-    110deg,
-    rgba(255, 255, 255, 0.03) 25%,
-    rgba(245, 158, 11, 0.09) 45%,
-    rgba(255, 255, 255, 0.03) 65%
-  );
-  background-size: 200% 100%;
-  animation: cm-shimmer 1.4s ease-in-out infinite;
+  display: grid;
+  place-items: center;
+  background: var(--bg-soft, rgba(255, 255, 255, 0.04));
 }
 
 .cm-img-placeholder {

@@ -13,6 +13,7 @@ import {
   type SubmitAssignmentVO,
 } from '../../api/community'
 import AuthAvatar from './AuthAvatar.vue'
+import EzLoading from '../common/EzLoading.vue'
 
 const props = defineProps<{
   assignmentId: number | null
@@ -264,7 +265,9 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
         </header>
 
         <div class="prac-body">
-          <div v-if="loading" class="prac-center">正在加载班级练习题目...</div>
+          <div v-if="loading" class="prac-center">
+            <EzLoading size="md" label="正在加载班级练习题目…" />
+          </div>
           <div v-else-if="error" class="prac-err">{{ error }}</div>
 
           <template v-else-if="detail">
@@ -458,7 +461,8 @@ function verdictOf(q: AssignmentQuestionVO): 'correct' | 'wrong' | 'self' | null
               :disabled="submitting"
               @click="handleSubmit"
             >
-              {{ submitting ? '正在判分...' : '提交答卷' }}
+              <EzLoading v-if="submitting" size="xs" inline surface="primary" label="正在判分…" />
+              <template v-else>提交答卷</template>
             </button>
           </div>
         </footer>

@@ -13,6 +13,7 @@ import {
   type QuestionOptionVO,
 } from '../../api/community'
 import type { SubjectItem } from '../../api/practice/types'
+import EzLoading from '../common/EzLoading.vue'
 
 const props = defineProps<{
   open: boolean
@@ -423,7 +424,9 @@ function handlePublish() {
               </div>
               <p v-if="bankHint" class="pub-bank-hint">{{ bankHint }}</p>
 
-              <div v-if="bankLoading" class="pub-empty-hint">正在检索题库...</div>
+              <div v-if="bankLoading" class="pub-empty-hint">
+                <EzLoading size="sm" inline label="正在检索题库…" />
+              </div>
               <div v-else-if="bankResults.length === 0" class="pub-empty-hint">
                 暂无匹配题目，可切换条件或点击「老师现场出题」自定义新题。
               </div>
@@ -603,7 +606,8 @@ function handlePublish() {
               :disabled="submitting"
               @click="handlePublish"
             >
-              {{ submitting ? '发布中...' : '立即发布练习' }}
+              <EzLoading v-if="submitting" size="xs" inline surface="primary" label="发布中…" />
+              <template v-else>立即发布练习</template>
             </button>
           </div>
         </footer>

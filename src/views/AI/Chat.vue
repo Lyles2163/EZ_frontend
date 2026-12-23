@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Attachment01Icon, File02Icon } from '@hugeicons/core-free-icons'
 import type { IconArray } from '@hugeicons/vue'
 import {
@@ -8,17 +8,39 @@ import {
   validateAiImportFile,
   type PersonalSubjectOption,
 } from '../../api/aiQuestionImport'
-import MessageItem from '../../components/AI/MessageItem.vue'
+import {
+  downloadImage,
+  fetchModels as fetchImageModels,
+  type GeneratedImage,
+  type ImageModelOption,
+} from '../../api/image'
+import { newClientMsgId } from '../../api/chat'
+import { errorText as formatApiError } from '../../api/practice/errors'
+import MessageItem, { type MessageFeedback } from '../../components/AI/MessageItem.vue'
+import EzLoading from '../../components/common/EzLoading.vue'
 import PromptBar from '../../components/AI/PromptBar.vue'
 import type { PromptBarSendDetail, PromptBarSource } from '../../components/AI/PromptBar.vue'
+import { formatBytes } from '../../components/AI/images/format'
 import ShinyText from '../../components/text/ShinyText.vue'
 import BorderGlow from '../../components/vuebits/BorderGlow.vue'
 import CrystalizedBall from '../../components/vuebits/CrystalizedBall.vue'
 import MagicBento, { type MagicBentoItem } from '../../components/vuebits/MagicBento.vue'
-import { useChat } from '../../composables/useChat'
+import { useChat, type ChatTurn } from '../../composables/useChat'
 import { useMinimalMode } from '../../composables/useMinimalMode'
 import { useSubjects } from '../../composables/useSubjects'
 import { useTheme } from '../../composables/useTheme'
+import {
+  DEFAULT_AUTO_IMAGE_COUNT,
+  DEFAULT_AUTO_IMAGE_SIZE,
+  resolveImageTrigger,
+  type ImageTriggerSource,
+} from '../../utils/chatImageTrigger'
+import {
+  buildConversationMarkdown,
+  buildMarkdownFilename,
+  deriveConversationTitle,
+  downloadTextFile,
+} from '../../utils/chatTools'
 
 const theme = useTheme()
 const { isMinimalActive } = useMinimalMode()
@@ -27,12 +49,297 @@ const { reload: reloadPracticeSubjects } = useSubjects()
 
 // useChat 返回的是「装着 ref 的普通对象」：模板里只有顶层 ref 会自动解构，
 // chat.messages 是嵌套属性，所以一次性解构出来用，避免 .value 与不解构混写。
-const { catalog, catalogError, messages, sending, errorText, useRag } = chat
+const {
+  catalog,
+  catalogError,
+  activeConversation,
+  currentModel,
+  messages,
+  sending,
+  generatingImage,
+  errorText,
+  useRag,
+} = chat
 
 const scroller = ref<HTMLElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const isDraggingFile = ref(false)
 let dragDepth = 0
+
+// ---- 统一操作状态提示（复制 / Markdown 导出 / 图片生成与下载） ----
+interface ChatToastState {
+  kind: 'info' | 'loading' | 'success' | 'error'
+  text: string
+}
+const toast = ref<ChatToastState | null>(null)
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearToast(): void {
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  toast.value = null
+}
+
+function showFeedback(payload: ChatToastState | MessageFeedback, autoHideMs?: number): void {
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  toast.value = { kind: payload.kind, text: payload.text }
+  if (payload.kind === 'loading') return
+  const delay = autoHideMs ?? (payload.kind === 'error' ? 4800 : 3200)
+  toastTimer = setTimeout(() => {
+    toast.value = null
+    toastTimer = null
+  }, delay)
+}
+
+// ---- Markdown 导出状态 ----
+const exportingMd = ref(false)
+const lastExportedTurnKey = ref<string | null>(null)
+let exportBadgeTimer: ReturnType<typeof setTimeout> | null = null
+
+function exportConversationMarkdown(turnKey?: string): void {
+  if (!messages.value.length || exportingMd.value) {
+    if (!messages.value.length) {
+      showFeedback({ kind: 'info', text: '当前暂无可导出的问答内容' })
+    }
+    return
+  }
+  exportingMd.value = true
+  showFeedback({ kind: 'loading', text: '正在整理当前问答并生成 Markdown 文档…' })
+  try {
+    const now = new Date()
+    const title = deriveConversationTitle(messages.value, activeConversation.value?.title)
+    const markdown = buildConversationMarkdown({
+      title,
+      modelName: currentModel.value?.name ?? activeConversation.value?.modelKey,
+      exportedAt: now,
+      messages: messages.value,
+    })
+    const filename = buildMarkdownFilename(title, now)
+    downloadTextFile(markdown, filename)
+    lastExportedTurnKey.value = turnKey ?? null
+    if (exportBadgeTimer) clearTimeout(exportBadgeTimer)
+    exportBadgeTimer = setTimeout(() => {
+      lastExportedTurnKey.value = null
+      exportBadgeTimer = null
+    }, 2200)
+    const streamingSuffix = sending.value ? '（已包含当前已生成的回复内容）' : ''
+    showFeedback({ kind: 'success', text: `已导出 Markdown 文档：${filename}${streamingSuffix}` })
+  } catch (err) {
+    const msg = err instanceof Error && err.message ? err.message : '导出失败，请稍后重试'
+    showFeedback({ kind: 'error', text: `导出 Markdown 失败：${msg}` })
+  } finally {
+    exportingMd.value = false
+  }
+}
+
+// ---- 问答页无额外配置生图触发状态（勾选默认每轮 1 张 + 显式生图表达自动识别 + 同轮去重） ----
+const imageMode = ref(false)
+const imageModels = ref<ImageModelOption[]>([])
+const imageModelsLoaded = ref(false)
+const imageModelsError = ref('')
+const previewImage = ref<GeneratedImage | null>(null)
+const downloadingPreview = ref(false)
+let imageModelsPromise: Promise<void> | null = null
+const inFlightImageRounds = new Set<string>()
+
+async function loadImageModels(force = false): Promise<void> {
+  if (imageModelsPromise) return imageModelsPromise
+  if (imageModelsLoaded.value && !force && !imageModelsError.value) return
+  imageModelsError.value = ''
+  imageModelsPromise = (async () => {
+    try {
+      const list = await fetchImageModels()
+      imageModels.value = list
+      imageModelsLoaded.value = true
+    } catch (err) {
+      imageModelsError.value = formatApiError(err) ?? ''
+    } finally {
+      imageModelsPromise = null
+    }
+  })()
+  return imageModelsPromise
+}
+
+watch(imageMode, enabled => {
+  if (enabled) {
+    void loadImageModels(!imageModelsLoaded.value || Boolean(imageModelsError.value))
+  }
+})
+
+async function resolveDefaultImageModel(): Promise<{ model: ImageModelOption | null; error: string | null }> {
+  if (!imageModelsLoaded.value || imageModelsError.value || imageModels.value.length === 0) {
+    await loadImageModels(true)
+  }
+  if (imageModelsError.value) {
+    return { model: null, error: `生图模型目录加载失败：${imageModelsError.value}` }
+  }
+  const chosen = imageModels.value[0] ?? null
+  if (!chosen) {
+    return {
+      model: null,
+      error: '暂未检测到可用的生图模型，请前往设置页为服务商勾选「生图」能力并添加生图模型',
+    }
+  }
+  return { model: chosen, error: null }
+}
+
+async function triggerRoundImage(params: {
+  roundId: string
+  targetTurnKey?: string
+  mode: 'standalone' | 'attached'
+  source: ImageTriggerSource
+  dedupedDefault: boolean
+  prompt: string
+  userDisplayText?: string
+  forceRetry?: boolean
+}): Promise<void> {
+  // 同轮二次触发前置同步去重（防止模型目录异步拉取期间重复进入，与 useChat 内核去重形成双保险）
+  if (!params.forceRetry && (inFlightImageRounds.has(params.roundId) || chat.hasRoundImageTriggered(params.roundId))) {
+    return
+  }
+
+  inFlightImageRounds.add(params.roundId)
+  try {
+    const { model, error } = await resolveDefaultImageModel()
+    if (!model || error) {
+      const errMsg = error || '暂未检测到可用的生图模型'
+      await chat.generateChatImage({
+        roundId: params.roundId,
+        targetTurnKey: params.targetTurnKey,
+        mode: params.mode,
+        triggerSource: params.source,
+        dedupedDefault: params.dedupedDefault,
+        userDisplayText: params.userDisplayText,
+        prompt: params.prompt,
+        modelKey: '',
+        modelName: '默认生图模型',
+        size: DEFAULT_AUTO_IMAGE_SIZE,
+        count: DEFAULT_AUTO_IMAGE_COUNT,
+        forceRetry: params.forceRetry,
+        preflightError: errMsg,
+      })
+      showFeedback({ kind: 'error', text: errMsg })
+      return
+    }
+
+    showFeedback({
+      kind: 'loading',
+      text:
+        params.mode === 'attached'
+          ? `已为本轮对话触发配图生成（默认 1 张，模型：${model.name}）…`
+          : `正在调用「${model.name}」生成图片（1 张），请稍候…`,
+    })
+    const task = chat.generateChatImage({
+      roundId: params.roundId,
+      targetTurnKey: params.targetTurnKey,
+      mode: params.mode,
+      triggerSource: params.source,
+      dedupedDefault: params.dedupedDefault,
+      userDisplayText: params.userDisplayText,
+      prompt: params.prompt,
+      modelKey: model.key,
+      modelName: model.name,
+      size: DEFAULT_AUTO_IMAGE_SIZE,
+      count: DEFAULT_AUTO_IMAGE_COUNT,
+      forceRetry: params.forceRetry,
+    })
+    scrollToEnd()
+    const result = await task
+    if (result.deduped) return
+    if (result.ok && result.record) {
+      showFeedback({
+        kind: 'success',
+        text: `图片生成成功（耗时 ${(result.record.latencyMs / 1000).toFixed(1)} 秒），点击即可预览或下载`,
+      })
+      scrollToEnd()
+    } else {
+      showFeedback({
+        kind: 'error',
+        text: `图片生成失败：${result.error || '请检查生图模型配置或稍后重试'}`,
+      })
+    }
+  } finally {
+    inFlightImageRounds.delete(params.roundId)
+  }
+}
+
+async function handleRetryImage(turn: ChatTurn): Promise<void> {
+  const job = turn.imageGeneration
+  if (!job || job.status === 'generating') return
+
+  let modelKey = job.modelKey
+  let modelName = job.modelName
+  if (!modelKey) {
+    const { model, error } = await resolveDefaultImageModel()
+    if (!model || error) {
+      showFeedback({ kind: 'error', text: error || '暂未检测到可用的生图模型' })
+      return
+    }
+    modelKey = model.key
+    modelName = model.name
+  }
+
+  showFeedback({
+    kind: 'loading',
+    text: `正在重新生成图片（模型：${modelName}）…`,
+  })
+  const result = await chat.generateChatImage({
+    roundId: job.roundId,
+    targetTurnKey: turn.key,
+    mode: job.mode,
+    triggerSource: job.triggerSource,
+    dedupedDefault: job.dedupedDefault,
+    prompt: job.prompt,
+    modelKey,
+    modelName,
+    size: job.size || DEFAULT_AUTO_IMAGE_SIZE,
+    count: DEFAULT_AUTO_IMAGE_COUNT,
+    forceRetry: true,
+  })
+  if (result.ok && result.record) {
+    showFeedback({
+      kind: 'success',
+      text: `图片已重新生成（耗时 ${(result.record.latencyMs / 1000).toFixed(1)} 秒）`,
+    })
+    scrollToEnd()
+  } else {
+    showFeedback({
+      kind: 'error',
+      text: `图片生成失败：${result.error || '请稍后重试'}`,
+    })
+  }
+}
+
+function openImagePreview(image: GeneratedImage): void {
+  previewImage.value = image
+}
+
+async function downloadPreviewImage(): Promise<void> {
+  const image = previewImage.value
+  if (!image || downloadingPreview.value) return
+  downloadingPreview.value = true
+  try {
+    const fileName = image.objectKey.split('/').pop() || 'ez-ai-image.png'
+    await downloadImage(image, fileName)
+    showFeedback({ kind: 'success', text: `已开始下载图片：${fileName}` })
+  } catch (err) {
+    const msg = err instanceof Error && err.message ? err.message : '图片下载失败'
+    showFeedback({ kind: 'error', text: msg })
+  } finally {
+    downloadingPreview.value = false
+  }
+}
+
+function onGlobalKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && previewImage.value) {
+    previewImage.value = null
+  }
+}
 
 // ---- 输入框附带文件（支持拖入或点击 + 上传，AI 直接分析并经 MCP 入库） ----
 const pendingFile = ref<File | null>(null)
@@ -208,10 +515,15 @@ const scrollToEnd = (): void => {
 }
 
 const promptPlaceholder = computed(() => {
-  if (!pendingFile.value) return '问点什么（可直接拖入文件或点 + 上传，让 AI 分析入个人题库）'
-  return fileMode.value === 'bank'
-    ? '输入出题要求（如：生成 15 道单选和判断），或直接回车由 AI 自动分析入库…'
-    : '输入你想围绕这份文档提问的内容，或直接回车总结重点…'
+  if (pendingFile.value) {
+    return fileMode.value === 'bank'
+      ? '输入出题要求（如：生成 15 道单选和判断），或直接回车由 AI 自动分析入库…'
+      : '输入你想围绕这份文档提问的内容，或直接回车总结重点…'
+  }
+  if (imageMode.value) {
+    return '已开启生成图片：无需额外设置，每次对话将默认自动生成 1 张图片…'
+  }
+  return '问点什么（可直接拖入文件上传，或输入“生成图片 / 画一张图 / 帮我做张图”直接生图）'
 })
 
 const send = async (text: string, detail: PromptBarSendDetail): Promise<void> => {
@@ -239,7 +551,46 @@ const send = async (text: string, detail: PromptBarSendDetail): Promise<void> =>
     }
     return
   }
-  await chat.send(text, detail.model?.key, detail.effort)
+
+  const decision = resolveImageTrigger({
+    text,
+    imageModeEnabled: imageMode.value,
+  })
+
+  // 纯显式生图指令（如「生成图片：…」「画一张图…」「帮我做张图…」）：直接生成 1 张图片，且自动合并去重避免与默认生图冲突
+  if (decision.shouldTrigger && decision.executionMode === 'standalone' && decision.source) {
+    const roundId = newClientMsgId()
+    await triggerRoundImage({
+      roundId,
+      mode: 'standalone',
+      source: decision.source,
+      dedupedDefault: decision.mergedDefaultAndExplicit,
+      prompt: decision.prompt,
+      userDisplayText: text.trim(),
+    })
+    return
+  }
+
+  // 正常对话（若开启默认生图或命中“问答+生图”复合指令，则在当轮回复创建时并行附着 1 张图，按 roundId 严格去重）
+  await chat.send(
+    text,
+    detail.model?.key,
+    detail.effort,
+    decision.shouldTrigger && decision.source
+      ? {
+          onTurnCreated: ({ roundId, turnKey }) => {
+            void triggerRoundImage({
+              roundId,
+              targetTurnKey: turnKey,
+              mode: 'attached',
+              source: decision.source!,
+              dedupedDefault: decision.mergedDefaultAndExplicit,
+              prompt: decision.prompt,
+            })
+          },
+        }
+      : undefined
+  )
   scrollToEnd()
 }
 
@@ -313,7 +664,7 @@ const starterItems = computed<MagicBentoItem[]>(() =>
   }))
 )
 
-// 流式期间也要跟到底部：新增的行、思考步数与逐帧涨长的正文都是触发源
+// 流式期间也要跟到底部：新增的行、思考步数、逐帧涨长的正文与生图完成态都是触发源
 watch(() => messages.value.length, scrollToEnd)
 watch(
   () => messages.value[messages.value.length - 1]?.steps.length ?? 0,
@@ -323,11 +674,23 @@ watch(
   () => messages.value[messages.value.length - 1]?.content.length ?? 0,
   scrollToEnd
 )
+watch(
+  () => messages.value[messages.value.length - 1]?.imageGeneration?.status ?? '',
+  scrollToEnd
+)
 
-// 会话列表归 Layout.vue（它挂在侧边栏里），这里只负责目录
+// 会话列表归 Layout.vue（它挂在侧边栏里），这里只负责目录与生图模型静默预热
 onMounted(() => {
   void chat.loadCatalog()
   void loadPersonalSubjects()
+  void loadImageModels()
+  window.addEventListener('keydown', onGlobalKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
+  if (toastTimer) clearTimeout(toastTimer)
+  if (exportBadgeTimer) clearTimeout(exportBadgeTimer)
 })
 </script>
 
@@ -448,10 +811,37 @@ onMounted(() => {
             :key="turn.key"
             :turn="turn"
             :is-latest-assistant="idx === lastAssistantIndex"
+            :image-busy="generatingImage"
+            :exporting-markdown="exportingMd"
+            :exported-markdown="lastExportedTurnKey === turn.key"
             @retry="chat.retry"
             @regenerate="chat.regenerate"
+            @retry-image="handleRetryImage"
+            @preview-image="openImagePreview"
+            @export-markdown="exportConversationMarkdown"
+            @feedback="showFeedback"
           />
         </div>
+      </div>
+
+      <div
+        v-if="toast"
+        class="chat-toast"
+        :class="`chat-toast--${toast.kind}`"
+        role="status"
+        aria-live="polite"
+      >
+        <EzLoading v-if="toast.kind === 'loading'" size="xs" surface="ghost" decorative />
+        <span v-else class="toast-dot" aria-hidden="true" />
+        <span class="toast-text">{{ toast.text }}</span>
+        <button
+          type="button"
+          class="toast-close"
+          aria-label="关闭提示"
+          @click="clearToast"
+        >
+          ×
+        </button>
       </div>
 
       <p v-if="fileWarning || errorText || catalogError" class="chat-error" role="alert">
@@ -481,11 +871,33 @@ onMounted(() => {
               <span aria-hidden="true">📎</span>
               <span>上传文件入题库</span>
             </button>
+
+            <label
+              class="rag-toggle image-mode-toggle"
+              :data-on="imageMode ? '' : undefined"
+              title="勾选后无需额外设置，每次对话默认自动生成 1 张图片；未勾选时说出“生成图片 / 画一张图 / 帮我做张图”也会自动触发"
+            >
+              <input v-model="imageMode" class="rag-input" type="checkbox" />
+              <span class="rag-switch" aria-hidden="true">
+                <span class="rag-thumb" />
+              </span>
+              <span class="rag-label">生成图片</span>
+              <span class="rag-state">
+                {{ generatingImage ? '生成中' : imageMode ? '已开启' : '未开启' }}
+              </span>
+            </label>
           </div>
 
-          <span v-if="!isMinimalActive || sending" class="composer-status" :data-busy="sending ? '' : undefined">
-            <span class="status-dot" aria-hidden="true" />
-            <template v-if="sending">正在分析处理中…</template>
+          <span
+            v-if="!isMinimalActive || sending || generatingImage"
+            class="composer-status"
+            :data-busy="sending || generatingImage ? '' : undefined"
+          >
+            <EzLoading v-if="sending || generatingImage || !barModels.length" size="xs" surface="ghost" decorative />
+            <span v-else class="status-dot" aria-hidden="true" />
+            <template v-if="sending && generatingImage">问答与生图处理中…</template>
+            <template v-else-if="sending">正在分析处理中…</template>
+            <template v-else-if="generatingImage">正在生成图片…</template>
             <template v-else-if="barModels.length">可用模型 {{ barModels.length }} 个</template>
             <template v-else>正在同步模型目录…</template>
           </span>
@@ -600,6 +1012,47 @@ onMounted(() => {
           />
         </BorderGlow>
       </div>
+    </div>
+
+    <!-- 生成图片全屏预览灯箱 -->
+    <div
+      v-if="previewImage"
+      class="img-preview-mask"
+      role="dialog"
+      aria-modal="true"
+      aria-label="图片大图预览"
+      @click="previewImage = null"
+    >
+      <div class="img-preview-bar" @click.stop>
+        <span class="img-preview-meta">
+          {{ formatBytes(previewImage.bytes) }} · {{ previewImage.contentType }}
+        </span>
+        <div class="img-preview-actions">
+          <button
+            type="button"
+            class="img-preview-btn"
+            :disabled="downloadingPreview"
+            @click="void downloadPreviewImage()"
+          >
+            <EzLoading v-if="downloadingPreview" size="xs" inline surface="ghost" label="下载中…" />
+            <template v-else>下载原图</template>
+          </button>
+          <button
+            type="button"
+            class="img-preview-close"
+            aria-label="关闭大图预览"
+            @click="previewImage = null"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      <img
+        class="img-preview-full"
+        :src="previewImage.url"
+        :alt="previewImage.objectKey"
+        @click.stop
+      />
     </div>
   </section>
 </template>
@@ -873,6 +1326,79 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.chat-toast {
+  flex: none;
+  width: min(100%, 760px);
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--sb-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.chat-toast--success {
+  border-color: rgba(16, 185, 129, 0.36);
+  background: color-mix(in srgb, #10b981 10%, var(--sb-bg));
+  color: #10b981;
+}
+
+.chat-toast--error {
+  border-color: color-mix(in srgb, #e5484d 34%, transparent);
+  background: var(--p-error-bg);
+  color: var(--p-error-fg);
+}
+
+.chat-toast--loading,
+.chat-toast--info {
+  border-color: color-mix(in srgb, var(--ai-accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--ai-accent) 9%, var(--sb-bg));
+}
+
+.toast-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.chat-toast--error .toast-text {
+  color: var(--p-error-fg);
+}
+
+.toast-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  background: var(--sb-hover);
+  color: var(--text);
 }
 
 .chat-error {
@@ -1271,12 +1797,97 @@ onMounted(() => {
   color: var(--text-muted);
 }
 
+.chat-page--minimal .chat-toast,
 .chat-page--minimal .rag-toggle,
 .chat-page--minimal .upload-quick-btn {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border-radius: 8px;
   background: var(--ai-surface);
+}
+
+/* ===================== 图片全屏预览灯箱 ===================== */
+.img-preview-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 32px 32px;
+  background: rgba(6, 8, 17, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: zoom-out;
+}
+
+.img-preview-bar {
+  width: min(1080px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: default;
+}
+
+.img-preview-meta {
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(248, 250, 252, 0.78);
+}
+
+.img-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.img-preview-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.img-preview-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.img-preview-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.img-preview-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.img-preview-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.img-preview-full {
+  max-width: min(1080px, 100%);
+  max-height: calc(100vh - 110px);
+  border-radius: 14px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+  cursor: default;
 }
 
 @media (max-width: 767px) {
