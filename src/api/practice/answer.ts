@@ -15,6 +15,73 @@ export const TYPE_JUDGE = 3
 export const TYPE_BLANK = 4
 export const TYPE_ESSAY = 5
 
+export type QuestionTypeCode =
+  | typeof TYPE_SINGLE
+  | typeof TYPE_MULTI
+  | typeof TYPE_JUDGE
+  | typeof TYPE_BLANK
+  | typeof TYPE_ESSAY
+
+/** 答题卡与刷题流题型筛选值：null 表示「全部」 */
+export type QuestionTypeFilter = QuestionTypeCode | null
+
+export interface QuestionTypeOption {
+  type: QuestionTypeCode
+  label: string
+  shortLabel: string
+}
+
+/** 筛选条核心题型顺序：单选、判断、多选、填空（注意枚举值为 1/3/2/4） */
+export const CORE_QUESTION_TYPE_OPTIONS: readonly QuestionTypeOption[] = [
+  { type: TYPE_SINGLE, label: '单选题', shortLabel: '单选' },
+  { type: TYPE_JUDGE, label: '判断题', shortLabel: '判断' },
+  { type: TYPE_MULTI, label: '多选题', shortLabel: '多选' },
+  { type: TYPE_BLANK, label: '填空题', shortLabel: '填空' },
+] as const
+
+export const ALL_QUESTION_TYPE_OPTIONS: readonly QuestionTypeOption[] = [
+  ...CORE_QUESTION_TYPE_OPTIONS,
+  { type: TYPE_ESSAY, label: '简答题', shortLabel: '简答' },
+] as const
+
+export function questionTypeLabel(type: number): string {
+  switch (type) {
+    case TYPE_SINGLE: return '单选题'
+    case TYPE_MULTI: return '多选题'
+    case TYPE_JUDGE: return '判断题'
+    case TYPE_BLANK: return '填空题'
+    case TYPE_ESSAY: return '简答题'
+    default: return `题型 ${type}`
+  }
+}
+
+export function questionTypeShortLabel(type: number): string {
+  switch (type) {
+    case TYPE_SINGLE: return '单选'
+    case TYPE_MULTI: return '多选'
+    case TYPE_JUDGE: return '判断'
+    case TYPE_BLANK: return '填空'
+    case TYPE_ESSAY: return '简答'
+    default: return `题型${type}`
+  }
+}
+
+export function parseQuestionTypeFilter(raw: unknown): QuestionTypeFilter {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (value === null || value === undefined || value === '') return null
+  const num = Number(value)
+  if (
+    num === TYPE_SINGLE
+    || num === TYPE_MULTI
+    || num === TYPE_JUDGE
+    || num === TYPE_BLANK
+    || num === TYPE_ESSAY
+  ) {
+    return num
+  }
+  return null
+}
+
 export type AnswerValue = string | string[] | boolean | null
 
 /**
@@ -130,4 +197,104 @@ export function canSelfJudge(status: number | null, pendingRecordId: number | nu
 export function clampDuration(ms: number): number {
   if (!Number.isFinite(ms) || ms < 0) return 0
   return Math.round(ms)
+}
+
+function parseCachedJudgeBool(raw: string): boolean | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (parsed === true) return true
+  if (parsed === false) return false
+  if (typeof parsed === 'string') {
+    const lower = parsed.trim().toLowerCase()
+    if (lower === 'true') return true
+    if (lower === 'false') return false
+  }
+  return null
+}
+
+/**
+ * 使用本地缓存的标准答案 JSON 做客观题即时判分：
+ * - 支持单选 / 多选 / 判断 / 填空；
+ * - 简答题、缓存答案缺失或格式异常一律返回 null，由调用方安全回退原有后端判题。
+ */
+export function gradeAnswerWithCache(
+  type: number,
+  value: AnswerValue,
+  correctAnswerJson: string | null | undefined,
+): boolean | null {
+  const raw = (correctAnswerJson ?? '').trim()
+  if (!raw) return null
+
+  if (type === TYPE_JUDGE) {
+    if (typeof value !== 'boolean') return null
+    const expected = parseCachedJudgeBool(raw)
+    return expected === null ? null : value === expected
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+
+  switch (type) {
+    case TYPE_SINGLE: {
+      if (typeof value !== 'string' || !value.trim()) return null
+      if (typeof parsed !== 'string' || !parsed.trim()) return null
+      return value.trim().toUpperCase() === parsed.trim().toUpperCase()
+    }
+    case TYPE_MULTI: {
+      if (!Array.isArray(value) || value.length === 0) return null
+      if (!value.every(v => typeof v === 'string' && v.trim().length > 0)) return null
+      if (
+        !Array.isArray(parsed)
+        || parsed.length === 0
+        || !parsed.every(v => typeof v === 'string' && v.trim().length > 0)
+      ) {
+        return null
+      }
+      const userKeys = [...new Set(value.map(v => v.trim().toUpperCase()))].sort()
+      const expectedKeys = [...new Set(parsed.map(v => v.trim().toUpperCase()))].sort()
+      return (
+        userKeys.length === expectedKeys.length
+        && userKeys.every((k, i) => k === expectedKeys[i])
+      )
+    }
+    case TYPE_BLANK: {
+      if (!Array.isArray(value) || !value.every(v => typeof v === 'string')) return null
+      if (!Array.isArray(parsed) || parsed.length === 0) return null
+      const expectedSlots: string[][] = []
+      for (const slot of parsed) {
+        if (typeof slot === 'string') {
+          const normalized = slot.trim().toLowerCase()
+          if (!normalized) return null
+          expectedSlots.push([normalized])
+        } else if (Array.isArray(slot) && slot.length > 0) {
+          const candidates: string[] = []
+          for (const candidate of slot) {
+            if (typeof candidate !== 'string') return null
+            const normalized = candidate.trim().toLowerCase()
+            if (!normalized) return null
+            candidates.push(normalized)
+          }
+          expectedSlots.push(candidates)
+        } else {
+          return null
+        }
+      }
+      if (value.length !== expectedSlots.length) return false
+      return expectedSlots.every((candidates, idx) => {
+        const userSlot = (value[idx] ?? '').trim().toLowerCase()
+        return candidates.includes(userSlot)
+      })
+    }
+    case TYPE_ESSAY:
+    default:
+      return null
+  }
 }

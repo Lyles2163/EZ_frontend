@@ -5,7 +5,7 @@ import * as F from './fixtures'
 import { parseAnswerSubmit } from '../types'
 import {
   BLANK_MODE, blankSlots, canSelfJudge, cardState, cardStateAfterSubmit, clampDuration,
-  decodeUserAnswer, encodeUserAnswer, initialModel, TYPE_BLANK, TYPE_ESSAY, TYPE_JUDGE,
+  decodeUserAnswer, encodeUserAnswer, gradeAnswerWithCache, initialModel, TYPE_BLANK, TYPE_ESSAY, TYPE_JUDGE,
   TYPE_MULTI, TYPE_SINGLE,
 } from '../answer'
 
@@ -153,5 +153,51 @@ describe('blankSlots：填空槽数的唯一来源', () => {
 
   it.skipIf(BLANK_MODE !== 'freeform')('freeform：一律 null，槽数交给单框按行切', () => {
     expect(blankSlots('根据内容填空：___ 与 ___ 。')).toBeNull()
+  })
+})
+
+describe('gradeAnswerWithCache：本地缓存标准答案判分', () => {
+  it('单选题：忽略大小写与首尾空白精确比对', () => {
+    expect(gradeAnswerWithCache(TYPE_SINGLE, 'A', '"A"')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_SINGLE, 'b', '"B"')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_SINGLE, 'A', '"C"')).toBe(false)
+    expect(gradeAnswerWithCache(TYPE_SINGLE, '', '"A"')).toBeNull()
+  })
+
+  it('多选题：忽略选项顺序与大小写进行集合比对', () => {
+    expect(gradeAnswerWithCache(TYPE_MULTI, ['C', 'A'], '["A","C"]')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_MULTI, ['a', 'c'], '["A","C"]')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_MULTI, ['A'], '["A","C"]')).toBe(false)
+    expect(gradeAnswerWithCache(TYPE_MULTI, ['A', 'B', 'C'], '["A","C"]')).toBe(false)
+    expect(gradeAnswerWithCache(TYPE_MULTI, [], '["A","C"]')).toBeNull()
+  })
+
+  it('判断题：兼容布尔 JSON 与字符串布尔形态', () => {
+    expect(gradeAnswerWithCache(TYPE_JUDGE, true, 'true')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_JUDGE, false, 'true')).toBe(false)
+    expect(gradeAnswerWithCache(TYPE_JUDGE, false, 'false')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_JUDGE, true, '"TRUE"')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_JUDGE, false, '"false"')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_JUDGE, null, 'true')).toBeNull()
+    expect(gradeAnswerWithCache(TYPE_JUDGE, true, '"invalid"')).toBeNull()
+  })
+
+  it('填空题：逐空比对，支持单空多候选、去首尾空白与大小写不敏感', () => {
+    expect(gradeAnswerWithCache(TYPE_BLANK, ['三次', '4次'], '["三次",["四次","4次"]]')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_BLANK, [' 三次 ', '四次'], '["三次",["四次","4次"]]')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_BLANK, ['tcp', 'udp'], '["TCP","UDP"]')).toBe(true)
+    expect(gradeAnswerWithCache(TYPE_BLANK, ['三次', '五次'], '["三次",["四次","4次"]]')).toBe(false)
+    expect(gradeAnswerWithCache(TYPE_BLANK, ['三次'], '["三次",["四次","4次"]]')).toBe(false)
+    expect(gradeAnswerWithCache(TYPE_BLANK, ['三次'], '[]')).toBeNull()
+  })
+
+  it('简答题、未知题型与畸形/空缓存答案一律返回 null 以安全回退后端判题', () => {
+    expect(gradeAnswerWithCache(TYPE_ESSAY, '我的简答', '"参考答案"')).toBeNull()
+    expect(gradeAnswerWithCache(99, 'A', '"A"')).toBeNull()
+    expect(gradeAnswerWithCache(TYPE_SINGLE, 'A', '')).toBeNull()
+    expect(gradeAnswerWithCache(TYPE_SINGLE, 'A', null)).toBeNull()
+    expect(gradeAnswerWithCache(TYPE_SINGLE, 'A', '{bad-json')).toBeNull()
+    expect(gradeAnswerWithCache(TYPE_MULTI, ['A'], '"A"')).toBeNull()
+    expect(gradeAnswerWithCache(TYPE_BLANK, ['A'], '[123]')).toBeNull()
   })
 })

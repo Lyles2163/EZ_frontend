@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BizError, HttpError } from '../../request'
 import * as F from './fixtures'
-import { fetchCurrent, fetchQuestionPage, selfJudge, submitAnswer } from '../question'
+import { fetchCurrent, fetchQuestionBatch, fetchQuestionPage, resetSubjectProgress, selfJudge, submitAnswer } from '../question'
 import { fetchSubjects } from '../subject'
 import { fetchFavoritePage, fetchWrongPage, markMastered, toggleFavorite } from '../wrongFavorite'
 
@@ -62,6 +62,18 @@ describe('GET 拼 URL', () => {
     respond(F.QUESTION_PAGE_OK)
     await fetchQuestionPage({ subjectId: 1, pageSize: 5000 })
     expect(calls[0].url).toContain('pageSize=100')
+  })
+
+  it('question/batch 默认 pageSize=50，传 100 透传且正确解析脱敏题目', async () => {
+    respond(F.QUESTION_BATCH_OK)
+    const gotDefault = await fetchQuestionBatch({ subjectId: 1 })
+    expect(calls[0].url).toBe('/gw/practice/question/batch?subjectId=1&pageNum=1&pageSize=50')
+    expect(gotDefault.list).toHaveLength(2)
+    expect(gotDefault.list[0].question.title).toBe('下列选项中，正确的是？')
+    expect(gotDefault.list[1].pendingRecordId).toBe(22)
+
+    await fetchQuestionBatch({ subjectId: 1, pageNum: 2, pageSize: 100 })
+    expect(calls[1].url).toBe('/gw/practice/question/batch?subjectId=1&pageNum=2&pageSize=100')
   })
 
   it('current 只给 questionId：subjectId 绝不出现（同时给会被后端 40000 拒）', async () => {
@@ -140,6 +152,15 @@ describe('POST 带上 JSON body', () => {
     respond(F.FAVORITE_TOGGLE_OK)
     expect(await toggleFavorite(1, 1)).toBe(true)
     expect(bodyOf()).toEqual({ subjectId: 1, questionId: 1 })
+  })
+
+  it('reset 发 POST /practice/answer/reset 并带 subjectId', async () => {
+    respond(F.PRACTICE_RESET_OK)
+    const got = await resetSubjectProgress(1)
+    expect(calls[0].url).toBe('/gw/practice/answer/reset')
+    expect(calls[0].init?.method).toBe('POST')
+    expect(bodyOf()).toEqual({ subjectId: 1 })
+    expect(got).toEqual(F.PRACTICE_RESET_OK)
   })
 })
 

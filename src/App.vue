@@ -10,29 +10,55 @@ import StudyPlanFloatingWidget from './components/user/StudyPlanFloatingWidget.v
 import StudyPlanModal from './components/user/StudyPlanModal.vue'
 import StudyPlanReminderModal from './components/user/StudyPlanReminderModal.vue'
 import MandatoryEmailBindGate from './components/user/MandatoryEmailBindGate.vue'
-import { THEME_TOGGLE_EVENT } from './composables/useTheme'
+import { THEME_SET_EVENT, THEME_STORAGE_KEY, THEME_TOGGLE_EVENT, type Theme } from './composables/useTheme'
 import { useMinimalMode } from './composables/useMinimalMode'
 import { useRouteTransition } from './composables/useRouteTransition'
 import { usePracticeStore } from './stores/practice'
 import { useStudyPlanStore } from './stores/studyPlan'
 
 // ========== 主题切换逻辑（默认暗色夜间主题） ==========
-type Theme = 'light' | 'dark'
-const THEME_KEY = 'ez-app-theme'
+const THEME_KEY = THEME_STORAGE_KEY
 
 /** 初始化时同步读取，未手动切换过则默认采用夜间（dark）主题，避免首屏闪烁 */
 function getInitialTheme(): Theme {
   if (typeof window === 'undefined') return 'dark'
-  const saved = localStorage.getItem(THEME_KEY)
-  if (saved === 'light' || saved === 'dark') return saved
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    if (saved === 'light' || saved === 'dark') return saved
+  } catch {
+    /* 隐私模式下忽略存储读取异常 */
+  }
   return 'dark'
 }
 
 const theme = ref<Theme>(getInitialTheme())
 
+const applyUserTheme = (next: Theme) => {
+  if (theme.value === next) return
+  theme.value = next
+  try {
+    localStorage.setItem(THEME_KEY, next)
+  } catch {
+    /* 隐私模式下忽略存储写入异常 */
+  }
+}
+
 const toggleTheme = () => {
-  theme.value = theme.value === 'light' ? 'dark' : 'light'
-  localStorage.setItem(THEME_KEY, theme.value)
+  applyUserTheme(theme.value === 'light' ? 'dark' : 'light')
+}
+
+const handleSetThemeEvent = (event: Event) => {
+  const detail = (event as CustomEvent<Theme>).detail
+  if (detail === 'light' || detail === 'dark') {
+    applyUserTheme(detail)
+  }
+}
+
+const handleStorageThemeSync = (event: StorageEvent) => {
+  if (event.key !== THEME_KEY) return
+  if (event.newValue === 'light' || event.newValue === 'dark') {
+    theme.value = event.newValue
+  }
 }
 
 watch(
@@ -73,21 +99,34 @@ watch(
     { immediate: true },
 )
 
-onMounted(() => {
-  studyPlanStore.startTicker()
-  window.addEventListener(THEME_TOGGLE_EVENT, toggleTheme)
-  // 用户未手动锁定主题时，仅在系统显式切换主题事件触发时同步
-  const mq = window.matchMedia('(prefers-color-scheme: dark)')
-  mq.addEventListener('change', (e) => {
+let themeMediaQuery: MediaQueryList | null = null
+const handleSystemThemeChange = (e: MediaQueryListEvent) => {
+  try {
     if (!localStorage.getItem(THEME_KEY)) {
       theme.value = e.matches ? 'dark' : 'light'
     }
-  })
+  } catch {
+    theme.value = e.matches ? 'dark' : 'light'
+  }
+}
+
+onMounted(() => {
+  studyPlanStore.startTicker()
+  window.addEventListener(THEME_TOGGLE_EVENT, toggleTheme)
+  window.addEventListener(THEME_SET_EVENT, handleSetThemeEvent)
+  window.addEventListener('storage', handleStorageThemeSync)
+  // 用户未手动锁定主题时，仅在系统显式切换主题事件触发时同步
+  themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+  themeMediaQuery.addEventListener('change', handleSystemThemeChange)
 })
 
 onBeforeUnmount(() => {
   studyPlanStore.stopTicker()
   window.removeEventListener(THEME_TOGGLE_EVENT, toggleTheme)
+  window.removeEventListener(THEME_SET_EVENT, handleSetThemeEvent)
+  window.removeEventListener('storage', handleStorageThemeSync)
+  themeMediaQuery?.removeEventListener('change', handleSystemThemeChange)
+  themeMediaQuery = null
   if (typeof document !== 'undefined') {
     document.documentElement.removeAttribute('data-calm-drill')
     document.documentElement.removeAttribute('data-minimal')
