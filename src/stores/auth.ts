@@ -29,8 +29,10 @@ function parse(raw: string): PersistedAuth | null {
   try {
     const value = JSON.parse(raw) as Record<string, unknown>
     if (typeof value.token !== 'string' || typeof value.userName !== 'string') return null
-    const exp = typeof value.exp === 'number' ? value.exp : Number(value.exp)
-    if (!Number.isFinite(exp) || exp <= Date.now()) return null
+    const rawExp = typeof value.exp === 'number' ? value.exp : Number(value.exp)
+    if (!Number.isFinite(rawExp) || rawExp <= 0) return null
+    const exp = rawExp < 1e12 ? rawExp * 1000 : rawExp
+    if (exp <= Date.now()) return null
     return { token: value.token, userName: value.userName, exp }
   } catch {
     return null
@@ -118,6 +120,31 @@ export const useAuthStore = defineStore('auth', () => {
 
   setTokenGetter(() => token.value)
 
+  // 跨标签页同步 localStorage 中的登录态（如另一标签页退出或重新登录）
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key !== AUTH_KEY) return
+      if (event.storageArea && event.storageArea !== localStorage) return
+      if (!event.newValue) {
+        if (remember.value) {
+          token.value = null
+          userName.value = ''
+          exp.value = 0
+          remember.value = false
+          clearSharedPracticeCache()
+        }
+        return
+      }
+      const next = parse(event.newValue)
+      if (next) {
+        token.value = next.token
+        userName.value = next.userName
+        exp.value = next.exp
+        remember.value = true
+      }
+    })
+  }
+
   function persist(): void {
     if (!token.value) return
     const payload = JSON.stringify({
@@ -159,11 +186,11 @@ export const useAuthStore = defineStore('auth', () => {
   ): Promise<void> {
     const { remember: nextRemember, turnstileToken, ...credentials } = form
     const result = await loginApi(credentials, turnstileToken)
-    applyLogin(result, nextRemember ?? false)
+    applyLogin(result, nextRemember ?? true)
   }
 
-  /** 第三方 OAuth2（GitHub / QQ）回调换回的凭据，与密码登录写同一份登录态 */
-  function loginByOAuth(result: { token: string; userName: string; exp: TimeValue }, rememberMe = false): void {
+  /** 第三方 OAuth2（GitHub / Google / Gitee / QQ）回调换回的凭据，与密码登录写同一份登录态 */
+  function loginByOAuth(result: { token: string; userName: string; exp: TimeValue }, rememberMe = true): void {
     applyLogin(result, rememberMe)
   }
 

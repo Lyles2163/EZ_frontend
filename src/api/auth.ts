@@ -54,11 +54,11 @@ export interface CaptchaChallenge {
 
 export const CAPTCHA_LENGTH = 6
 
-/** 无法解析时抛错而不是返回 NaN，避免把 NaN 当过期时间存进登录态 */
+/** 无法解析时抛错而不是返回 NaN，避免把 NaN 当过期时间存进登录态；兼容 10 位秒级与 13 位毫秒级 epoch */
 export function toMillis(value: TimeValue): number {
-  const ms = typeof value === 'number' ? value : Date.parse(value)
-  if (!Number.isFinite(ms)) throw new HttpError('登录响应格式异常：exp 无法解析', 0)
-  return ms
+  const raw = typeof value === 'number' ? value : Date.parse(value)
+  if (!Number.isFinite(raw) || raw <= 0) throw new HttpError('登录响应格式异常：exp 无法解析', 0)
+  return raw < 1e12 ? raw * 1000 : raw
 }
 
 export async function login(form: CredentialForm, turnstileToken?: string): Promise<LoginResult> {
@@ -183,6 +183,8 @@ export interface OAuthLoginResult {
   exp: TimeValue
   provider: OAuthProvider
   nickname: string | null
+  email?: string | null
+  emailVerified?: boolean
 }
 
 /** 校验并归一化第三方平台标识 */
@@ -242,13 +244,20 @@ export async function completeOAuthLogin(
   ) {
     throw new HttpError('第三方登录响应格式异常', 0)
   }
-  return {
+  const result: OAuthLoginResult = {
     token: data.token,
     userName: data.userName,
     exp: data.exp,
     provider: parseOAuthProvider(data.provider) ?? provider,
     nickname: typeof data.nickname === 'string' && data.nickname.trim() ? data.nickname.trim() : null,
   }
+  if (typeof data.email === 'string' && data.email.trim()) {
+    result.email = data.email.trim()
+  }
+  if (typeof data.emailVerified === 'boolean') {
+    result.emailVerified = data.emailVerified
+  }
+  return result
 }
 
 // ===================== 平台公开统计 =====================

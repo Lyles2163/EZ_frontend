@@ -93,10 +93,19 @@ export const BLANK_MODE: 'counted' | 'freeform' = 'counted'
 
 const BLANK_MARKER = /_{2,}|（\s*）|\(\s*\)/g
 
+function stripNonProseForBlanks(title: string): string {
+  return title
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
+    .replace(/`[^`\n]+`/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/<img\b[^>]*>/gi, ' ')
+}
+
 /** counted 模式给出与槽数等长的空数组；数不出来返回 null，调用方退回自由文本。 */
 export function blankSlots(title: string): string[] | null {
   if (BLANK_MODE !== 'counted') return null
-  const found = title.match(BLANK_MARKER)
+  const found = stripNonProseForBlanks(title).match(BLANK_MARKER)
   return found && found.length ? found.map(() => '') : null
 }
 

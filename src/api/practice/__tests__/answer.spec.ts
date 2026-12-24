@@ -151,6 +151,11 @@ describe('blankSlots：填空槽数的唯一来源', () => {
     expect(blankSlots('植物通过____作用将光能转化为化学能。')).toEqual([''])
   })
 
+  it.skipIf(BLANK_MODE !== 'counted')('counted：忽略 Python 代码块与图片地址中的双下划线', () => {
+    const stem = '```python\ndef __init__(self):\n    self.__val = 0\n```\n![图](https://cdn.example.com/a__b.png)\n初始化方法是 ____ ，名称改写后是 ____ 。'
+    expect(blankSlots(stem)).toEqual(['', ''])
+  })
+
   it.skipIf(BLANK_MODE !== 'freeform')('freeform：一律 null，槽数交给单框按行切', () => {
     expect(blankSlots('根据内容填空：___ 与 ___ 。')).toBeNull()
   })

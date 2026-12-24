@@ -11,6 +11,8 @@ import StudyPlanModal from './components/user/StudyPlanModal.vue'
 import StudyPlanReminderModal from './components/user/StudyPlanReminderModal.vue'
 import MandatoryEmailBindGate from './components/user/MandatoryEmailBindGate.vue'
 import { THEME_SET_EVENT, THEME_STORAGE_KEY, THEME_TOGGLE_EVENT, type Theme } from './composables/useTheme'
+import { computeHeaderOffsetPx, useHeaderDock } from './composables/useHeaderDock'
+import { resolveDrillSection } from './composables/practiceNavigation'
 import { useMinimalMode } from './composables/useMinimalMode'
 import { useRouteTransition } from './composables/useRouteTransition'
 import { usePracticeStore } from './stores/practice'
@@ -72,12 +74,40 @@ watch(
 const route = useRoute()
 const routeTransition = useRouteTransition()
 const { isMinimalActive } = useMinimalMode()
+const { isHeaderExpanded, headerPinned } = useHeaderDock()
 const practiceStore = usePracticeStore()
 const studyPlanStore = useStudyPlanStore()
 const isVeilActive = computed(() => routeTransition.veilPhase.value === 'active')
-const isCalmDrill = computed(() => route.name === 'practice-drill' && practiceStore.calmFocus)
+const isCalmDrill = computed(
+  () => route.name === 'practice-drill' && resolveDrillSection(route.query.section) !== 'oj' && practiceStore.calmFocus,
+)
+const viewportWidth = ref(typeof window === 'undefined' ? 1280 : window.innerWidth)
 const petEnabled = import.meta.env.VITE_PET_ENABLED !== 'false'
 const turnstileEnabled = isTurnstileEnabled()
+
+function syncViewportWidth(): void {
+  if (typeof window === 'undefined') return
+  viewportWidth.value = window.innerWidth
+}
+
+watch(
+    [isHeaderExpanded, headerPinned, isMinimalActive, isCalmDrill, viewportWidth],
+    ([expanded, pinned, minimal, calmDrill, width]) => {
+      if (typeof document === 'undefined') return
+      const offsetPx = computeHeaderOffsetPx({
+        expanded,
+        minimal,
+        calmDrill,
+        viewportWidth: width,
+      })
+      const root = document.documentElement
+      root.style.setProperty('--app-header-offset', `${offsetPx}px`)
+      root.setAttribute('data-header-state', expanded && !calmDrill ? 'expanded' : 'collapsed')
+      if (pinned) root.setAttribute('data-header-pinned', '1')
+      else root.removeAttribute('data-header-pinned')
+    },
+    { immediate: true },
+)
 
 watch(
     isMinimalActive,
@@ -112,6 +142,8 @@ const handleSystemThemeChange = (e: MediaQueryListEvent) => {
 
 onMounted(() => {
   studyPlanStore.startTicker()
+  syncViewportWidth()
+  window.addEventListener('resize', syncViewportWidth, { passive: true })
   window.addEventListener(THEME_TOGGLE_EVENT, toggleTheme)
   window.addEventListener(THEME_SET_EVENT, handleSetThemeEvent)
   window.addEventListener('storage', handleStorageThemeSync)
@@ -122,6 +154,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   studyPlanStore.stopTicker()
+  window.removeEventListener('resize', syncViewportWidth)
   window.removeEventListener(THEME_TOGGLE_EVENT, toggleTheme)
   window.removeEventListener(THEME_SET_EVENT, handleSetThemeEvent)
   window.removeEventListener('storage', handleStorageThemeSync)
@@ -130,6 +163,9 @@ onBeforeUnmount(() => {
   if (typeof document !== 'undefined') {
     document.documentElement.removeAttribute('data-calm-drill')
     document.documentElement.removeAttribute('data-minimal')
+    document.documentElement.removeAttribute('data-header-state')
+    document.documentElement.removeAttribute('data-header-pinned')
+    document.documentElement.style.removeProperty('--app-header-offset')
   }
 })
 </script>
@@ -198,6 +234,10 @@ onBeforeUnmount(() => {
   --text-muted: #a1a1aa;
 
   --divider: rgba(0, 0, 0, 0.08);
+
+  /* 顶部导航动态高度与统一联动过渡 */
+  --app-header-offset: 28px;
+  --app-header-transition: 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme='dark'] {
@@ -310,6 +350,9 @@ body::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --app-header-transition: 0ms linear;
+  }
   .glass,
   .glass-lite {
     transition: none;
@@ -333,23 +376,24 @@ body::before {
   pointer-events: none !important;
 }
 
-/* 沉静式黑白极简刷题期间：隐藏顶部悬浮导航、悬浮计划小窗与页面光晕，还屏幕于题目本身 */
+/* 沉静式黑白极简刷题期间：隐藏顶部悬浮导航、触发胶囊、悬浮计划小窗与页面光晕，还屏幕于题目本身 */
 .app-header {
   transition:
-    background 0.3s ease,
-    border-color 0.3s ease,
-    box-shadow 0.3s ease,
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease !important;
+    background 0.28s ease,
+    border-color 0.28s ease,
+    box-shadow 0.28s ease,
+    transform var(--app-header-transition),
+    opacity 220ms ease !important;
 }
 
 .plan-float {
   transition: opacity 200ms ease;
 }
 
+html[data-calm-drill='1'] .header-dock-shell,
 html[data-calm-drill='1'] .app-header {
   opacity: 0 !important;
-  transform: translate(-50%, -140%) !important;
+  transform: translateY(-140%) !important;
   pointer-events: none !important;
 }
 
@@ -366,7 +410,8 @@ html[data-calm-drill='1'] body::before {
   width: 100%;
   min-height: 100vh;
   box-sizing: border-box;
-  padding-top: 96px; /* 让开 fixed Header：top24 + 高60 + 间距 */
+  padding-top: var(--app-header-offset);
+  transition: padding-top var(--app-header-transition);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -389,9 +434,6 @@ html[data-calm-drill='1'] body::before {
   [data-theme='dark'] {
     --glass-blur: 18px;
   }
-  .main-content {
-    padding-top: 88px;
-  }
 }
 
 /* 手机 */
@@ -399,9 +441,6 @@ html[data-calm-drill='1'] body::before {
   :root,
   [data-theme='dark'] {
     --glass-blur: 12px;
-  }
-  .main-content {
-    padding-top: 80px;
   }
 }
 </style>
