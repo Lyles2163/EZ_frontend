@@ -1,0 +1,2251 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EZ-Up · 高级感混合毛玻璃顶栏预览 v3（文字页面 + Dock.vue 组件）</title>
+  <style>
+    /* ==========================================================================
+       1. 双主题光学玻璃令牌（融合原版 EZ-Up 暗夜烟熏质感 & v1 苹果级通透磁贴）
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+      --bg-base: #f2f3f6;
+      --bg-elevated: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.76);
+      --border-subtle: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --primary-500: #18181b;
+      --primary-contrast: #ffffff;
+      --text-primary: #141519;
+      --text-secondary: #52555f;
+      --text-muted: #7c808c;
+      --divider: rgba(15, 23, 42, 0.09);
+
+      /* 顶栏主玻璃层（亮色：白玉磨砂 + 顶部镜面高光） */
+      --bar-bg: rgba(255, 255, 255, 0.64);
+      --bar-bg-hover: rgba(255, 255, 255, 0.76);
+      --bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.08) 52%, transparent 100%);
+      --bar-border-inner: rgba(255, 255, 255, 0.88);
+      --bar-border-outer: rgba(15, 23, 42, 0.09);
+      --bar-top-glint: rgba(255, 255, 255, 1);
+      --bar-shadow:
+        0 20px 44px -16px rgba(15, 23, 42, 0.15),
+        0 6px 18px -6px rgba(15, 23, 42, 0.08);
+      --bar-sep: linear-gradient(180deg, transparent 0%, rgba(15, 23, 42, 0.14) 22%, rgba(15, 23, 42, 0.14) 78%, transparent 100%);
+
+      /* 文字导航胶囊 */
+      --tab-text: #4b4f59;
+      --tab-text-hover: #141519;
+      --tab-hover-bg: rgba(15, 23, 42, 0.055);
+      --tab-pill-bg: linear-gradient(180deg, #27272c 0%, #111114 100%);
+      --tab-pill-ink: #ffffff;
+      --tab-pill-edge: rgba(255, 255, 255, 0.18);
+      --tab-pill-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      /* 可选：玻璃微光高亮风格 */
+      --tab-soft-bg: rgba(255, 255, 255, 0.92);
+      --tab-soft-ink: #141519;
+      --tab-soft-edge: rgba(15, 23, 42, 0.10);
+      --tab-soft-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14), inset 0 1px 0 #ffffff;
+
+      /* 右侧 Dock.vue 磁贴令牌 */
+      --dock-tile: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(243, 245, 249, 0.62) 100%);
+      --dock-tile-hover: linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(246, 247, 250, 0.88) 100%);
+      --dock-tile-edge: rgba(15, 23, 42, 0.10);
+      --dock-tile-highlight: rgba(255, 255, 255, 1);
+      --dock-tile-shadow: 0 4px 10px -5px rgba(15, 23, 42, 0.16);
+      --dock-tile-active-bg: linear-gradient(180deg, #27272c 0%, #111114 100%);
+      --dock-tile-active-ink: #ffffff;
+      --dock-tile-active-edge: rgba(255, 255, 255, 0.20);
+      --dock-bare-hover: rgba(15, 23, 42, 0.065);
+      --dock-ink: #1c1e24;
+      --dock-dot: rgba(20, 21, 25, 0.72);
+      --dock-separator: rgba(15, 23, 42, 0.13);
+      --dock-press: brightness(0.90);
+      --dock-label: rgba(255, 255, 255, 0.88);
+      --dock-label-edge: rgba(15, 23, 42, 0.10);
+      --dock-label-ink: #141519;
+      --dock-menu: rgba(252, 252, 254, 0.86);
+      --dock-menu-edge: rgba(15, 23, 42, 0.11);
+      --dock-menu-ink: #141519;
+      --dock-menu-muted: rgba(20, 21, 25, 0.44);
+      --dock-menu-separator: rgba(15, 23, 42, 0.09);
+      --dock-menu-shadow: 0 20px 44px -14px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.09);
+      --dock-accent: #18181b;
+      --dock-accent-ink: #ffffff;
+
+      /* 背景氛围 */
+      --orb-1: rgba(99, 102, 241, 0.19);
+      --orb-2: rgba(16, 185, 129, 0.17);
+      --orb-3: rgba(14, 165, 233, 0.14);
+      --grid-dot: rgba(15, 23, 42, 0.065);
+    }
+
+    [data-theme='dark'] {
+      color-scheme: dark;
+      --bg-base: #07080b;
+      --bg-elevated: #121318;
+      --bg-card: rgba(20, 22, 28, 0.62);
+      --border-subtle: rgba(255, 255, 255, 0.085);
+      --border-strong: rgba(255, 255, 255, 0.20);
+      --primary-500: #fafafa;
+      --primary-contrast: #09090b;
+      --text-primary: #f6f7f9;
+      --text-secondary: #a1a6b3;
+      --text-muted: #6e7482;
+      --divider: rgba(255, 255, 255, 0.08);
+
+      /* 顶栏主玻璃层（暗色：深邃烟熏晶透玻璃，告别原版发灰混沌感） */
+      --bar-bg: rgba(17, 19, 24, 0.56);
+      --bar-bg-hover: rgba(22, 24, 31, 0.68);
+      --bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.015) 48%, transparent 100%);
+      --bar-border-inner: rgba(255, 255, 255, 0.13);
+      --bar-border-outer: rgba(0, 0, 0, 0.55);
+      --bar-top-glint: rgba(255, 255, 255, 0.26);
+      --bar-shadow:
+        0 24px 54px -16px rgba(0, 0, 0, 0.82),
+        0 6px 20px -6px rgba(0, 0, 0, 0.52);
+      --bar-sep: linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.16) 22%, rgba(255, 255, 255, 0.16) 78%, transparent 100%);
+
+      /* 文字导航胶囊（延续原版「刷题」纯白高光胶囊，叠加微立体光影） */
+      --tab-text: rgba(244, 246, 250, 0.68);
+      --tab-text-hover: #ffffff;
+      --tab-hover-bg: rgba(255, 255, 255, 0.075);
+      --tab-pill-bg: linear-gradient(180deg, #ffffff 0%, #eaecf0 100%);
+      --tab-pill-ink: #0a0b0e;
+      --tab-pill-edge: rgba(255, 255, 255, 0.85);
+      --tab-pill-shadow:
+        0 6px 20px -4px rgba(255, 255, 255, 0.22),
+        0 4px 12px -2px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 #ffffff;
+      /* 可选：暗色玻璃微光风格 */
+      --tab-soft-bg: rgba(255, 255, 255, 0.14);
+      --tab-soft-ink: #ffffff;
+      --tab-soft-edge: rgba(255, 255, 255, 0.20);
+      --tab-soft-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+
+      /* 右侧 Dock.vue 磁贴令牌 */
+      --dock-tile: linear-gradient(180deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.035) 100%);
+      --dock-tile-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.07) 100%);
+      --dock-tile-edge: rgba(255, 255, 255, 0.12);
+      --dock-tile-highlight: rgba(255, 255, 255, 0.22);
+      --dock-tile-shadow: 0 5px 14px -5px rgba(0, 0, 0, 0.62);
+      --dock-tile-active-bg: linear-gradient(180deg, #ffffff 0%, #e4e6eb 100%);
+      --dock-tile-active-ink: #0a0b0e;
+      --dock-tile-active-edge: rgba(255, 255, 255, 0.82);
+      --dock-bare-hover: rgba(255, 255, 255, 0.10);
+      --dock-ink: #f3f5f8;
+      --dock-dot: rgba(255, 255, 255, 0.86);
+      --dock-separator: rgba(255, 255, 255, 0.14);
+      --dock-press: brightness(0.76);
+      --dock-label: rgba(20, 22, 28, 0.84);
+      --dock-label-edge: rgba(255, 255, 255, 0.14);
+      --dock-label-ink: #f6f7f9;
+      --dock-menu: rgba(20, 22, 28, 0.84);
+      --dock-menu-edge: rgba(255, 255, 255, 0.15);
+      --dock-menu-ink: #f6f7f9;
+      --dock-menu-muted: rgba(244, 246, 250, 0.45);
+      --dock-menu-separator: rgba(255, 255, 255, 0.10);
+      --dock-menu-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.76), 0 4px 12px rgba(0, 0, 0, 0.38);
+      --dock-accent: #fafafa;
+      --dock-accent-ink: #0a0b0e;
+
+      /* 背景氛围：贴合原图暗夜棱镜流光 */
+      --orb-1: rgba(56, 189, 248, 0.20);
+      --orb-2: rgba(16, 185, 129, 0.22);
+      --orb-3: rgba(129, 140, 248, 0.18);
+      --grid-dot: rgba(255, 255, 255, 0.055);
+    }
+
+    /* 极简模式页面退化（刷题 / AI / 用户 / 圈子生效） */
+    html[data-minimal='1'] {
+      --bg-base: #ffffff;
+      --bg-elevated: #ffffff;
+      --bg-card: #f7f7f8;
+      --border-subtle: rgba(15, 23, 42, 0.10);
+      --orb-1: transparent;
+      --orb-2: transparent;
+      --orb-3: transparent;
+      --grid-dot: transparent;
+    }
+
+    html[data-minimal='1'][data-theme='dark'] {
+      --bg-base: #111214;
+      --bg-elevated: #18191d;
+      --bg-card: #18191d;
+      --border-subtle: rgba(255, 255, 255, 0.09);
+    }
+
+    body[data-scene='clean'] {
+      --orb-1: rgba(148, 163, 184, 0.12);
+      --orb-2: rgba(113, 113, 122, 0.10);
+      --orb-3: rgba(82, 82, 91, 0.08);
+    }
+
+    /* ==========================================================================
+       2. 页面基础 & 暗夜棱镜氛围背景
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      min-height: 100%;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', sans-serif;
+      transition: background-color 0.3s ease, color 0.3s ease;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      min-height: 100vh;
+      background: transparent;
+      color: var(--text-primary);
+      overflow-x: hidden;
+      padding-bottom: 120px;
+    }
+
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      overflow: hidden;
+      transition: opacity 0.35s ease;
+    }
+
+    html[data-minimal='1'] .ambient-bg {
+      opacity: 0;
+    }
+
+    .ambient-grid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: radial-gradient(ellipse 85% 68% at 50% 15%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 68% at 50% 15%, #000 35%, transparent 100%);
+    }
+
+    /* 贴近你原图暗夜微流光的斜向棱镜折射丝带 */
+    .prism-beam {
+      position: absolute;
+      top: -120px;
+      right: 12%;
+      width: 580px;
+      height: 360px;
+      background:
+        conic-gradient(from 130deg at 50% 50%,
+          transparent 0deg,
+          rgba(16, 185, 129, 0.22) 48deg,
+          rgba(56, 189, 248, 0.20) 92deg,
+          rgba(168, 85, 247, 0.16) 140deg,
+          transparent 210deg);
+      filter: blur(72px);
+      opacity: 0.72;
+      transform: rotate(-16deg);
+    }
+
+    [data-theme='light'] .prism-beam {
+      opacity: 0.45;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(92px);
+    }
+    .orb-1 { width: 520px; height: 520px; top: -210px; left: 10%; background: var(--orb-1); }
+    .orb-2 { width: 460px; height: 460px; top: -120px; right: 10%; background: var(--orb-2); }
+    .orb-3 { width: 480px; height: 480px; top: 280px; left: 34%; background: var(--orb-3); }
+
+    /* ==========================================================================
+       3. 一体化高级毛玻璃顶栏（Brand | 滑动文字页面 | Dock.vue 工具磁贴）
+       ========================================================================== */
+    .ez-header {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      width: min(94vw, 940px);
+      height: 58px;
+      border-radius: 999px;
+      background: var(--bar-bg);
+      box-shadow:
+        inset 0 0 0 1px var(--bar-border-inner),
+        inset 0 1px 0 var(--bar-top-glint),
+        0 0 0 0.5px var(--bar-border-outer),
+        var(--bar-shadow);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      backdrop-filter: blur(28px) saturate(190%);
+      transition:
+        background 0.25s ease,
+        box-shadow 0.25s ease,
+        border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow: visible;
+    }
+
+    .ez-header.is-squircle {
+      border-radius: 20px;
+    }
+
+    .ez-header:hover {
+      background: var(--bar-bg-hover);
+    }
+
+    /* 顶部玻璃镜面光带 */
+    .ez-header::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: var(--bar-sheen);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .ez-header-inner {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      padding: 0 12px 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* 左侧品牌 Logo（保留 EZ-Up，精致字距与微光动效） */
+    .ez-logo {
+      appearance: none;
+      border: none;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 4px;
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .ez-logo:hover {
+      opacity: 0.85;
+      transform: translateY(-0.5px);
+    }
+
+    .ez-logo-mark {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-primary);
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+      opacity: 0.9;
+      flex-shrink: 0;
+    }
+
+    [data-theme='light'] .ez-logo-mark {
+      box-shadow: none;
+    }
+
+    .ez-zone-divider {
+      width: 1px;
+      height: 22px;
+      background: var(--bar-sep);
+      flex-shrink: 0;
+    }
+
+    /* 中间文字导航：保留原版「首页 用户 刷题 AI 圈子 留言墙」+ 物理弹簧滑动胶囊 */
+    .ez-nav {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 40px;
+      padding: 2px;
+      flex: 1;
+      min-width: 0;
+      justify-content: center;
+    }
+
+    .ez-nav-track {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 36px;
+    }
+
+    /* 丝滑跟随悬停轻底托 */
+    .ez-nav-hover-pill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 36px;
+      border-radius: 11px;
+      background: var(--tab-hover-bg);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.16s ease;
+    }
+
+    /* 物理弹簧滑动高亮胶囊（延续原图「刷题」纯白方圆胶囊语言，与右侧 Dock 磁贴同曲率！） */
+    .ez-nav-active-pill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 36px;
+      border-radius: 11px;
+      background: var(--tab-pill-bg);
+      box-shadow:
+        inset 0 0 0 1px var(--tab-pill-edge),
+        var(--tab-pill-shadow);
+      pointer-events: none;
+      opacity: 0;
+      transition:
+        transform 0.36s cubic-bezier(0.22, 1.14, 0.36, 1),
+        width 0.32s cubic-bezier(0.22, 1.14, 0.36, 1),
+        opacity 0.18s ease,
+        background 0.25s ease,
+        box-shadow 0.25s ease;
+    }
+
+    .ez-header.is-soft-pill .ez-nav-active-pill {
+      background: var(--tab-soft-bg);
+      box-shadow:
+        inset 0 0 0 1px var(--tab-soft-edge),
+        var(--tab-soft-shadow);
+    }
+
+    .ez-nav-btn {
+      position: relative;
+      z-index: 2;
+      appearance: none;
+      border: none;
+      background: transparent;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 11px;
+      color: var(--tab-text);
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      cursor: pointer;
+      outline: none;
+      transition: color 0.2s ease, transform 0.16s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .ez-nav-btn:hover {
+      color: var(--tab-text-hover);
+    }
+
+    .ez-nav-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ez-nav-btn.is-active {
+      color: var(--tab-pill-ink);
+      font-weight: 600;
+    }
+
+    .ez-header.is-soft-pill .ez-nav-btn.is-active {
+      color: var(--tab-soft-ink);
+    }
+
+    .ez-nav-btn:focus-visible {
+      outline: 2px solid var(--dock-accent);
+      outline-offset: 2px;
+    }
+
+    /* ==========================================================================
+       4. 右侧 Dock.vue 组件槽位（零抖动定锚，完整 240Hz 弹簧放大 + 弹跳 + DockMenu）
+       ========================================================================== */
+    .ez-dock-slot {
+      position: relative;
+      flex: none;
+      height: 58px;
+      /* 固定宽槽位，保证右侧 Dock 放大时左侧 Logo 与中间文字导航纹丝不动 */
+      width: var(--dock-slot-width, 306px);
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-end;
+      overflow: visible;
+      transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .dock {
+      position: absolute;
+      top: 0;
+      right: 0;
+      z-index: 12;
+      display: flex;
+      align-items: flex-start;
+      gap: var(--dock-gap);
+      box-sizing: border-box;
+      height: var(--dock-thickness);
+      padding: var(--dock-pad) 2px;
+      background: transparent;
+      touch-action: none;
+    }
+
+    .dock::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      display: none;
+      top: 100%;
+      left: -8px;
+      right: -8px;
+      height: calc(var(--dock-reach) + 12px);
+    }
+
+    .dock:hover::before {
+      display: block;
+    }
+
+    .dock-item {
+      position: relative;
+      flex: none;
+      width: var(--dock-base);
+      height: var(--dock-base);
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--dock-ink);
+      font: inherit;
+      cursor: pointer;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .dock-item:hover,
+    .dock-item:focus-visible {
+      z-index: 3;
+    }
+
+    .dock-tile {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--dock-base);
+      height: var(--dock-base);
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+
+    .dock-face {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: calc(var(--dock-base) * var(--dock-round) * 0.5);
+      background: var(--dock-tile);
+      box-shadow:
+        inset 0 0 0 1px var(--dock-tile-edge),
+        inset 0 1px 0 var(--dock-tile-highlight),
+        var(--dock-tile-shadow);
+      line-height: 1;
+      transition: filter 0.18s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+
+    .dock-item:hover .dock-face {
+      background: var(--dock-tile-hover);
+    }
+
+    .dock-face svg {
+      width: 48%;
+      height: 48%;
+      display: block;
+    }
+
+    /* 激活态磁贴（如开启「简」或进入排行榜：与图 1 一致的黑白反色高级质感 + 顶微点） */
+    .dock-item.is-active .dock-face {
+      background: var(--dock-tile-active-bg);
+      color: var(--dock-tile-active-ink);
+      box-shadow:
+        inset 0 0 0 1px var(--dock-tile-active-edge),
+        0 6px 16px -4px rgba(0, 0, 0, 0.36);
+    }
+
+    .dock-item.is-muted .dock-face {
+      opacity: 0.45;
+    }
+    .dock-item.is-muted:hover .dock-face {
+      opacity: 0.92;
+    }
+
+    /* 极简裸图标切换态（tiles: false） */
+    .dock--bare .dock-face {
+      background: transparent;
+      box-shadow: none;
+    }
+    .dock--bare .dock-item:hover .dock-face {
+      background: var(--dock-bare-hover);
+      box-shadow: none;
+    }
+    .dock--bare .dock-item.is-active .dock-face {
+      background: var(--dock-tile-active-bg);
+      color: var(--dock-tile-active-ink);
+      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.30);
+    }
+
+    /* 极简按钮：仅保留单个「简」字，光学尺寸精准对齐图标 */
+    .dock-hanzi {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+      font-size: calc(var(--dock-base) * 0.41);
+      font-weight: 600;
+      line-height: 1;
+      transform: translateY(-0.5px);
+    }
+
+    /* 头像圆章（呼应图 1 & 图 2，支持右键/长按 DockMenu） */
+    .dock-avatar {
+      width: 68%;
+      height: 68%;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: calc(var(--dock-base) * 0.31);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #4f6ef7 0%, #2dd4bf 100%);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(79, 110, 247, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    }
+
+    .dock-item:active .dock-face,
+    .dock-item[data-open] .dock-face {
+      filter: var(--dock-press);
+      transition-duration: 0s;
+    }
+
+    .dock-item:focus-visible .dock-face {
+      outline: 2px solid var(--dock-accent);
+      outline-offset: 2px;
+    }
+
+    .dock-dot {
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--dock-dot);
+      pointer-events: none;
+      left: 50%;
+      margin-left: -2px;
+      bottom: calc(100% + 3.5px);
+    }
+
+    .dock-separator {
+      flex: none;
+      align-self: center;
+      border-radius: 1px;
+      background: var(--dock-separator);
+      width: 1px;
+      height: calc(var(--dock-base) * 0.56);
+      margin: 0 2px;
+    }
+
+    /* 悬浮毛玻璃中文提示气泡 */
+    .dock-label {
+      position: absolute;
+      top: calc(100% + 12px);
+      left: 50%;
+      transform: translate(-50%, -4px);
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: var(--dock-label);
+      color: var(--dock-label-ink);
+      -webkit-backdrop-filter: blur(20px) saturate(185%);
+      backdrop-filter: blur(20px) saturate(185%);
+      box-shadow:
+        inset 0 0 0 1px var(--dock-label-edge),
+        0 10px 24px -8px rgba(0, 0, 0, 0.32);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .dock-item:focus-visible .dock-label {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    @media (hover: hover) {
+      .dock-item:hover .dock-label {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+    }
+
+    .dock .dock-item[data-hop] .dock-label,
+    .dock[data-menu-open] .dock-label {
+      opacity: 0 !important;
+    }
+
+    /* DockMenu 原生毛玻璃带尾尖上下文菜单（完整复刻 Dock.vue） */
+    .dock-menu {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 1000;
+      visibility: hidden;
+      color: var(--dock-menu-ink);
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .dock-menu-shadow {
+      position: absolute;
+      inset: 0;
+      border-radius: 10px;
+      box-shadow: var(--dock-menu-shadow);
+      pointer-events: none;
+    }
+
+    .dock-menu-glass {
+      position: absolute;
+      inset: -9px;
+      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      backdrop-filter: blur(24px) saturate(185%);
+      pointer-events: none;
+    }
+
+    .dock-menu-shape {
+      position: absolute;
+      top: -9px;
+      left: -9px;
+      width: calc(100% + 18px);
+      height: calc(100% + 18px);
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    .dock-menu-shape path {
+      fill: var(--dock-menu);
+      stroke: var(--dock-menu-edge);
+      stroke-width: 1px;
+    }
+
+    .dock-menu-list {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      min-width: 188px;
+      max-width: 280px;
+      padding: 5px;
+      outline: none;
+    }
+
+    .dock-menu-highlight {
+      position: absolute;
+      top: 0;
+      left: 5px;
+      right: 5px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--dock-accent);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        transform 0.16s cubic-bezier(0.3, 0.8, 0.3, 1),
+        height 0.16s cubic-bezier(0.3, 0.8, 0.3, 1),
+        opacity 0.12s ease;
+    }
+
+    .dock-menu-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      box-sizing: border-box;
+      width: 100%;
+      height: 28px;
+      margin: 0;
+      padding: 0 10px 0 8px;
+      border: 0;
+      border-radius: 6px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      white-space: nowrap;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .dock-menu-row[data-active] {
+      color: var(--dock-accent-ink);
+    }
+
+    .dock-menu-row[aria-disabled='true'] {
+      color: var(--dock-menu-muted);
+      cursor: default;
+      font-size: 12px;
+    }
+
+    .dock-menu-row.is-danger:not([data-active]) {
+      color: #ef4444;
+    }
+
+    .dock-menu-icon {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+    }
+
+    .dock-menu-icon svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .dock-menu-text {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dock-menu-shortcut {
+      flex: none;
+      margin-left: 14px;
+      font-size: 11px;
+      color: var(--dock-menu-muted);
+    }
+
+    .dock-menu-row[data-active] .dock-menu-shortcut {
+      color: var(--dock-accent-ink);
+      opacity: 0.72;
+    }
+
+    .dock-menu-separator {
+      flex: none;
+      height: 1px;
+      margin: 5px 8px;
+      background: var(--dock-menu-separator);
+    }
+
+    /* 排除页极简提示气泡 */
+    .minimal-notice {
+      position: fixed;
+      top: 86px;
+      left: 50%;
+      transform: translate(-50%, -6px);
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--dock-label-edge);
+      background: var(--dock-label);
+      color: var(--dock-label-ink);
+      -webkit-backdrop-filter: blur(22px) saturate(185%);
+      backdrop-filter: blur(22px) saturate(185%);
+      font-size: 12.5px;
+      box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 120;
+      white-space: nowrap;
+    }
+
+    .minimal-notice.is-visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* ==========================================================================
+       5. 页面内容舞台（对照原图暗夜质感 & 滚动检验毛玻璃）
+       ========================================================================== */
+    .stage {
+      width: min(940px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding-top: 110px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .hero-banner {
+      border-radius: 26px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      padding: 36px 34px;
+      display: grid;
+      grid-template-columns: 1.28fr 0.88fr;
+      gap: 26px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+
+    .eyebrow .pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.65);
+    }
+
+    .hero-title {
+      font-size: clamp(24px, 3.2vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      margin-bottom: 12px;
+    }
+
+    .hero-desc {
+      font-size: 14px;
+      line-height: 1.72;
+      color: var(--text-secondary);
+    }
+
+    .status-card {
+      border-radius: 20px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .status-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .route-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--primary-500);
+      color: var(--primary-contrast);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .route-title {
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .route-desc {
+      font-size: 13px;
+      line-height: 1.62;
+      color: var(--text-secondary);
+    }
+
+    .status-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .status-tags span {
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .refraction-strip {
+      border-radius: 24px;
+      border: 1px solid var(--border-subtle);
+      padding: 26px 30px;
+      background:
+        radial-gradient(circle at 12% 30%, rgba(56, 189, 248, 0.25), transparent 42%),
+        radial-gradient(circle at 52% 20%, rgba(168, 85, 247, 0.22), transparent 46%),
+        radial-gradient(circle at 88% 70%, rgba(16, 185, 129, 0.25), transparent 44%),
+        var(--bg-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    html[data-minimal='1'] .refraction-strip {
+      background: var(--bg-card);
+    }
+
+    .refraction-strip h2 { font-size: 17px; font-weight: 650; margin-bottom: 5px; }
+    .refraction-strip p { font-size: 13px; color: var(--text-secondary); }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      border-radius: 20px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .card-tag {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .card h3 { font-size: 15.5px; font-weight: 650; }
+    .card p { font-size: 13px; line-height: 1.68; color: var(--text-secondary); }
+
+    /* 模拟桌宠角标 */
+    .pet-badge {
+      position: fixed;
+      right: 22px;
+      bottom: 84px;
+      z-index: 60;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--bar-border-inner);
+      background: var(--bar-bg);
+      color: var(--text-primary);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+      font-size: 12px;
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+
+    .pet-badge.is-off {
+      opacity: 0;
+      transform: translateY(8px) scale(0.95);
+      pointer-events: none;
+    }
+
+    .pet-badge svg { width: 15px; height: 15px; }
+
+    /* ==========================================================================
+       6. 底部参数对比控制条
+       ========================================================================== */
+    .control-bar {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100vw - 24px);
+      padding: 7px 10px;
+      border-radius: 18px;
+      background: var(--bar-bg);
+      box-shadow:
+        inset 0 0 0 1px var(--bar-border-inner),
+        inset 0 1px 0 var(--bar-top-glint),
+        var(--bar-shadow);
+      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      backdrop-filter: blur(24px) saturate(185%);
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .ctrl-btn:hover {
+      color: var(--text-primary);
+      background: rgba(128, 128, 128, 0.14);
+    }
+
+    .ctrl-btn.is-on {
+      background: var(--primary-500);
+      color: var(--primary-contrast);
+      font-weight: 600;
+    }
+
+    .ctrl-sep {
+      width: 1px;
+      height: 16px;
+      background: var(--divider);
+      margin: 0 2px;
+    }
+
+    @media (max-width: 860px) {
+      .hero-banner { grid-template-columns: 1fr; padding: 24px 20px; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .ez-nav-btn { padding: 0 10px; font-size: 13px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .ez-nav-active-pill,
+      .ez-nav-hover-pill,
+      .dock-menu-highlight {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body data-scene="vivid">
+  <!-- 暗夜棱镜流光背景（复刻原图视觉氛围，供测试烟熏毛玻璃质感） -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="prism-beam"></div>
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- 一体化高级毛玻璃顶栏：左 EZ-Up | 中滑动胶囊文字页面 | 右 Dock.vue 磁贴控制区 -->
+  <header id="ez-header" class="ez-header">
+    <div class="ez-header-inner">
+      <!-- 1. 左侧品牌标识 -->
+      <button id="btn-logo" type="button" class="ez-logo" aria-label="返回首页">
+        <span class="ez-logo-mark" aria-hidden="true"></span>
+        <span>EZ-Up</span>
+      </button>
+
+      <span class="ez-zone-divider" aria-hidden="true"></span>
+
+      <!-- 2. 中间文字页面导航（保留原版文字，升级物理弹簧滑动胶囊） -->
+      <nav class="ez-nav" aria-label="主导航">
+        <div id="ez-nav-track" class="ez-nav-track">
+          <span id="ez-nav-hover-pill" class="ez-nav-hover-pill" aria-hidden="true"></span>
+          <span id="ez-nav-active-pill" class="ez-nav-active-pill" aria-hidden="true"></span>
+          <button type="button" class="ez-nav-btn" data-path="/">首页</button>
+          <button type="button" class="ez-nav-btn" data-path="/user">用户</button>
+          <button type="button" class="ez-nav-btn" data-path="/practice">刷题</button>
+          <button type="button" class="ez-nav-btn" data-path="/ai">AI</button>
+          <button type="button" class="ez-nav-btn" data-path="/community">圈子</button>
+          <button type="button" class="ez-nav-btn" data-path="/message-wall">留言墙</button>
+        </div>
+      </nav>
+
+      <span class="ez-zone-divider" aria-hidden="true"></span>
+
+      <!-- 3. 右侧 Dock.vue 组件区（单字「简」+ 桌宠 + 全屏 + 排行 + 主题 | 头像(含DockMenu) + 退出/登录） -->
+      <div id="ez-dock-slot" class="ez-dock-slot"></div>
+    </div>
+  </header>
+
+  <!-- 排除页切换极简轻提示 -->
+  <div id="minimal-notice" class="minimal-notice" role="status" aria-live="polite"></div>
+
+  <!-- 模拟桌宠挂件 -->
+  <div id="pet-badge" class="pet-badge">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 10V5.5L8.6 8.1a8.2 8.2 0 0 1 6.8 0L19 5.5V10c0 4.6-3 8.5-7 8.5S5 14.6 5 10Z" />
+      <circle cx="9.4" cy="12.2" r="0.95" fill="currentColor" stroke="none" />
+      <circle cx="14.6" cy="12.2" r="0.95" fill="currentColor" stroke="none" />
+    </svg>
+    <span>桌宠显示中</span>
+  </div>
+
+  <!-- 模拟主内容 -->
+  <main class="stage">
+    <section class="hero-banner">
+      <div>
+        <div class="eyebrow">
+          <span class="pulse"></span>
+          <span>v3 融合定稿预览 · 文字页面导航 × Dock.vue 高级毛玻璃工具栏</span>
+        </div>
+        <h1 class="hero-title">保留原版灵魂，全面拔高光学质感</h1>
+        <p class="hero-desc">
+          页面入口保留最直观的「<strong>首页 · 用户 · 刷题 · AI · 圈子 · 留言墙</strong>」文字，沿用你原版的黑白高对比激活胶囊并升级为丝滑弹簧滑块；右侧完整接入 <code>Dock.vue</code>（240Hz 弹簧放大、点击弹跳、顶部微点、毛玻璃悬停提示、头像右键 <code>DockMenu</code>），彻底告别原版厚重灰圆按钮，极简按钮仅留单字「<strong>简</strong>」。
+        </p>
+      </div>
+
+      <div class="status-card">
+        <div class="status-head">
+          <span>当前激活页面</span>
+          <span id="route-path-pill" class="route-pill">/practice</span>
+        </div>
+        <div id="route-title" class="route-title">刷题工作台 · 高频题库</div>
+        <p id="route-desc" class="route-desc"></p>
+        <div class="status-tags">
+          <span id="meta-theme">主题：暗色</span>
+          <span id="meta-minimal">极简：关闭</span>
+          <span id="meta-auth">账号：admin</span>
+          <span id="meta-pet">桌宠：显示</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="refraction-strip">
+      <div>
+        <h2>烟熏晶透毛玻璃实时折射区</h2>
+        <p>对比原图略显浑浊的灰色底栏，v3 采用 <code>rgba(17,19,24,0.56) + blur(28px) saturate(190%)</code> 叠加顶部 1px 镜面高光与柔和渐隐纵线，向下滚动可直观看到背景流光穿过顶栏的通透层次。</p>
+      </div>
+      <div style="font-size: 12px; color: var(--text-muted); font-family: ui-monospace, monospace;">
+        文字弹簧滑块 + Dock.vue（base=36px / peak=52px）
+      </div>
+    </section>
+
+    <section class="grid-3">
+      <article class="card">
+        <span class="card-tag">Upgrade 01 · 视觉降噪</span>
+        <h3>告别厚重灰圆按钮</h3>
+        <p>原版右侧 7 个不透明灰圆与宽胶囊偏臃肿；改为 <code>Dock.vue</code> 精致通透磁贴后，视觉重量瞬间减轻一半，且与中间纯白/纯黑激活胶囊共享同款方圆曲率。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Upgrade 02 · 动效统一</span>
+        <h3>零抖动定锚架构</h3>
+        <p>中间文字导航拥有弹簧滑动胶囊 + 跟随悬停轻托；右侧 Dock 悬停放大时在专属定锚槽内自由呼吸，左侧 <code>EZ-Up</code> 与 6 个页面文字纹丝不动。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Upgrade 03 · 交互延伸</span>
+        <h3>头像自带原生 DockMenu</h3>
+        <p>头像由宽文字胶囊收束为精致渐变圆章，右键或长按即可呼出 <code>Dock.vue</code> 原生带尾尖毛玻璃气泡菜单（查看用户名 admin、快速跳转、切主题、退出登录）。</p>
+      </article>
+    </section>
+
+    <section class="grid-3">
+      <article class="card">
+        <span class="card-tag">Compare · 暗色与亮色</span>
+        <h3>深邃烟熏 / 温润白玉双态</h3>
+        <p>点击右上角太阳/月亮磁贴，可一键对比暗色（呼应你第二张原图氛围）与亮色（呼应你第一张截图质感）两套高定玻璃配色。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Compare · 极简单字「简」</span>
+        <h3>点击「简」看双态反馈</h3>
+        <p>在刷题/AI/用户/圈子页点击「简」，顶栏「简」磁贴反色高亮并出现顶部微点，桌宠磁贴自动淡出，页面切入纯净无干扰极简态。</p>
+      </article>
+      <article class="card">
+        <span class="card-tag">Compare · 底部微调条</span>
+        <h3>多维细节即时对比</h3>
+        <p>支持在下方切换「胶囊圆角 / 苹果方圆栏」、「玻璃磁贴 / 通透裸图标」、「经典反色胶囊 / 玻璃微光底托」，挑出最顺眼的一套直接落地。</p>
+      </article>
+    </section>
+  </main>
+
+  <!-- 底部预览参数调试条 -->
+  <div class="control-bar" role="region" aria-label="预览参数控制条">
+    <button id="ctrl-theme" class="ctrl-btn" type="button">暗色模式</button>
+    <button id="ctrl-auth" class="ctrl-btn is-on" type="button">已登录态</button>
+    <span class="ctrl-sep"></span>
+    <button id="ctrl-shell" class="ctrl-btn" type="button">经典全圆胶囊</button>
+    <button id="ctrl-pill" class="ctrl-btn is-on" type="button">经典反色胶囊</button>
+    <button id="ctrl-tiles" class="ctrl-btn is-on" type="button">Dock 玻璃磁贴</button>
+    <span class="ctrl-sep"></span>
+    <button id="ctrl-scene" class="ctrl-btn is-on" type="button">暗夜流光背景</button>
+  </div>
+
+  <script>
+    /* ==========================================================================
+       1. 矢量图标库（右侧 Dock.vue 工具栏）
+       ========================================================================== */
+    const ICONS = {
+      petOn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10V5.5L8.6 8.1a8.2 8.2 0 0 1 6.8 0L19 5.5V10c0 4.6-3 8.5-7 8.5S5 14.6 5 10Z"/><circle cx="9.4" cy="12.2" r="0.95" fill="currentColor" stroke="none"/><circle cx="14.6" cy="12.2" r="0.95" fill="currentColor" stroke="none"/></svg>`,
+      petOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10V5.5L8.6 8.1a8.2 8.2 0 0 1 6.8 0L19 5.5V10c0 4.6-3 8.5-7 8.5S5 14.6 5 10Z"/><path d="M3.5 3.5 20.5 20.5"/></svg>`,
+      fullscreen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`,
+      exitFullscreen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h4a1 1 0 0 1 1 1v4"/><path d="M20 10h-4a1 1 0 0 1-1-1V5"/><path d="M15 19v-4a1 1 0 0 1 1-1h4"/><path d="M9 5v4a1 1 0 0 1-1 1H4"/></svg>`,
+      leaderboard: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
+      moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+      sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`,
+      logout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`,
+      login: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>`,
+      user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>`,
+      plan: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>`
+    };
+
+    const ROUTES = {
+      '/': { title: '首页 · EZ-Up', excluded: true, desc: '首页保留完整流光氛围；文字胶囊滑至「首页」，点击右侧「简」会弹出工作台生效提示。' },
+      '/user': { title: '用户中心 · admin', excluded: false, desc: '个人学习热力图与学习计划管理；可点击右侧「简」字切换极简纯净态。' },
+      '/practice': { title: '刷题工作台 · 高频题库', excluded: false, desc: '默认高亮「刷题」复刻你原图状态：左边保留纯白/纯黑方圆胶囊，右边升级为高级毛玻璃 Dock 磁贴。' },
+      '/ai': { title: 'AI 教练 · 智能答疑', excluded: false, desc: '切换页面时，高对比文字胶囊以物理弹簧曲线丝滑滑行，兼顾直观识别与精致手感。' },
+      '/community': { title: '学习圈子 · 动态广场', excluded: false, desc: '交流面经与打卡动态，悬停右侧 Dock 磁贴可实时体验 240Hz 波形放大与顶部毛玻璃提示。' },
+      '/message-wall': { title: '留言墙 · 灵感便签', excluded: true, desc: '留言墙属于极简排除页，开启「简」后保持原视觉并给出轻提示。' },
+      '/leaderboard': { title: '实时排行榜 · 刷题榜单', excluded: false, desc: '由右侧 Dock 奖杯磁贴进入排行榜：奖杯反色高亮 + 顶微点，中间文字胶囊自动平滑淡出。' }
+    };
+
+    /* ==========================================================================
+       2. 中间文字导航：丝滑弹簧滑动胶囊 + 跟随悬停轻托
+       ========================================================================== */
+    const navTrack = document.getElementById('ez-nav-track');
+    const activePill = document.getElementById('ez-nav-active-pill');
+    const hoverPill = document.getElementById('ez-nav-hover-pill');
+    const navButtons = Array.from(navTrack.querySelectorAll('.ez-nav-btn'));
+    let activePillReady = false;
+
+    function syncTextNav(activePath) {
+      let matchedBtn = null;
+      navButtons.forEach(btn => {
+        const hit = btn.dataset.path === activePath;
+        btn.classList.toggle('is-active', hit);
+        if (hit) {
+          btn.setAttribute('aria-current', 'page');
+          matchedBtn = btn;
+        } else {
+          btn.removeAttribute('aria-current');
+        }
+      });
+
+      if (!matchedBtn) {
+        activePill.style.opacity = '0';
+        return;
+      }
+
+      if (!activePillReady) {
+        activePill.style.transition = 'none';
+      }
+      activePill.style.width = `${matchedBtn.offsetWidth}px`;
+      activePill.style.transform = `translateX(${matchedBtn.offsetLeft}px)`;
+      activePill.style.opacity = '1';
+      if (!activePillReady) {
+        void activePill.offsetWidth;
+        activePill.style.transition = '';
+        activePillReady = true;
+      }
+    }
+
+    navButtons.forEach(btn => {
+      btn.addEventListener('pointerenter', () => {
+        if (btn.classList.contains('is-active')) {
+          hoverPill.style.opacity = '0';
+          return;
+        }
+        hoverPill.style.width = `${btn.offsetWidth}px`;
+        hoverPill.style.transform = `translateX(${btn.offsetLeft}px)`;
+        hoverPill.style.opacity = '1';
+      });
+
+      btn.addEventListener('click', () => {
+        hoverPill.style.opacity = '0';
+        selectRoute(btn.dataset.path);
+      });
+    });
+
+    navTrack.addEventListener('pointerleave', () => {
+      hoverPill.style.opacity = '0';
+    });
+
+    window.addEventListener('resize', () => syncTextNav(state.activePath));
+
+    /* ==========================================================================
+       3. Dock.vue 完整物理引擎 + DockMenu 气泡菜单（驱动右侧全部控制磁贴）
+       ========================================================================== */
+    const HOP = 0.36;
+    const HOP_TIME = 0.36;
+    const HOLD_TIME = 450;
+    const TAIL = 9;
+    const TAIL_HALF = 9;
+    const MENU_RADIUS = 10;
+    const MENU_GAP = 8;
+    const MARGIN = 8;
+    const POP = 'cubic-bezier(0.2, 1.25, 0.4, 1)';
+    const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max));
+
+    function menuPath(width, height, side, at) {
+      const r = MENU_RADIUS;
+      const p = (x, y) => `${(x + TAIL).toFixed(2)} ${(y + TAIL).toFixed(2)}`;
+      const tail = (x, y, dx, dy, nx, ny) => {
+        const q = (u, v) => p(x + dx * u + nx * v, y + dy * u + ny * v);
+        return `L ${q(-TAIL_HALF, 0)} L ${q(-TAIL_HALF * 0.18, TAIL * 0.82)} Q ${q(0, TAIL)} ${q(TAIL_HALF * 0.18, TAIL * 0.82)} L ${q(TAIL_HALF, 0)}`;
+      };
+      return [
+        `M ${p(r, 0)}`,
+        side === 'top' ? tail(at, 0, 1, 0, 0, -1) : '',
+        `L ${p(width - r, 0)} A ${r} ${r} 0 0 1 ${p(width, r)}`,
+        `L ${p(width, height - r)} A ${r} ${r} 0 0 1 ${p(width - r, height)}`,
+        `L ${p(r, height)} A ${r} ${r} 0 0 1 ${p(0, height - r)}`,
+        `L ${p(0, r)} A ${r} ${r} 0 0 1 ${p(r, 0)} Z`
+      ].join(' ');
+    }
+
+    function createToolDock(slotEl, initialOptions) {
+      const opts = {
+        items: [],
+        baseItemSize: 36,
+        magnification: 52,
+        distance: 135,
+        panelHeight: 58,
+        gap: 6,
+        roundness: 0.62,
+        spring: { mass: 0.1, stiffness: 155, damping: 12.5 },
+        bounce: true,
+        tiles: true,
+        showLabels: true,
+        showIndicators: true,
+        ...initialOptions
+      };
+
+      const root = document.createElement('div');
+      root.setAttribute('role', 'toolbar');
+      root.setAttribute('aria-label', '快捷工具 Dock');
+      root.setAttribute('aria-orientation', 'horizontal');
+      slotEl.appendChild(root);
+
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      const motion = new Map();
+      const pointer = { x: 0, y: 0, inside: false };
+      let itemRefs = [];
+      let focused = -1;
+      let held = null;
+      let lastFocus = null;
+      let lastRest = [];
+      let raf = 0;
+      let last = 0;
+      let press = null;
+      let skip = -1;
+      let activeMenu = null;
+      let renderedSig = '';
+
+      function getMetrics() {
+        const base = opts.baseItemSize;
+        const peak = Math.max(base, opts.magnification);
+        const thickness = Math.max(base, opts.panelHeight);
+        const gap = opts.gap;
+        const restWidth =
+          opts.items.reduce((sum, it) => sum + (it?.separator ? 5 : base), 0) +
+          gap * Math.max(0, opts.items.length - 1) +
+          8;
+        return {
+          base,
+          peak,
+          thickness,
+          gap,
+          restWidth,
+          distance: opts.distance,
+          mass: opts.spring.mass,
+          stiffness: opts.spring.stiffness,
+          damping: opts.spring.damping
+        };
+      }
+
+      function applyRootVars() {
+        const m = getMetrics();
+        const padTop = (m.thickness - m.base) / 2;
+        root.className = `dock${opts.tiles ? '' : ' dock--bare'}`;
+        root.style.setProperty('--dock-base', `${m.base}px`);
+        root.style.setProperty('--dock-thickness', `${m.thickness}px`);
+        root.style.setProperty('--dock-gap', `${m.gap}px`);
+        root.style.setProperty('--dock-pad', `${padTop}px`);
+        root.style.setProperty('--dock-reach', `${m.peak - m.base}px`);
+        root.style.setProperty('--dock-round', String(clamp(opts.roundness, 0, 1)));
+        // 锁定右侧槽位为静止宽 + 放大呼吸余量，悬停放大向内延展绝不碰触分隔线、不挤动文字导航
+        slotEl.style.setProperty('--dock-slot-width', `${Math.ceil(m.restWidth + 20)}px`);
+      }
+
+      function getEntry(index) {
+        let s = motion.get(index);
+        if (!s) {
+          s = {
+            size: opts.baseItemSize,
+            velocity: 0,
+            lift: 0,
+            rise: 0,
+            launch: 0,
+            gravity: 0,
+            hopping: false,
+            drawn: '',
+            node: null
+          };
+          motion.set(index, s);
+        }
+        return s;
+      }
+
+      function tick(now) {
+        raf = 0;
+        const m = getMetrics();
+        const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
+        last = now;
+
+        const rect = root.getBoundingClientRect();
+        const center = rect.left + rect.width / 2;
+        const spans = opts.items.map(it => (it?.separator ? 5 : m.base));
+        let cursor = -(spans.reduce((a, b) => a + b, 0) + m.gap * Math.max(0, spans.length - 1)) / 2;
+        const rest = spans.map(sp => {
+          const mid = cursor + sp / 2;
+          cursor += sp + m.gap;
+          return mid;
+        });
+
+        let focus = null;
+        if (held !== null) focus = held;
+        else if (pointer.inside) focus = pointer.x - center;
+        else if (rest[focused] !== undefined) focus = rest[focused];
+
+        lastFocus = focus;
+        lastRest = rest;
+
+        const steps = Math.max(1, Math.ceil(dt * 240));
+        const h = dt / steps;
+        const k = m.stiffness / m.mass;
+        const c = m.damping / m.mass;
+        let moving = false;
+
+        opts.items.forEach((item, index) => {
+          const node = itemRefs[index];
+          if (!node || item?.separator) return;
+          const s = getEntry(index);
+          const reach = focus === null ? 1 : Math.abs(focus - rest[index]) / m.distance;
+          const target = m.base + (m.peak - m.base) * (reach < 1 ? Math.cos((reach * Math.PI) / 2) ** 2 : 0);
+
+          if (reduce) {
+            s.size = target;
+            s.velocity = 0;
+          } else {
+            for (let i = 0; i < steps; i++) {
+              s.velocity = (s.velocity + h * k * (target - s.size)) / (1 + h * c + h * h * k);
+              s.size += s.velocity * h;
+              if (!s.hopping) continue;
+              s.rise -= s.gravity * h;
+              s.lift += s.rise * h;
+              if (s.lift > 0) continue;
+              s.lift = 0;
+              s.rise *= -0.36;
+              if (s.rise < s.launch * 0.2) {
+                s.rise = 0;
+                s.hopping = false;
+                node.removeAttribute('data-hop');
+              }
+            }
+          }
+
+          if (Math.abs(s.velocity) < 0.01 && Math.abs(target - s.size) < 0.01) {
+            s.size = target;
+            s.velocity = 0;
+          } else {
+            moving = true;
+          }
+          if (s.hopping) moving = true;
+
+          const size = Math.max(1, s.size);
+          const drawn = `${size.toFixed(2)} ${s.lift.toFixed(2)}`;
+          if (drawn === s.drawn && node === s.node) return;
+          s.drawn = drawn;
+          s.node = node;
+
+          const tile = node.firstElementChild;
+          node.style.width = `${size}px`;
+          node.style.height = `${size}px`;
+          if (tile) {
+            tile.style.transform = `translate(0, ${s.lift}px) scale(${size / m.base})`;
+          }
+        });
+
+        if (moving) raf = requestAnimationFrame(tick);
+      }
+
+      function wake() {
+        if (raf) return;
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+
+      function hop(index) {
+        const node = itemRefs[index];
+        if (reduce || !opts.bounce || !node) return;
+        const s = getEntry(index);
+        if (s.hopping) return;
+        const height = s.size * HOP;
+        s.gravity = (8 * height) / (HOP_TIME * HOP_TIME);
+        s.launch = (s.gravity * HOP_TIME) / 2;
+        s.rise = s.launch;
+        s.hopping = true;
+        node.setAttribute('data-hop', '');
+        wake();
+      }
+
+      /* DockMenu 气泡毛玻璃上下文菜单 */
+      function closeMenu(restore = false) {
+        if (!activeMenu || activeMenu.closing) return;
+        const current = activeMenu;
+        current.closing = true;
+        root.removeAttribute('data-menu-open');
+        itemRefs[current.index]?.removeAttribute('data-open');
+
+        const duration = reduce ? 90 : 140;
+        if (!reduce) {
+          current.el.animate([{ transform: 'scale(1)' }, { transform: 'scale(0.96)' }], {
+            duration,
+            easing: 'ease-in',
+            fill: 'forwards'
+          });
+        }
+        current.el.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration,
+          easing: 'ease-in',
+          fill: 'forwards'
+        });
+
+        current.cleanup();
+        window.setTimeout(() => {
+          current.el.remove();
+          if (activeMenu === current) activeMenu = null;
+          held = null;
+          wake();
+          if (restore) itemRefs[current.index]?.focus({ preventScroll: true });
+        }, duration);
+      }
+
+      function openMenu(index) {
+        const node = itemRefs[index];
+        const item = opts.items[index];
+        if (!node || !item?.menu?.length) return false;
+        if (activeMenu && activeMenu.index === index && !activeMenu.closing) return true;
+        if (activeMenu) closeMenu(false);
+
+        held = lastFocus ?? lastRest[index] ?? 0;
+        wake();
+
+        const rect = node.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.bottom + MENU_GAP;
+
+        const outer = document.createElement('div');
+        outer.className = 'dock-menu';
+        outer.setAttribute('data-dock-menu', '');
+
+        const shadow = document.createElement('span');
+        shadow.className = 'dock-menu-shadow';
+
+        const glass = document.createElement('span');
+        glass.className = 'dock-menu-glass';
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('class', 'dock-menu-shape');
+        svg.setAttribute('aria-hidden', 'true');
+        const pathEl = document.createElementNS(svgNS, 'path');
+        svg.appendChild(pathEl);
+
+        const list = document.createElement('div');
+        list.className = 'dock-menu-list';
+        list.setAttribute('role', 'menu');
+        list.tabIndex = -1;
+
+        const highlight = document.createElement('span');
+        highlight.className = 'dock-menu-highlight';
+        list.appendChild(highlight);
+
+        const rowButtons = [];
+        item.menu.forEach(row => {
+          if (row.separator) {
+            const sep = document.createElement('span');
+            sep.className = 'dock-menu-separator';
+            sep.setAttribute('role', 'separator');
+            list.appendChild(sep);
+            return;
+          }
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `dock-menu-row${row.danger ? ' is-danger' : ''}`;
+          btn.setAttribute('role', 'menuitem');
+          if (row.disabled) btn.setAttribute('aria-disabled', 'true');
+          btn.innerHTML =
+            (row.icon ? `<span class="dock-menu-icon">${row.icon}</span>` : '') +
+            `<span class="dock-menu-text">${row.label}</span>` +
+            (row.shortcut ? `<span class="dock-menu-shortcut">${row.shortcut}</span>` : '');
+
+          btn.addEventListener('pointerenter', () => {
+            if (row.disabled) return;
+            rowButtons.forEach(b => b.removeAttribute('data-active'));
+            btn.setAttribute('data-active', '');
+            highlight.style.transform = `translateY(${btn.offsetTop}px)`;
+            highlight.style.height = `${btn.offsetHeight}px`;
+            highlight.style.opacity = '1';
+          });
+
+          btn.addEventListener('click', () => {
+            if (row.disabled) return;
+            closeMenu(false);
+            row.onClick?.();
+          });
+
+          list.appendChild(btn);
+          rowButtons.push(btn);
+        });
+
+        list.addEventListener('pointerleave', () => {
+          rowButtons.forEach(b => b.removeAttribute('data-active'));
+          highlight.style.opacity = '0';
+        });
+
+        outer.append(shadow, glass, svg, list);
+        document.body.appendChild(outer);
+
+        const width = list.offsetWidth;
+        const height = list.offsetHeight;
+        const vw = document.documentElement.clientWidth;
+        const left = clamp(x - width / 2, MARGIN, vw - MARGIN - width);
+        const top = y + TAIL;
+        const at = clamp(x - left, MENU_RADIUS + TAIL_HALF, width - MENU_RADIUS - TAIL_HALF);
+        const d = menuPath(width, height, 'top', at);
+
+        outer.style.left = `${left}px`;
+        outer.style.top = `${top}px`;
+        outer.style.transformOrigin = `${at}px ${-TAIL}px`;
+        outer.style.visibility = 'visible';
+        glass.style.clipPath = `path('${d}')`;
+        pathEl.setAttribute('d', d);
+
+        if (!reduce) {
+          outer.animate([{ transform: 'scale(0.84)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], {
+            duration: 280,
+            easing: POP
+          });
+        }
+
+        root.setAttribute('data-menu-open', '');
+        node.setAttribute('data-open', '');
+
+        const onOutsideDown = e => {
+          if (e.target instanceof Element && (e.target.closest('[data-dock-menu]') || node.contains(e.target))) return;
+          closeMenu(false);
+        };
+        const onKey = e => { if (e.key === 'Escape') closeMenu(true); };
+        const onDismiss = () => closeMenu(false);
+
+        document.addEventListener('pointerdown', onOutsideDown, true);
+        window.addEventListener('keydown', onKey);
+        window.addEventListener('resize', onDismiss);
+        window.addEventListener('scroll', onDismiss, true);
+
+        activeMenu = {
+          index,
+          el: outer,
+          closing: false,
+          cleanup() {
+            document.removeEventListener('pointerdown', onOutsideDown, true);
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('resize', onDismiss);
+            window.removeEventListener('scroll', onDismiss, true);
+          }
+        };
+        return true;
+      }
+
+      function endPress() {
+        if (!press) return;
+        window.clearTimeout(press.timer);
+        press.cleanup();
+        press = null;
+      }
+
+      function startPress(event, index) {
+        endPress();
+        const next = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: 0, cleanup: () => {} };
+        const onMove = mv => {
+          if (mv.pointerId === next.id && Math.hypot(mv.clientX - next.x, mv.clientY - next.y) > 8) endPress();
+        };
+        const onUp = up => { if (up.pointerId === next.id) endPress(); };
+        next.cleanup = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+        };
+        next.timer = window.setTimeout(() => {
+          next.cleanup();
+          press = null;
+          if (openMenu(index)) skip = index;
+        }, HOLD_TIME);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        press = next;
+      }
+
+      function syncButton(btn, item) {
+        btn.className = `dock-item${item.active ? ' is-active' : ''}${item.className ? ` ${item.className}` : ''}`;
+        btn.setAttribute('aria-label', item.label || '');
+        if (item.menu?.length) btn.setAttribute('aria-haspopup', 'menu');
+        else btn.removeAttribute('aria-haspopup');
+
+        const face = btn.querySelector('.dock-face');
+        if (face && face.dataset.icon !== (item.iconHtml || '')) {
+          face.innerHTML = item.iconHtml || '';
+          face.dataset.icon = item.iconHtml || '';
+        }
+
+        const dot = btn.querySelector('.dock-dot');
+        if (opts.showIndicators && item.active) {
+          if (!dot) {
+            const d = document.createElement('span');
+            d.className = 'dock-dot';
+            d.setAttribute('aria-hidden', 'true');
+            btn.appendChild(d);
+          }
+        } else if (dot) {
+          dot.remove();
+        }
+
+        const label = btn.querySelector('.dock-label');
+        if (opts.showLabels && item.label) {
+          if (label) label.textContent = item.label;
+          else {
+            const l = document.createElement('span');
+            l.className = 'dock-label';
+            l.setAttribute('aria-hidden', 'true');
+            l.textContent = item.label;
+            btn.appendChild(l);
+          }
+        } else if (label) {
+          label.remove();
+        }
+      }
+
+      function renderItems() {
+        const sig = opts.items
+          .map((it, i) => (it?.separator ? `sep-${i}` : String(it?.key ?? i)))
+          .join('|');
+
+        if (sig === renderedSig && itemRefs.length === opts.items.length) {
+          opts.items.forEach((item, index) => {
+            if (!item?.separator && itemRefs[index]) syncButton(itemRefs[index], item);
+          });
+          applyRootVars();
+          wake();
+          return;
+        }
+
+        renderedSig = sig;
+        closeMenu(false);
+        root.innerHTML = '';
+        itemRefs = [];
+        motion.clear();
+
+        opts.items.forEach((item, index) => {
+          if (item?.separator) {
+            const sep = document.createElement('span');
+            sep.className = 'dock-separator';
+            sep.setAttribute('aria-hidden', 'true');
+            root.appendChild(sep);
+            itemRefs[index] = null;
+            return;
+          }
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+
+          const tile = document.createElement('span');
+          tile.className = 'dock-tile';
+          const face = document.createElement('span');
+          face.className = 'dock-face';
+          tile.appendChild(face);
+          btn.appendChild(tile);
+
+          syncButton(btn, item);
+
+          btn.addEventListener('pointerdown', e => {
+            const cur = opts.items[index];
+            skip = -1;
+            if (activeMenu && !activeMenu.closing) {
+              if (e.button === 2 || e.ctrlKey) return;
+              skip = index;
+              closeMenu(false);
+              return;
+            }
+            if (cur?.menu?.length && e.button === 0 && !e.ctrlKey) startPress(e, index);
+          });
+
+          btn.addEventListener('contextmenu', e => {
+            const cur = opts.items[index];
+            if (!cur?.menu?.length) return;
+            e.preventDefault();
+            endPress();
+            openMenu(index);
+          });
+
+          btn.addEventListener('click', () => {
+            const cur = opts.items[index];
+            if (skip === index) {
+              skip = -1;
+              return;
+            }
+            hop(index);
+            cur?.onClick?.();
+          });
+
+          btn.addEventListener('focus', () => {
+            if (btn.matches(':focus-visible')) {
+              focused = index;
+              wake();
+            }
+          });
+
+          btn.addEventListener('blur', () => {
+            focused = -1;
+            wake();
+          });
+
+          btn.addEventListener('keydown', e => {
+            const cur = opts.items[index];
+            if (e.key === 'ArrowDown' && cur?.menu?.length) {
+              e.preventDefault();
+              openMenu(index);
+              return;
+            }
+            const order = opts.items.flatMap((it, i) => (it?.separator ? [] : [i]));
+            const at = order.indexOf(index);
+            let next;
+            if (e.key === 'ArrowLeft') next = order[(at - 1 + order.length) % order.length];
+            else if (e.key === 'ArrowRight') next = order[(at + 1) % order.length];
+            else if (e.key === 'Home') next = order[0];
+            else if (e.key === 'End') next = order[order.length - 1];
+            if (next === undefined) return;
+            e.preventDefault();
+            itemRefs[next]?.focus();
+          });
+
+          root.appendChild(btn);
+          itemRefs[index] = btn;
+        });
+
+        applyRootVars();
+        wake();
+      }
+
+      root.addEventListener('pointermove', e => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.inside = true;
+        wake();
+      });
+
+      root.addEventListener('pointerdown', e => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.inside = true;
+        wake();
+      });
+
+      const onLeave = () => {
+        pointer.inside = false;
+        wake();
+      };
+      root.addEventListener('pointerleave', onLeave);
+      root.addEventListener('pointercancel', onLeave);
+
+      renderItems();
+
+      return {
+        update(patch) {
+          Object.assign(opts, patch);
+          renderItems();
+        }
+      };
+    }
+
+    /* ==========================================================================
+       4. 应用状态与交互联动
+       ========================================================================== */
+    const state = {
+      theme: 'dark',
+      activePath: '/practice', // 默认落在「刷题」直接对照你的原图效果
+      minimalPreference: false,
+      petHidden: false,
+      isFullscreen: false,
+      isLoggedIn: true,
+      squircleShell: false,
+      softPill: false,
+      tiles: true,
+      scene: 'vivid'
+    };
+
+    let noticeTimer = 0;
+
+    function isMinimalActive() {
+      return state.minimalPreference && !ROUTES[state.activePath]?.excluded;
+    }
+
+    function showNotice(text) {
+      const el = document.getElementById('minimal-notice');
+      window.clearTimeout(noticeTimer);
+      el.textContent = text;
+      el.classList.add('is-visible');
+      noticeTimer = window.setTimeout(() => el.classList.remove('is-visible'), 2800);
+    }
+
+    function buildDockItems() {
+      const minimalNow = isMinimalActive();
+      const minimalLabel = !state.minimalPreference
+        ? '开启极简模式'
+        : ROUTES[state.activePath]?.excluded
+          ? '极简已开启（工作台生效）'
+          : '关闭极简模式';
+
+      const tools = [
+        {
+          key: 'minimal',
+          label: minimalLabel,
+          iconHtml: `<span class="dock-hanzi">简</span>`,
+          active: state.minimalPreference,
+          onClick: toggleMinimal
+        }
+      ];
+
+      if (!minimalNow) {
+        tools.push({
+          key: 'pet',
+          label: state.petHidden ? '显示桌宠' : '隐藏桌宠',
+          iconHtml: state.petHidden ? ICONS.petOff : ICONS.petOn,
+          className: state.petHidden ? 'is-muted' : '',
+          onClick: () => {
+            state.petHidden = !state.petHidden;
+            syncUI();
+          }
+        });
+      }
+
+      tools.push(
+        {
+          key: 'fullscreen',
+          label: state.isFullscreen ? '退出全屏' : '全屏切换',
+          iconHtml: state.isFullscreen ? ICONS.exitFullscreen : ICONS.fullscreen,
+          active: state.isFullscreen,
+          onClick: toggleFullscreen
+        },
+        {
+          key: 'leaderboard',
+          label: '实时排行榜',
+          iconHtml: ICONS.leaderboard,
+          active: state.activePath === '/leaderboard',
+          onClick: () => selectRoute('/leaderboard')
+        },
+        {
+          key: 'theme',
+          label: state.theme === 'light' ? '切换到暗色模式' : '切换到亮色模式',
+          iconHtml: state.theme === 'light' ? ICONS.moon : ICONS.sun,
+          onClick: toggleTheme
+        }
+      );
+
+      const account = state.isLoggedIn
+        ? [
+            {
+              key: 'avatar',
+              label: 'admin（右键菜单）',
+              iconHtml: `<span class="dock-avatar">A</span>`,
+              onClick: () => selectRoute('/user'),
+              menu: [
+                { label: '当前账号：admin', disabled: true },
+                { separator: true },
+                { label: '个人中心', icon: ICONS.user, shortcut: 'U', onClick: () => selectRoute('/user') },
+                { label: '学习计划', icon: ICONS.plan, onClick: () => showNotice('演示提示：打开学习计划浮窗') },
+                {
+                  label: state.theme === 'dark' ? '切换亮色模式' : '切换暗色模式',
+                  icon: state.theme === 'dark' ? ICONS.sun : ICONS.moon,
+                  onClick: toggleTheme
+                },
+                { separator: true },
+                { label: '退出登录', icon: ICONS.logout, danger: true, onClick: toggleAuth }
+              ]
+            },
+            {
+              key: 'logout',
+              label: '退出登录',
+              iconHtml: ICONS.logout,
+              onClick: toggleAuth
+            }
+          ]
+        : [
+            {
+              key: 'login',
+              label: '登录 / 注册',
+              iconHtml: ICONS.login,
+              active: true,
+              onClick: toggleAuth
+            }
+          ];
+
+      return [...tools, { separator: true }, ...account];
+    }
+
+    const dock = createToolDock(document.getElementById('ez-dock-slot'), {
+      items: buildDockItems(),
+      baseItemSize: 36,
+      magnification: 52,
+      distance: 135,
+      panelHeight: 58,
+      gap: 6,
+      roundness: 0.62,
+      tiles: state.tiles
+    });
+
+    function syncUI() {
+      const minimalNow = isMinimalActive();
+
+      document.documentElement.setAttribute('data-theme', state.theme);
+      if (minimalNow) document.documentElement.setAttribute('data-minimal', '1');
+      else document.documentElement.removeAttribute('data-minimal');
+      document.body.setAttribute('data-scene', state.scene);
+
+      const header = document.getElementById('ez-header');
+      header.classList.toggle('is-squircle', state.squircleShell);
+      header.classList.toggle('is-soft-pill', state.softPill);
+
+      dock.update({
+        items: buildDockItems(),
+        tiles: state.tiles
+      });
+
+      // 等待槽位宽更新后再精准测量文字胶囊坐标
+      requestAnimationFrame(() => syncTextNav(state.activePath));
+
+      const info = ROUTES[state.activePath] || ROUTES['/'];
+      document.getElementById('route-path-pill').textContent = state.activePath;
+      document.getElementById('route-title').textContent = info.title;
+      document.getElementById('route-desc').textContent = info.desc;
+      document.getElementById('meta-theme').textContent = `主题：${state.theme === 'dark' ? '暗色' : '亮色'}`;
+      document.getElementById('meta-minimal').textContent = `极简：${state.minimalPreference ? (minimalNow ? '已生效' : '已开启（排除页）') : '关闭'}`;
+      document.getElementById('meta-auth').textContent = `账号：${state.isLoggedIn ? 'admin' : '未登录'}`;
+      document.getElementById('meta-pet').textContent = `桌宠：${minimalNow ? '极简自动隐藏' : state.petHidden ? '已隐藏' : '显示'}`;
+
+      document.getElementById('pet-badge').classList.toggle('is-off', state.petHidden || minimalNow);
+
+      // 底部调试条状态
+      document.getElementById('ctrl-theme').textContent = state.theme === 'dark' ? '暗色模式' : '亮色模式';
+      document.getElementById('ctrl-auth').textContent = state.isLoggedIn ? '已登录态' : '未登录态';
+      document.getElementById('ctrl-auth').classList.toggle('is-on', state.isLoggedIn);
+      document.getElementById('ctrl-shell').textContent = state.squircleShell ? '苹果方圆栏' : '经典全圆胶囊';
+      document.getElementById('ctrl-shell').classList.toggle('is-on', state.squircleShell);
+      document.getElementById('ctrl-pill').textContent = state.softPill ? '玻璃微光底托' : '经典反色胶囊';
+      document.getElementById('ctrl-pill').classList.toggle('is-on', !state.softPill);
+      document.getElementById('ctrl-tiles').textContent = state.tiles ? 'Dock 玻璃磁贴' : 'Dock 通透裸图标';
+      document.getElementById('ctrl-tiles').classList.toggle('is-on', state.tiles);
+      document.getElementById('ctrl-scene').textContent = state.scene === 'vivid' ? '暗夜流光背景' : '纯净中性背景';
+      document.getElementById('ctrl-scene').classList.toggle('is-on', state.scene === 'vivid');
+    }
+
+    function selectRoute(path) {
+      state.activePath = path;
+      syncUI();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      syncUI();
+    }
+
+    function toggleMinimal() {
+      state.minimalPreference = !state.minimalPreference;
+      if (state.minimalPreference && ROUTES[state.activePath]?.excluded) {
+        showNotice('已开启极简模式，将在刷题 / AI / 用户 / 圈子页生效');
+      } else if (state.minimalPreference) {
+        showNotice('已开启极简模式');
+      } else {
+        showNotice('已关闭极简模式，恢复完整视觉');
+      }
+      syncUI();
+    }
+
+    function toggleAuth() {
+      state.isLoggedIn = !state.isLoggedIn;
+      showNotice(state.isLoggedIn ? '已登录：admin（右键头像呼出 DockMenu）' : '已切换为未登录态');
+      syncUI();
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {
+          state.isFullscreen = !state.isFullscreen;
+          syncUI();
+        });
+      } else {
+        document.exitFullscreen?.().catch(() => {
+          state.isFullscreen = false;
+          syncUI();
+        });
+      }
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      state.isFullscreen = Boolean(document.fullscreenElement);
+      syncUI();
+    });
+
+    document.getElementById('btn-logo').addEventListener('click', () => selectRoute('/'));
+    document.getElementById('ctrl-theme').addEventListener('click', toggleTheme);
+    document.getElementById('ctrl-auth').addEventListener('click', toggleAuth);
+    document.getElementById('ctrl-shell').addEventListener('click', () => {
+      state.squircleShell = !state.squircleShell;
+      syncUI();
+    });
+    document.getElementById('ctrl-pill').addEventListener('click', () => {
+      state.softPill = !state.softPill;
+      syncUI();
+    });
+    document.getElementById('ctrl-tiles').addEventListener('click', () => {
+      state.tiles = !state.tiles;
+      syncUI();
+    });
+    document.getElementById('ctrl-scene').addEventListener('click', () => {
+      state.scene = state.scene === 'vivid' ? 'clean' : 'vivid';
+      syncUI();
+    });
+
+    syncUI();
+  </script>
+</body>
+</html>

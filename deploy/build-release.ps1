@@ -17,6 +17,8 @@
 param(
     [switch]$Upload,
     [string]$ServerHost = '',
+    [string]$Domain = '',
+    [string]$PublicOrigin = '',
     [string]$ServerUser = 'root',
     [string]$RemotePath = '/tmp/ez-frontend-release.tar.gz'
 )
@@ -30,6 +32,15 @@ $ArchivePath = Join-Path $ReleaseDir 'ez-frontend-release.tar.gz'
 
 Push-Location $RepoRoot
 try {
+    if (-not [string]::IsNullOrWhiteSpace($Domain)) {
+        $env:APP_PUBLIC_DOMAIN = $Domain.Trim()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($PublicOrigin)) {
+        $env:APP_PUBLIC_ORIGIN = $PublicOrigin.Trim()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ServerHost)) {
+        $env:APP_SERVER_HOST = $ServerHost.Trim()
+    }
     # Read product profile directly from single source of truth: env.config.ts
     $ProdJson = node -e "import { getEnvConfig } from './env.config.ts'; console.log(JSON.stringify(getEnvConfig('product')))"
     if ($LASTEXITCODE -ne 0 -or -not $ProdJson) {
@@ -67,6 +78,16 @@ try {
         $ProdKeyHit = $AssetsJs | Select-String -Pattern $ExpectedSiteKey -SimpleMatch -Encoding utf8
         if (-not $ProdKeyHit) {
             throw "Safety check failed: Expected production Turnstile Site Key ($ExpectedSiteKey) was not found in dist/assets/*.js."
+        }
+        $TestKeyFallbackHit = $AssetsJs | Select-String -Pattern '\|\|\s*["''`][123]x00000000000000000000' -Encoding utf8
+        if ($TestKeyFallbackHit) {
+            throw 'Safety check failed: Cloudflare test Turnstile Site Key was baked into dist/assets/*.js as active default.'
+        }
+        if ($ProdCfg.sourcemap -eq $false) {
+            $MapFiles = Get-ChildItem -Path (Join-Path $RepoRoot 'dist\assets') -Filter '*.map' -ErrorAction SilentlyContinue
+            if ($MapFiles -and $MapFiles.Count -gt 0) {
+                throw "Safety check failed: Found $($MapFiles.Count) sourcemap files in dist/assets/ despite sourcemap=false."
+            }
         }
         Write-Host ("  -> Build artifacts and Turnstile production key ({0}) check passed." -f $ExpectedSiteKey) -ForegroundColor Green
     }
